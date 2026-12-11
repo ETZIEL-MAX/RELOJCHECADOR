@@ -55,7 +55,9 @@ relochecador/
 │  └─ web/            # PWA React (checador + panel)
 ├─ packages/
 │  ├─ shared/         # tipos, DTOs (zod), contratos de eventos
-│  └─ payroll-rules/  # motor de reglas de nómina, puro y con tests
+│  ├─ payroll-rules/  # incidencias → días, descuentos y extras (puro, con tests)
+│  ├─ payroll-engine/ # nómina completa: ISR, subsidio, IMSS y neto (puro, con tests)
+│  └─ payroll-export/ # plantillas CONTPAQi, NOI, dispersión y recibos PDF
 ├─ docker/
 ├─ docker-compose.yml
 └─ PLAN.md
@@ -88,7 +90,11 @@ Los eventos se publican con el **patrón outbox**: se escriben en una tabla `out
 Company(id, name, rfc, timezone)
 Branch(id, companyId, name, lat, lng, radiusMeters, maxAccuracyMeters)
 Employee(id, companyId, branchId, number, name, dailySalary, payFrequency[WEEKLY|BIWEEKLY]?, scheduleId, active)
-CompanySettings(companyId, defaultPayFrequency[WEEKLY|BIWEEKLY], weekStartsOn)
+CompanySettings(companyId, defaultPayFrequency[WEEKLY|BIWEEKLY], weekStartsOn, payrollOutputMode[CONTPAQI|NOI|INTERNAL], state)
+ExportTemplate(id, companyId, target[CONTPAQI|NOI|BANK], columns json, conceptMap json, sampleHeaders)
+TaxTable(id, kind[ISR|SUBSIDY|UMA|MIN_WAGE|IMSS_RATES|ISN], frequency?, validFrom, validTo, data json)
+PayrollConcept(id, companyId, code, name, kind[PERCEPTION|DEDUCTION|OTHER], satCode, taxable rules json)
+Payslip(periodId, employeeId, perceptions json, deductions json, isr, subsidy, imssWorker, net, employerCost json, pdfUrl)
 FaceTemplate(id, employeeId, embedding vector(1024), photoUrl, createdAt)
 Schedule(id, name)
 PayrollRuleSet(id, companyId, departmentId?, version, toleranceMin, lateFromMin, severeLateMin,
@@ -143,7 +149,7 @@ Todo lo captura el usuario en el **panel admin** (pantalla «Reglas de nómina»
 
 `packages/payroll-rules` es **código puro con tests**: recibe el horario, las checadas y las reglas, y devuelve las incidencias y los montos. Es la parte más delicada y se desarrolla con TDD.
 
-**Alcance:** el sistema calcula la **prenómina** (días, descuentos, extras y percepciones variables). El cálculo de ISR, IMSS e INFONAVIT y el timbrado CFDI se dejan para una fase posterior, o se exportan al sistema de nómina que ya use la empresa (CONTPAQi, Aspel NOI, etc.) con un layout de Excel o CSV.
+**Alcance:** RH no calcula nada a mano. Al cerrar el periodo, cada empresa elige en el panel uno de **tres modos de salida** (sección 8 bis): exportar a CONTPAQi Nóminas, exportar a Aspel NOI, o que **nosotros calculemos la nómina completa** (ISR, IMSS, neto a pagar) **sin timbrar**.
 
 > ⚠️ **Legal (México):** los descuentos por retardos deben estar en el **Reglamento Interior de Trabajo** o en el contrato. La foto y el *embedding* facial son **datos personales sensibles** (LFPDPPP), por lo que se necesitan un aviso de privacidad, el consentimiento expreso por escrito de cada empleado y una política de borrado al terminar la relación laboral.
 
@@ -159,9 +165,44 @@ Libros generados con `exceljs`, que se pueden bajar desde el panel y enviar por 
    - Hoja **Incidencias:** el detalle de cada incidencia.
    - Hoja **Asistencia:** una matriz empleado × día con códigos (A = asistió, R = retardo, F = falta, D = descanso, V = vacaciones, J = justificada) y colores condicionales.
    - Hoja **Reglas:** los parámetros usados, para auditoría.
-3. **Layout de importación:** opcional, en el formato del sistema de nómina que use la empresa.
+3. **Archivo para el sistema de nómina:** CONTPAQi, NOI o la nómina completa nuestra, según el modo elegido (sección 8 bis).
 
 Para empresas grandes se usa `exceljs.stream.xlsx.WorkbookWriter` dentro del worker, de modo que la API no se bloquee.
+
+---
+
+## 8 bis. Modos de salida de nómina (los elige el usuario en el panel)
+
+En **Configuración → Nómina → Modo de salida** cada empresa elige uno; se puede cambiar en cualquier periodo abierto.
+
+### Modo A: exportar a CONTPAQi Nóminas
+- Se genera el Excel de **movimientos e incidencias** que CONTPAQi Nóminas importa desde Excel: días y horas (faltas, incapacidades, horas extra dobles y triples, festivos trabajados) y percepciones o deducciones variables (descuento por retardos, bonos).
+- El layout es una **plantilla configurable**: columnas, orden, hoja y códigos de concepto se mapean en el panel (por ejemplo «Falta» → concepto que use esa empresa en CONTPAQi). Viene con un preset de CONTPAQi.
+- Al configurarlo, RH sube **un archivo de ejemplo exportado de su propio CONTPAQi** y el sistema valida que las columnas coincidan. Así el formato no depende de la versión.
+
+### Modo B: exportar a Aspel NOI
+- Funciona igual, con el preset del layout de **importación de movimientos de NOI**: faltas por tipo (injustificada, permiso sin goce, incapacidad), horas extra, y percepciones y deducciones por clave (P0xx/D0xx).
+- Se mapean los tipos de falta y las claves de percepción y deducción al catálogo de NOI de la empresa, y se valida contra un archivo de ejemplo de su versión (NOI 10 u 11).
+
+### Modo C: nómina completa calculada por nosotros, sin timbrar
+- El motor `payroll-engine` (paquete puro con TDD, separado de `payroll-rules`) calcula por empleado:
+  - **Percepciones:** sueldo del periodo, séptimo día, horas extra (exentas y gravadas según el art. 93 LISR), festivos, prima dominical, bonos y prima vacacional.
+  - **Deducciones:** faltas y retardos (de `payroll-rules`), **ISR** con la tarifa semanal o quincenal del Anexo 8 de la RMF, **subsidio para el empleo**, **cuotas obreras del IMSS** con base en el SBC, crédito INFONAVIT, FONACOT, pensión alimenticia y préstamos.
+  - **Neto a pagar.**
+  - **Costo patronal:** cuotas patronales IMSS, RCV, INFONAVIT 5 % e ISN estatal. Es informativo.
+- **Tablas fiscales como datos, no en el código:** ISR, subsidio, UMA, salario mínimo, porcentajes IMSS y tasa de ISN por estado se guardan en `TaxTable` versionada por año y vigencia. Se cargan con las de 2026 y el admin las actualiza cada año (o cuando cambie el decreto) sin tocar código.
+- **Salidas:**
+  - Excel de nómina (resumen, detalle por concepto y costo patronal)
+  - **recibos en PDF por empleado** con la leyenda «Recibo sin valor fiscal»
+  - archivo de **dispersión bancaria** en CSV, con layout configurable por banco
+  - póliza contable en Excel
+- **Sin timbrado:** el recibo no es CFDI. Se deja la estructura de datos compatible con el **CFDI 4.0 de Nómina 1.2** (claves SAT de percepción y deducción en cada concepto), para que agregar un PAC después sea solo conectar un servicio.
+- Antes de usarlo en producción, la nómina de prueba se **cuadra contra un periodo real** calculado por el contador o el sistema actual. Esa comparación es la prueba de aceptación del módulo.
+
+### Común a los 3 modos
+- Una sola pantalla **«Cerrar periodo»**: muestra el resumen, las incidencias pendientes de revisar (REVIEW o justificaciones sin aprobar) y no deja cerrar hasta que estén resueltas. Después genera el archivo del modo elegido.
+- Siempre se genera también el Excel propio de prenómina (sección 8), como respaldo y auditoría.
+- Cada cierre guarda qué modo, plantilla, reglas y tablas fiscales usó, de modo que se puede regenerar idéntico.
 
 ---
 
@@ -234,11 +275,20 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [ ] Periodos semanal o quincenal (seleccionable en el panel), cierre y reapertura con auditoría
 - [ ] Excel de checadas y de prenómina con las cuatro hojas, fórmulas y formato condicional
 - [ ] Descarga desde el panel y envío programado por correo
+- [ ] Pantalla «Cerrar periodo» con bloqueo si hay incidencias pendientes
+
+**Fase 4b. Modos de salida (1-2 semanas)**
+- [ ] Selector de modo en el panel (CONTPAQi, NOI o nómina propia)
+- [ ] `payroll-export`: plantillas configurables, presets de CONTPAQi y NOI, mapeo de conceptos y validación contra un archivo de ejemplo
+- [ ] `payroll-engine` con TDD: ISR y subsidio semanal y quincenal, IMSS obrero y patronal, SBC, horas extra exentas y gravadas
+- [ ] `TaxTable` versionada, carga de 2026 y pantalla para actualizarla
+- [ ] Recibos PDF «sin valor fiscal», dispersión bancaria y póliza
+- [ ] Prueba de aceptación: cuadrar un periodo real contra el cálculo del contador
 
 **Fase 5. Producción**
 - [ ] HTTPS, respaldos de Postgres, logs (pino) y métricas
 - [ ] Multiempresa completa con aislamiento por `companyId` en cada consulta
-- [ ] Layout de exportación al sistema de nómina de la empresa
+- [ ] (Opcional) Timbrado CFDI de nómina con un PAC
 - [ ] Pruebas de carga del pico de entrada (por ejemplo 500 checadas por minuto)
 
 **Fase 6 (según crecimiento)**
@@ -251,6 +301,6 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 1. **Ambos modos de checada:** celular del empleado (1:1, la cara se compara con la suya) y tablet fija en la sucursal (1:N o número de empleado + cara). Las tablets se registran como `Device` con token y quedan amarradas a una sucursal.
 2. **Periodicidad seleccionable: semanal o quincenal.** Se elige en el panel por empresa, con opción de cambiarla por empleado. `PayPeriod` se genera automáticamente según esa elección. En quincenal, el séptimo día se maneja como días pagados de la quincena (15 o 16) en lugar de 1/6 semanal.
 3. **Reglas configurables en el panel admin.** Nada de la sección 7 va fijo en código: tolerancia, minutos de retardo, retardo grave, cuántos retardos equivalen a una falta, cómo se descuenta la falta, si la omisión cuenta como falta, horas extra y festivos se guardan en una tabla `PayrollRuleSet` versionada (por empresa, opcionalmente por departamento). Cada prenómina guarda qué versión de reglas usó, para auditoría. Los valores de la sección 7 solo son los **valores por defecto** al crear una empresa.
-4. **Sistema de nómina externo: no definido.** Por ahora el resultado es el Excel propio más un CSV genérico. Si después se usa CONTPAQi, NOI u otro, se agrega su layout de importación (su formato de columnas) para que RH no tenga que recapturar.
+4. **Salida de nómina seleccionable:** CONTPAQi Nóminas, Aspel NOI, o nómina completa calculada por nosotros sin timbrar (sección 8 bis). El objetivo es que RH no calcule nada a mano.
 
 Pendiente: cuántos empleados y sucursales se esperan, para saber cuándo separar `face-service`.

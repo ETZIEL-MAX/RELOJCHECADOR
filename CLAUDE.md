@@ -6,7 +6,7 @@ Reloj checador web: geolocalización + reconocimiento facial + prenómina en Exc
 - Se checa **desde ambos**: celular del empleado y tablet fija en sucursal.
 - Periodicidad de nómina **la elige el usuario** (por empresa/empleado): **semanal o quincenal**.
 - Las **reglas de retardos/faltas/descuentos las captura el usuario en el panel admin**; nada va fijo en código (solo valores por defecto editables).
-- Exportación a CONTPAQi/NOI: no definida; por ahora solo Excel propio + layout genérico CSV/Excel.
+- Salida de nómina **seleccionable en el panel**: exportar a CONTPAQi Nóminas, exportar a Aspel NOI, o nómina completa calculada por nosotros (ISR, IMSS, neto, recibos PDF) **sin timbrar**. Meta: RH no calcula nada a mano.
 
 ## Skills del proyecto (decidido 2026-12-10, no volver a preguntar)
 Instaladas en `.claude/skills/` (lock en `skills-lock.json`):
