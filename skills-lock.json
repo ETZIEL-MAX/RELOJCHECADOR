@@ -63,10 +63,10 @@
       "source": "prisma/skills",
       "sourceType": "github"
     },
-    "prisma-database-setup": {
+    "prisma-orm-setup": {
       "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
-      "computedHash": "79848d903a92d69c3ee173fe26e565381b7b8a2ca66f82da156093e981087ce5",
-      "skillPath": "prisma-database-setup/SKILL.md",
+      "computedHash": "16011e6e8047083625107549646be8d16598f5eb34823153ccafc6fcae163afb",
+      "skillPath": "prisma-orm-setup/SKILL.md",
       "source": "prisma/skills",
       "sourceType": "github"
     },

@@ -10,7 +10,7 @@ Reloj checador web: geolocalización + reconocimiento facial + prenómina en Exc
 
 ## Skills del proyecto (decidido 2026-12-10, no volver a preguntar)
 Instaladas en `.claude/skills/` (lock en `skills-lock.json`):
-fastify-best-practices, prisma-client-api, prisma-cli, prisma-database-setup, docker-compose-patterns, multi-stage-dockerfile, postgresql-table-design, microservices-patterns, vercel-react-best-practices, api-and-interface-design, owasp-security, typescript-best-practices, pwa-development.
+fastify-best-practices, prisma-client-api, prisma-cli, prisma-orm-setup, docker-compose-patterns, multi-stage-dockerfile, postgresql-table-design, microservices-patterns, vercel-react-best-practices, api-and-interface-design, owasp-security, typescript-best-practices, pwa-development.
 
 Globales que se usan: nodejs-backend-patterns, nodejs-best-practices, frontend-design, ui-ux-pro-max, anthropic-skills:xlsx, computer-vision-opencv, engineering:system-design, engineering:architecture, security-review y todas las de superpowers.
 
