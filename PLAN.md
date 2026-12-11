@@ -16,7 +16,7 @@
    - que no sea una checada duplicada (por ejemplo, dos entradas en 2 minutos).
 5. Se guarda la checada con foto, coordenadas, precisión, puntaje facial y dispositivo.
 6. Un proceso diario **cruza las checadas con el horario** de cada empleado y genera las incidencias: retardo, falta, salida anticipada, horas extra y omisión de checada.
-7. Al cierre de cada periodo (semanal, catorcenal o quincenal) se genera la **prenómina**: días trabajados, descuentos y extras. Se exporta a **Excel** y también se puede bajar el Excel de checadas en cualquier momento.
+7. Al cierre de cada periodo (semanal o quincenal, a elección del usuario) se genera la **prenómina**: días trabajados, descuentos y extras. Se exporta a **Excel** y también se puede bajar el Excel de checadas en cualquier momento.
 
 ---
 
@@ -87,16 +87,21 @@ Los eventos se publican con el **patrón outbox**: se escriben en una tabla `out
 ```
 Company(id, name, rfc, timezone)
 Branch(id, companyId, name, lat, lng, radiusMeters, maxAccuracyMeters)
-Employee(id, companyId, branchId, number, name, dailySalary, payFrequency, scheduleId, active)
+Employee(id, companyId, branchId, number, name, dailySalary, payFrequency[WEEKLY|BIWEEKLY]?, scheduleId, active)
+CompanySettings(companyId, defaultPayFrequency[WEEKLY|BIWEEKLY], weekStartsOn)
 FaceTemplate(id, employeeId, embedding vector(1024), photoUrl, createdAt)
-Schedule(id, name, toleranceMin, lateLimitMin)
+Schedule(id, name)
+PayrollRuleSet(id, companyId, departmentId?, version, toleranceMin, lateFromMin, severeLateMin,
+      latesPerAbsence, absenceDeductsSeventhDay, missingPunchIsAbsence, earlyLeaveMode,
+      overtimeDoubleHours, holidayMultiplier, validFrom)
+Device(id, branchId, name, tokenHash, active)
 ScheduleDay(scheduleId, weekday, inTime, outTime, breakMin, isRestDay)
 Holiday(companyId, date, name)
 Punch(id, employeeId, type[IN|OUT|BREAK_IN|BREAK_OUT], at, lat, lng, accuracy,
       distanceM, faceScore, livenessScore, photoUrl, deviceId, status[OK|REJECTED|REVIEW], reason)
 Incident(id, employeeId, date, kind[LATE|ABSENCE|EARLY_LEAVE|MISSING_PUNCH|OVERTIME],
          minutes, justified, justificationNote, approvedBy)
-PayPeriod(id, companyId, frequency, start, end, status[OPEN|CLOSED])
+PayPeriod(id, companyId, frequency, start, end, status[OPEN|CLOSED], ruleSetVersion)
 PayrollLine(periodId, employeeId, daysWorked, absences, lates, deductions, overtimeHours, ...)
 Outbox(id, type, payload, createdAt, dispatchedAt)
 AuditLog(...)
@@ -121,7 +126,7 @@ AuditLog(...)
 
 ## 7. Reglas de nómina (motor configurable)
 
-Todo es configurable por empresa. Estos son valores de ejemplo:
+Todo lo captura el usuario en el **panel admin** (pantalla «Reglas de nómina»). Estos son solo los valores por defecto:
 
 | Regla | Ejemplo |
 |---|---|
@@ -219,13 +224,14 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [ ] Aviso de privacidad y registro del consentimiento
 
 **Fase 3. Horarios e incidencias (1-2 semanas)**
-- [ ] Turnos, días de descanso, festivos y tolerancias
+- [ ] Turnos, días de descanso y festivos
+- [ ] Pantalla admin «Reglas de nómina» (CRUD de `PayrollRuleSet` versionado)
 - [ ] `payroll-rules` con TDD: retardo, falta, 3 retardos = falta, omisión, salida anticipada y extras
 - [ ] Proceso diario en BullMQ que genera las incidencias del día anterior
 - [ ] Justificaciones y permisos aprobados por un supervisor
 
 **Fase 4. Prenómina y Excel (1 semana)**
-- [ ] Periodos (semanal, catorcenal, quincenal), cierre y reapertura con auditoría
+- [ ] Periodos semanal o quincenal (seleccionable en el panel), cierre y reapertura con auditoría
 - [ ] Excel de checadas y de prenómina con las cuatro hojas, fórmulas y formato condicional
 - [ ] Descarga desde el panel y envío programado por correo
 
@@ -240,10 +246,11 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 
 ---
 
-## 12. Decisiones pendientes del usuario
+## 12. Decisiones tomadas
 
-1. ¿Los empleados checan desde **su celular**, desde una **tablet fija** en la sucursal, o de las dos formas?
-2. ¿Qué **periodicidad de nómina** se usa: semanal, catorcenal o quincenal? ¿Hay varias según el puesto?
-3. ¿Cuáles son las **reglas exactas** de retardos y faltas del reglamento de la empresa?
-4. ¿Hay un **sistema de nómina** actual (CONTPAQi, NOI u otro) al que se deba exportar?
-5. ¿Cuántos empleados y sucursales hay hoy, y cuántos se esperan? Esto define cuándo separar `face-service`.
+1. **Ambos modos de checada:** celular del empleado (1:1, la cara se compara con la suya) y tablet fija en la sucursal (1:N o número de empleado + cara). Las tablets se registran como `Device` con token y quedan amarradas a una sucursal.
+2. **Periodicidad seleccionable: semanal o quincenal.** Se elige en el panel por empresa, con opción de cambiarla por empleado. `PayPeriod` se genera automáticamente según esa elección. En quincenal, el séptimo día se maneja como días pagados de la quincena (15 o 16) en lugar de 1/6 semanal.
+3. **Reglas configurables en el panel admin.** Nada de la sección 7 va fijo en código: tolerancia, minutos de retardo, retardo grave, cuántos retardos equivalen a una falta, cómo se descuenta la falta, si la omisión cuenta como falta, horas extra y festivos se guardan en una tabla `PayrollRuleSet` versionada (por empresa, opcionalmente por departamento). Cada prenómina guarda qué versión de reglas usó, para auditoría. Los valores de la sección 7 solo son los **valores por defecto** al crear una empresa.
+4. **Sistema de nómina externo: no definido.** Por ahora el resultado es el Excel propio más un CSV genérico. Si después se usa CONTPAQi, NOI u otro, se agrega su layout de importación (su formato de columnas) para que RH no tenga que recapturar.
+
+Pendiente: cuántos empleados y sucursales se esperan, para saber cuándo separar `face-service`.
