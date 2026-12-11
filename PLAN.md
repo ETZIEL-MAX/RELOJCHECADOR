@@ -1,0 +1,249 @@
+# Reloj checador web: geolocalización, reconocimiento facial y prenómina en Excel
+
+> Estado: **plan**. Todavía no hay código.
+> Arquitectura: monolito modular en Node.js con Docker. Cada módulo se puede separar después como microservicio sin rehacer el sistema.
+
+---
+
+## 1. Qué hace el sistema
+
+1. El empleado abre la web (PWA) en su celular o en una tablet fija de la sucursal y pulsa **Checar**.
+2. El navegador pide **ubicación GPS** y **cámara**.
+3. En el navegador se detecta la cara, se hace una **prueba de vida** (parpadeo o giro de cabeza, más antispoofing) y se calcula el *embedding* facial.
+4. El servidor comprueba:
+   - que la cara coincida con la del empleado (similitud ≥ umbral);
+   - que la ubicación esté dentro de la **geocerca** de su sucursal, con una precisión aceptable;
+   - que no sea una checada duplicada (por ejemplo, dos entradas en 2 minutos).
+5. Se guarda la checada con foto, coordenadas, precisión, puntaje facial y dispositivo.
+6. Un proceso diario **cruza las checadas con el horario** de cada empleado y genera las incidencias: retardo, falta, salida anticipada, horas extra y omisión de checada.
+7. Al cierre de cada periodo (semanal, catorcenal o quincenal) se genera la **prenómina**: días trabajados, descuentos y extras. Se exporta a **Excel** y también se puede bajar el Excel de checadas en cualquier momento.
+
+---
+
+## 2. Proyectos open source que se reutilizan
+
+No se encontró un proyecto completo en Node.js que haga todo esto y siga mantenido. Los que existen son de estudiantes, o están en Python o PHP. Se arma con librerías sólidas y se toman ideas de esos proyectos.
+
+| Pieza | Proyecto | Uso |
+|---|---|---|
+| Detección, *embedding*, prueba de vida y antispoofing | [`@vladmandic/human`](https://github.com/vladmandic/human) (MIT) | Corre en el navegador y en Node (tfjs-node). Sucede a face-api.js, cuyo propio README dice que Human lo reemplaza. Trae una demo de FaceID que sirve de base. |
+| Prueba de vida extra | [sssxyd/face-liveness-detector](https://awesome.ecosyste.ms/projects/github.com%2Fsssxyd%2Fface-liveness-detector) | Referencia de prueba de vida con Human y opencv.js. Se toman ideas, no se integra entero. |
+| Referencia de producto | [NjinAttend dashboard](https://github.com/njinlabs/njinattend-dashboard) | Asistencia con cara y geolocalización. Sirve para ver flujos y pantallas. |
+| Referencia de flujo | [Mobile Picture GPS Tracking Attendance](https://github.com/AmitXShukla/Mobile-Picture-GPS-Tracking-Attendance-APP) | Checada con foto y GPS. |
+| Referencia de flujo | [face-api.js + Next.js attendance (artículo)](https://dev.to/ferryops/building-a-face-recognition-attendance-system-with-nextjs-typescript-face-apijs-and-supabase-41jp) | Guardar descriptores y compararlos. |
+| Excel | [`exceljs`](https://github.com/exceljs/exceljs) (MIT) | Generar `.xlsx` con formato, fórmulas y varias hojas, en streaming para empresas grandes. |
+| Vectores faciales | [`pgvector`](https://github.com/pgvector/pgvector) | Guardar *embeddings* en PostgreSQL y buscar por similitud (modo tablet: ¿quién es esta cara?). |
+| Geocercas | PostGIS, o Haversine en código | Distancia al punto de la sucursal. Haversine alcanza al inicio. |
+| Colas y tareas programadas | [`BullMQ`](https://github.com/taskforcesh/bullmq) + Redis | Cálculo de incidencias, generación de Excel y verificación facial pesada. |
+| Alternativa completa (comparativa) | [TimeTrex](https://www.timetrex.com/open-source-workforce-management-software/open-source-time-attendance-software), Odoo [hr_attendance_face_detection](https://apps.odoo.com/apps/modules/19.0/hr_attendance_face_detection) | Si algún día se prefiere comprar o adaptar en lugar de construir. No son Node. |
+
+---
+
+## 3. Stack
+
+- **Backend:** Node.js 22 + TypeScript + **Fastify** + **Prisma** + PostgreSQL 16 (con pgvector), Redis y BullMQ.
+- **Frontend:** React + Vite como **PWA** (instalable, usa cámara y GPS) en un solo proyecto con dos vistas: *Checador* (empleado o tablet) y *Panel* (RH/admin).
+- **Biometría:** `@vladmandic/human` en el navegador y en el servidor, para volver a validar la foto.
+- **Infraestructura:** Docker Compose con `api`, `worker`, `web` (nginx), `postgres` y `redis`.
+- **Monorepo:** pnpm workspaces.
+
+```
+relochecador/
+├─ apps/
+│  ├─ api/            # monolito modular Fastify
+│  ├─ worker/         # mismo código, arranca solo los consumidores de colas
+│  └─ web/            # PWA React (checador + panel)
+├─ packages/
+│  ├─ shared/         # tipos, DTOs (zod), contratos de eventos
+│  └─ payroll-rules/  # motor de reglas de nómina, puro y con tests
+├─ docker/
+├─ docker-compose.yml
+└─ PLAN.md
+```
+
+---
+
+## 4. Monolito modular: módulos y fronteras
+
+Cada módulo tiene su carpeta, sus tablas (con prefijo o esquema propio) y su interfaz pública. **Ningún módulo lee las tablas de otro.** Se comunican por llamadas a la interfaz del módulo y por **eventos de dominio**. Esto es lo que permite separarlos después.
+
+| Módulo | Responsabilidad | Eventos que emite |
+|---|---|---|
+| `auth` | Login (usuarios de panel), tokens JWT, roles (admin, RH, supervisor, empleado) y dispositivos tablet registrados | — |
+| `org` | Empresas (multiempresa), sucursales, **geocercas**, departamentos y empleados | `employee.created` |
+| `schedules` | Turnos, horarios por día, descansos, días festivos y tolerancias | `schedule.changed` |
+| `biometrics` | Enrolamiento (3 a 5 fotos por empleado), *embeddings* y verificación | `face.enrolled` |
+| `attendance` | Recibir checadas y validar geo, cara y duplicados | `punch.recorded`, `punch.rejected` |
+| `incidents` | Cruzar checadas con horario y crear retardos, faltas, etc., más justificaciones y permisos | `incident.created` |
+| `payroll` | Periodos, reglas de descuento y prenómina | `payroll.closed` |
+| `reports` | Excel de checadas, incidencias y prenómina | `report.ready` |
+
+Los eventos se publican con el **patrón outbox**: se escriben en una tabla `outbox` dentro de la misma transacción y el worker los despacha. En el monolito el despacho es interno, con BullMQ. Al pasar a microservicios, el mismo outbox publica a NATS o RabbitMQ.
+
+---
+
+## 5. Modelo de datos (resumen)
+
+```
+Company(id, name, rfc, timezone)
+Branch(id, companyId, name, lat, lng, radiusMeters, maxAccuracyMeters)
+Employee(id, companyId, branchId, number, name, dailySalary, payFrequency, scheduleId, active)
+FaceTemplate(id, employeeId, embedding vector(1024), photoUrl, createdAt)
+Schedule(id, name, toleranceMin, lateLimitMin)
+ScheduleDay(scheduleId, weekday, inTime, outTime, breakMin, isRestDay)
+Holiday(companyId, date, name)
+Punch(id, employeeId, type[IN|OUT|BREAK_IN|BREAK_OUT], at, lat, lng, accuracy,
+      distanceM, faceScore, livenessScore, photoUrl, deviceId, status[OK|REJECTED|REVIEW], reason)
+Incident(id, employeeId, date, kind[LATE|ABSENCE|EARLY_LEAVE|MISSING_PUNCH|OVERTIME],
+         minutes, justified, justificationNote, approvedBy)
+PayPeriod(id, companyId, frequency, start, end, status[OPEN|CLOSED])
+PayrollLine(periodId, employeeId, daysWorked, absences, lates, deductions, overtimeHours, ...)
+Outbox(id, type, payload, createdAt, dispatchedAt)
+AuditLog(...)
+```
+
+---
+
+## 6. Validaciones de seguridad (antifraude)
+
+- **Cara:** la prueba de vida se hace en el navegador, pero **el servidor vuelve a calcular el *embedding* a partir de la foto**. No se confía en el vector que manda el cliente. El umbral de similitud se calibra; se empieza en 0.6 (coseno) y se ajusta con datos reales.
+- **Puntajes dudosos:** las checadas con puntaje entre umbrales no se rechazan; quedan en **REVIEW** para que RH las apruebe.
+- **GPS:**
+  - se rechaza si `accuracy` es mayor que `maxAccuracyMeters` (por ejemplo 100 m);
+  - se marcan saltos imposibles (dos checadas a 50 km en 5 minutos);
+  - se guarda la distancia aunque se acepte.
+- **Hora:** siempre la del servidor, nunca la del dispositivo. La zona horaria se toma de la empresa.
+- **Modo tablet:** un dispositivo registrado en la sucursal identifica al empleado solo por la cara (búsqueda 1:N con pgvector) o por número de empleado más la cara (1:1, más seguro).
+- **Red:** HTTPS es obligatorio, porque el navegador no da cámara ni GPS sin él.
+- **Abuso:** límite de peticiones por empleado y por dispositivo.
+
+---
+
+## 7. Reglas de nómina (motor configurable)
+
+Todo es configurable por empresa. Estos son valores de ejemplo:
+
+| Regla | Ejemplo |
+|---|---|
+| Tolerancia de entrada | 10 min (no cuenta como retardo) |
+| Retardo | Llegar entre el minuto 11 y el 30 |
+| Retardo grave = falta | Llegar después del minuto 30 |
+| Acumulación | 3 retardos en el periodo = 1 falta |
+| Falta | Descuenta 1 salario diario más la parte proporcional del séptimo día (en semanal: 1/6 del séptimo por falta) |
+| Omisión de checada | Genera incidencia `MISSING_PUNCH`; RH decide si es falta |
+| Salida anticipada | Descuento proporcional por minutos, o incidencia según la política |
+| Horas extra | Las primeras 9 a la semana dobles, después triples (art. 67-68 LFT) |
+| Festivo trabajado | Pago triple (art. 75 LFT) |
+| Justificación | Una incidencia justificada no descuenta |
+
+`packages/payroll-rules` es **código puro con tests**: recibe el horario, las checadas y las reglas, y devuelve las incidencias y los montos. Es la parte más delicada y se desarrolla con TDD.
+
+**Alcance:** el sistema calcula la **prenómina** (días, descuentos, extras y percepciones variables). El cálculo de ISR, IMSS e INFONAVIT y el timbrado CFDI se dejan para una fase posterior, o se exportan al sistema de nómina que ya use la empresa (CONTPAQi, Aspel NOI, etc.) con un layout de Excel o CSV.
+
+> ⚠️ **Legal (México):** los descuentos por retardos deben estar en el **Reglamento Interior de Trabajo** o en el contrato. La foto y el *embedding* facial son **datos personales sensibles** (LFPDPPP), por lo que se necesitan un aviso de privacidad, el consentimiento expreso por escrito de cada empleado y una política de borrado al terminar la relación laboral.
+
+---
+
+## 8. Excel
+
+Libros generados con `exceljs`, que se pueden bajar desde el panel y enviar por correo de forma programada.
+
+1. **Checadas (`checadas_<periodo>.xlsx`):** una fila por checada (empleado, fecha, hora, tipo, sucursal, distancia, puntaje facial y estado).
+2. **Prenómina (`prenomina_<periodo>.xlsx`):**
+   - Hoja **Resumen:** empleado, salario diario, días pagados, faltas, retardos, faltas por retardos, descuento, horas extra, importe de extras y neto variable. Se usan **fórmulas de Excel** para que RH pueda ajustar a mano y que el libro recalcule.
+   - Hoja **Incidencias:** el detalle de cada incidencia.
+   - Hoja **Asistencia:** una matriz empleado × día con códigos (A = asistió, R = retardo, F = falta, D = descanso, V = vacaciones, J = justificada) y colores condicionales.
+   - Hoja **Reglas:** los parámetros usados, para auditoría.
+3. **Layout de importación:** opcional, en el formato del sistema de nómina que use la empresa.
+
+Para empresas grandes se usa `exceljs.stream.xlsx.WorkbookWriter` dentro del worker, de modo que la API no se bloquee.
+
+---
+
+## 9. Docker
+
+`docker-compose.yml` (desarrollo y primer despliegue en un VPS):
+
+- `postgres` (imagen `pgvector/pgvector:pg16`) con su volumen
+- `redis` (`redis:7-alpine`)
+- `api` (Node 22, Fastify, puerto 3000)
+- `worker` (la misma imagen que `api`, comando `node dist/worker.js`)
+- `web` (nginx que sirve la PWA y hace de proxy de `/api` hacia `api`)
+- `caddy` o Traefik delante, con HTTPS automático (obligatorio para la cámara y el GPS)
+
+Las fotos se guardan al inicio en un volumen local y después en un almacenamiento S3 compatible (MinIO o R2) mediante una interfaz `Storage`.
+
+---
+
+## 10. Camino a microservicios
+
+Solo se separan módulos cuando haga falta, en este orden:
+
+1. **`face-service`:** es lo que más CPU consume (tfjs-node). Se separa cuando la verificación facial empiece a frenar la API. Escala horizontal y puede usar GPU.
+2. **`reports-service`:** generación pesada de Excel y PDF.
+3. **`payroll-service`:** cierres de periodo de muchas empresas.
+4. **`attendance-service`:** recibe las checadas, con un pico fuerte a la hora de entrada.
+
+Qué cambia en cada separación:
+
+- la carpeta del módulo pasa a ser `apps/<servicio>`;
+- su esquema de base de datos se mueve a su propia base;
+- las llamadas internas se vuelven HTTP o gRPC;
+- el outbox publica a **NATS o RabbitMQ**;
+- se pone un **API gateway** (Traefik o Kong);
+- el despliegue pasa de Compose a **Kubernetes** o Docker Swarm.
+
+Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
+
+---
+
+## 11. Fases de trabajo
+
+**Fase 0. Base (1 semana)**
+- [ ] Monorepo con pnpm, TypeScript, ESLint, Vitest
+- [ ] Docker Compose con Postgres (pgvector), Redis, api, worker y web
+- [ ] Prisma, migraciones y seed (1 empresa, 1 sucursal, 3 empleados y un horario)
+- [ ] `auth` con JWT y roles
+
+**Fase 1. Checada con geocerca (1 semana)**
+- [ ] CRUD de sucursales en el panel, con un mapa (Leaflet + OpenStreetMap) para elegir el punto y el radio
+- [ ] Pantalla del checador en la PWA: GPS, botón y respuesta
+- [ ] `POST /punches` con validación de distancia y precisión, hora del servidor y antiduplicados
+- [ ] Tests de la geocerca
+
+**Fase 2. Reconocimiento facial (1-2 semanas)**
+- [ ] Enrolamiento: RH captura de 3 a 5 fotos y se guardan los *embeddings* en pgvector
+- [ ] Checador: Human en el navegador (detección, prueba de vida y antispoofing) y envío de la foto
+- [ ] Verificación en el servidor con Human/tfjs-node en el worker (1:1 y 1:N en modo tablet)
+- [ ] Estado REVIEW y bandeja de revisión en el panel
+- [ ] Aviso de privacidad y registro del consentimiento
+
+**Fase 3. Horarios e incidencias (1-2 semanas)**
+- [ ] Turnos, días de descanso, festivos y tolerancias
+- [ ] `payroll-rules` con TDD: retardo, falta, 3 retardos = falta, omisión, salida anticipada y extras
+- [ ] Proceso diario en BullMQ que genera las incidencias del día anterior
+- [ ] Justificaciones y permisos aprobados por un supervisor
+
+**Fase 4. Prenómina y Excel (1 semana)**
+- [ ] Periodos (semanal, catorcenal, quincenal), cierre y reapertura con auditoría
+- [ ] Excel de checadas y de prenómina con las cuatro hojas, fórmulas y formato condicional
+- [ ] Descarga desde el panel y envío programado por correo
+
+**Fase 5. Producción**
+- [ ] HTTPS, respaldos de Postgres, logs (pino) y métricas
+- [ ] Multiempresa completa con aislamiento por `companyId` en cada consulta
+- [ ] Layout de exportación al sistema de nómina de la empresa
+- [ ] Pruebas de carga del pico de entrada (por ejemplo 500 checadas por minuto)
+
+**Fase 6 (según crecimiento)**
+- [ ] Separar `face-service` y después los demás, siguiendo la sección 10
+
+---
+
+## 12. Decisiones pendientes del usuario
+
+1. ¿Los empleados checan desde **su celular**, desde una **tablet fija** en la sucursal, o de las dos formas?
+2. ¿Qué **periodicidad de nómina** se usa: semanal, catorcenal o quincenal? ¿Hay varias según el puesto?
+3. ¿Cuáles son las **reglas exactas** de retardos y faltas del reglamento de la empresa?
+4. ¿Hay un **sistema de nómina** actual (CONTPAQi, NOI u otro) al que se deba exportar?
+5. ¿Cuántos empleados y sucursales hay hoy, y cuántos se esperan? Esto define cuándo separar `face-service`.
