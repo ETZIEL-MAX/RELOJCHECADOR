@@ -13,5 +13,6 @@ n8n/.work/
 storage/
 playwright-report/
 test-results/
+video-explicativo/out/
 *.log
 .DS_Store

@@ -10,6 +10,7 @@ export default tseslint.config(
       '**/coverage/**',
       '**/generated/**',
       '**/dev-dist/**',
+      '**/out/**',
       '.claude/**',
       '.superpowers/**',
     ],
