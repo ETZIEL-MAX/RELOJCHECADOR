@@ -21,8 +21,21 @@ export type PublicUser = z.infer<typeof PublicUserSchema>;
 export const LoginResponseSchema = z.object({
   accessToken: z.string().optional(),
   user: PublicUserSchema,
+  recoveryCodes: z.array(z.string()).optional(),
 });
 export type LoginResponse = z.infer<typeof LoginResponseSchema>;
+
+export const MfaChallengeSchema = z.object({
+  ticket: z.string(),
+  setup: z.object({ secret: z.string(), qr: z.string() }).optional(),
+});
+export type MfaChallenge = z.infer<typeof MfaChallengeSchema>;
+export const LoginOutcomeSchema = z.union([LoginResponseSchema, MfaChallengeSchema]);
+export type LoginOutcome = z.infer<typeof LoginOutcomeSchema>;
+export const VerifyMfaSchema = z.object({
+  ticket: z.string().min(20).max(2500),
+  code: z.string().trim().regex(/^(\d{6}|[A-Fa-f0-9]{5}(?:-[A-Fa-f0-9]{5}){3}|[A-Fa-f0-9]{20})$/),
+});
 
 export const ChangePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(200),

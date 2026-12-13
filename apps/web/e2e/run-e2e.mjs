@@ -39,8 +39,8 @@ const webProc = spawn(
   },
 );
 
-async function runSuite(biometrics) {
-  const env = { ...process.env, E2E_BIOMETRICS: biometrics };
+async function runSuite(mode) {
+  const env = { ...process.env, E2E_BIOMETRICS: mode === 'biometrics' ? '1' : '0', E2E_MFA: mode === 'mfa' ? '1' : '0' };
   const api = spawn(process.execPath, ['--import', 'tsx', 'src/e2e-server.ts'], {
     cwd: apiDir,
     stdio: 'inherit',
@@ -72,7 +72,9 @@ async function runSuite(biometrics) {
 let exitCode = 0;
 try {
   await waitForHttp(`http://127.0.0.1:${webPort}`, webProc);
-  const modes = process.env.E2E_BIOMETRICS === undefined ? ['0', '1'] : [process.env.E2E_BIOMETRICS];
+  const modes = process.env.E2E_MFA === '1' ? ['mfa']
+    : process.env.E2E_BIOMETRICS !== undefined ? [process.env.E2E_BIOMETRICS === '1' ? 'biometrics' : 'baseline']
+    : ['baseline', 'biometrics', 'mfa'];
   for (const mode of modes) {
     const result = await runSuite(mode);
     if (result) exitCode = result;

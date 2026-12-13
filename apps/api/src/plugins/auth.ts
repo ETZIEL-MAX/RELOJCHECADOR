@@ -6,6 +6,7 @@ import { hasRole, type Role } from '@relochecador/shared';
 import type { UserRepository } from '../modules/auth/user.repository.js';
 import { credentialIsUsable } from '../modules/auth/auth.service.js';
 import type { PrismaClient } from '../db.js';
+import { privilegedRole } from '../modules/auth/mfa.js';
 
 export const sessionCookie = (production: boolean) => ({
   name: production ? '__Host-relo-session' : 'relo-session',
@@ -19,6 +20,10 @@ export interface JwtUser {
   cv?: number;
   jti?: string;
   exp?: number;
+  stage?: 'mfa';
+  setup?: string;
+  browser?: boolean;
+  mfaVerified?: boolean;
 }
 
 type SessionKey = { tokenHash: string; expiresAt: Date };
@@ -49,6 +54,7 @@ export interface AuthPluginOptions {
   db?: PrismaClient | undefined;
   production: boolean;
   allowedOrigins: string[];
+  mfaRequired: boolean;
 }
 
 /** Registra JWT y decora `authenticate` y `requireRole` para proteger rutas. */
@@ -82,7 +88,8 @@ export default fp<AuthPluginOptions>(
         return reply.code(403).send({ statusCode: 403, error: 'Forbidden', message: 'Origen de sesión inválido' });
       }
       try { await req.jwtVerify({ onlyCookie: fromCookie }); } catch { return unauthorized(); }
-      if (!token || !req.user.exp || !Number.isFinite(req.user.exp)) return unauthorized();
+      if (req.user.stage || !req.user.exp || !Number.isFinite(req.user.exp) ||
+          (opts.mfaRequired && privilegedRole(req.user.role) && !req.user.mfaVerified)) return unauthorized();
       const tokenHash = createHash('sha256').update(token).digest('hex');
       const [user, revoked] = await Promise.all([
         opts.users.findById(req.user.sub),

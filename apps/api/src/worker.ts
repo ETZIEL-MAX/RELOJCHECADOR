@@ -45,12 +45,13 @@ const maintenanceWorker = new Worker(
     }
     if (job.name === 'privacy-retention') {
       const now = new Date();
-      const [locations, sessions, challenges] = await Promise.all([
+      const [locations, sessions, challenges, mfaWindows] = await Promise.all([
         purgeClosedPeriodLocations(prisma, now),
         prisma.revokedSession.deleteMany({ where: { expiresAt: { lte: now } } }),
         prisma.faceChallenge.deleteMany({ where: { expiresAt: { lte: now } } }),
+        prisma.mfaAttemptWindow.deleteMany({ where: { endsAt: { lte: now } } }),
       ]);
-      log.info({ locations, sessions: sessions.count, challenges: challenges.count }, 'retención aplicada');
+      log.info({ locations, sessions: sessions.count, challenges: challenges.count, mfaWindows: mfaWindows.count }, 'retención aplicada');
       return;
     }
     if (job.name !== 'outbox-sweep') return;

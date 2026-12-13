@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { LoginResponse, PublicUser } from '@relochecador/shared';
+import type { LoginOutcome, LoginResponse, PublicUser } from '@relochecador/shared';
 import { api, ApiError, browserSession } from './api.js';
 
 interface AuthState {
@@ -8,7 +8,8 @@ interface AuthState {
   loading: boolean;
   logoutError: string;
   signingOut: boolean;
-  login: (email: string, password: string) => Promise<PublicUser>;
+  login: (email: string, password: string) => Promise<LoginOutcome>;
+  completeMfa: (ticket: string, code: string) => Promise<LoginResponse>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<PublicUser>;
   logout: () => Promise<void>;
 }
@@ -46,8 +47,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
-  const login = useCallback(async (email: string, password: string) =>
-    storeSession(await api.login(email, password)), [storeSession]);
+  const login = useCallback(async (email: string, password: string) => {
+    const result = await api.login(email, password);
+    if ('user' in result) storeSession(result);
+    return result;
+  }, [storeSession]);
+
+  const completeMfa = useCallback(async (ticket: string, code: string) => {
+    const result = await api.completeMfa(ticket, code);
+    storeSession(result);
+    return result;
+  }, [storeSession]);
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
     if (!token) throw new Error('Inicia sesión para cambiar tu contraseña.');
@@ -73,8 +83,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, [signingOut, token]);
 
-  const value = useMemo(() => ({ user, token, loading, login, changePassword, logout, logoutError, signingOut }),
-    [user, token, loading, login, changePassword, logout, logoutError, signingOut]);
+  const value = useMemo(() => ({ user, token, loading, login, completeMfa, changePassword, logout, logoutError, signingOut }),
+    [user, token, loading, login, completeMfa, changePassword, logout, logoutError, signingOut]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

@@ -8,6 +8,7 @@ x-api: &api
     REDIS_URL: redis://redis:6379
     JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET}
     BIOMETRIC_KEY: ${BIOMETRIC_KEY:?Define BIOMETRIC_KEY}
+    MFA_KEY: ${MFA_KEY:-${BIOMETRIC_KEY}}
     CORS_ORIGIN: ${CORS_ORIGIN:?Define el origen público del sitio}
 
 services:

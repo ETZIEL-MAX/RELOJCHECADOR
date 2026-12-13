@@ -10,6 +10,8 @@ const ConfigSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET debe tener al menos 32 caracteres'),
   JWT_EXPIRES_IN: z.string().default('8h'),
   BIOMETRIC_KEY: z.base64url().length(43).optional(),
+  MFA_REQUIRED: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+  MFA_KEY: z.base64url().length(43).optional(),
   CORS_ORIGIN: z
     .string()
     .default('http://localhost:5173')

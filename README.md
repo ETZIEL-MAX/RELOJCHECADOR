@@ -6,6 +6,8 @@ Desde **Empleados → Acceso móvil**, RH puede crear o restablecer el acceso de
 
 El navegador usa una cookie de sesión `HttpOnly`, restringida a HTTPS en producción. **Salir** revoca esa sesión en el servidor. Configura `CORS_ORIGIN` con el origen exacto de la PWA, incluido el puerto cuando corresponda.
 
+En producción, las cuentas de administración y RH configuran la verificación en dos pasos al iniciar sesión por primera vez. Escanea el QR con una app autenticadora o copia la clave manual. Introduce el primer código y guarda los ocho códigos de recuperación que se muestran al activar el factor. Cada código de recuperación funciona una vez. En desarrollo puedes activar el mismo flujo con `MFA_REQUIRED=true`.
+
 Desde **Empleados → Registro facial**, RH registra la versión del aviso aceptado y captura al empleado de frente y con un giro hacia cada lado. La API cifra la plantilla y una foto frontal de referencia con AES-256-GCM. El registro se elimina al revocarlo desde el panel o al dar de baja al empleado.
 
 En **Registrar checada**, concede acceso a la cámara y al GPS. Sigue el reto de movimiento que indica la pantalla. En tablet, introduce primero el número de empleado. El servidor aplica la geocerca de la sucursal y verifica las capturas mediante Human en WASM. Las fotos de la checada se procesan en memoria. Las coincidencias dudosas aparecen en la bandeja de RH con su resultado de verificación.
@@ -41,7 +43,7 @@ El Compose de desarrollo ejecuta PostgreSQL y Redis en localhost. Sus volúmenes
 ## Servidor físico
 
 1. Reserva una IP local para el servidor. Configura el arranque automático del equipo y de Docker y conecta el equipo a un UPS.
-2. Crea un `.env` exclusivo para el servidor. Configura `RELOCHECADOR_SITE` con el dominio del sitio, `CORS_ORIGIN` con el origen HTTPS que usarán los empleados y genera `JWT_SECRET` y `BIOMETRIC_KEY`. En `DATABASE_URL` usa el host `postgres` y las credenciales de ese entorno.
+2. Crea un `.env` exclusivo para el servidor. Configura `RELOCHECADOR_SITE` con el dominio del sitio, `CORS_ORIGIN` con el origen HTTPS que usarán los empleados y genera `JWT_SECRET` y `BIOMETRIC_KEY`. En `DATABASE_URL` usa el host `postgres` y las credenciales de ese entorno. Respalda también `MFA_KEY` si la configuras como clave independiente. Si está ausente, la API deriva una clave de MFA a partir de `BIOMETRIC_KEY`.
 3. Ejecuta `docker compose -f compose.production.yaml up -d --build --wait`. Compose aplica las migraciones antes de arrancar la API. Caddy sirve la PWA y la API bajo el mismo origen. Verifica `/ready` y la pantalla `/checador` desde una tablet y un celular.
 
 Con un dominio público directo, apunta su DNS al servidor y configura el acceso a los puertos HTTP y HTTPS. Para acceso en red local con certificados internos, configura `tls internal` en el sitio Caddy e instala su CA en cada dispositivo autorizado. Con Cloudflare Tunnel ejecutado en el mismo host, puedes usar `HTTP_BIND=127.0.0.1:8088`, `HTTPS_BIND=127.0.0.1:8448` y un sitio Caddy como `http://asistencia.ejemplo.mx`. En el túnel, publica `asistencia.ejemplo.mx` y apunta el origen a `http://127.0.0.1:8088`. Para la PWA conserva `CORS_ORIGIN=https://asistencia.ejemplo.mx`. [Configurar Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/)

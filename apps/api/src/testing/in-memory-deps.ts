@@ -108,6 +108,9 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
   const profiles = new Map<string, Profile>();
   const challenges = new Map<string, Challenge>();
   const revokedSessions = new Map<string, { tokenHash: string; expiresAt: Date }>();
+  type TestFactor = { userId: string; sealedSecret: string; lastStep: number; recoveryHashes: string[] };
+  const factors = new Map<string, TestFactor>();
+  const attempts = new Map<string, number>();
   const ownerMatches = (row: FaceOwner, where: FaceOwner) => row.companyId === where.companyId && row.employeeId === where.employeeId;
   function challengeMatches(row: Challenge, filter: ChallengeFilter): boolean {
     const { expiresAt, ...fields } = filter;
@@ -135,6 +138,40 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
     revokedSession: {
       findUnique: async ({ where }: { where: { tokenHash: string } }) => revokedSessions.get(where.tokenHash) ?? null,
       upsert: async ({ create }: { create: { tokenHash: string; expiresAt: Date } }) => revokedSessions.set(create.tokenHash, create),
+      create: async ({ data }: { data: { tokenHash: string; expiresAt: Date } }) => {
+        if (revokedSessions.has(data.tokenHash)) throw new Prisma.PrismaClientKnownRequestError('Reto duplicado', { code: 'P2002', clientVersion: 'test' });
+        revokedSessions.set(data.tokenHash, data);
+        return data;
+      },
+    },
+    userMfa: {
+      findUnique: async ({ where }: { where: { userId: string } }) => factors.get(where.userId) ?? null,
+      create: async ({ data }: { data: TestFactor }) => {
+        if (factors.has(data.userId)) throw new Prisma.PrismaClientKnownRequestError('Factor duplicado', { code: 'P2002', clientVersion: 'test' });
+        factors.set(data.userId, data);
+        return data;
+      },
+      updateMany: async ({ where, data }: {
+        where: { userId: string; lastStep?: { lt: number }; recoveryHashes?: { equals: string[] } };
+        data: { lastStep?: number; recoveryHashes?: { set: string[] } };
+      }) => {
+        const factor = factors.get(where.userId);
+        if (!factor || (where.lastStep && factor.lastStep >= where.lastStep.lt) ||
+          (where.recoveryHashes && JSON.stringify(factor.recoveryHashes) !== JSON.stringify(where.recoveryHashes.equals))) {
+          return { count: 0 };
+        }
+        if (data.lastStep !== undefined) factor.lastStep = data.lastStep;
+        if (data.recoveryHashes) factor.recoveryHashes = data.recoveryHashes.set;
+        return { count: 1 };
+      },
+    },
+    mfaAttemptWindow: {
+      upsert: async ({ create }: { create: { userId: string; endsAt: Date } }) => {
+        const key = `${create.userId}:${create.endsAt.toISOString()}`;
+        const count = (attempts.get(key) ?? 0) + 1;
+        attempts.set(key, count);
+        return { count };
+      },
     },
     company: {
       findUnique: async ({ where }: { where: Lookup }) => where.id === companyId

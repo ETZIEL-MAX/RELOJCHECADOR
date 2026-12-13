@@ -15,6 +15,7 @@ import type { PrismaClient } from './db.js';
 import authPlugin from './plugins/auth.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
+import { MfaService } from './modules/auth/mfa.js';
 import type { UserRepository } from './modules/auth/user.repository.js';
 import type { Biometrics } from './modules/biometrics/face.routes.js';
 
@@ -35,7 +36,8 @@ export async function buildApp({ config, users, db, readiness, biometrics }: App
       redact: [
         'req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]',
         'req.headers["x-device-token"]', 'req.body.password', 'req.body.currentPassword',
-        'req.body.newPassword', 'req.body.sample', 'req.body.destinations', 'req.body.photos', 'req.body.faceProof',
+        'req.body.newPassword', 'req.body.ticket', 'req.body.code', 'req.body.sample',
+        'req.body.destinations', 'req.body.photos', 'req.body.faceProof',
       ],
       ...(config.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
     },
@@ -65,7 +67,11 @@ export async function buildApp({ config, users, db, readiness, biometrics }: App
   await app.register(rateLimit, { global: true, max: 300, timeWindow: '1 minute' });
   const production = config.NODE_ENV === 'production';
   const allowedOrigins = config.CORS_ORIGIN;
-  await app.register(authPlugin, { secret: config.JWT_SECRET, expiresIn: config.JWT_EXPIRES_IN, users, db, production, allowedOrigins });
+  const mfaRequired = production || config.MFA_REQUIRED;
+  if (mfaRequired && !db) throw new Error('La verificación en dos pasos requiere PostgreSQL');
+  const master = config.MFA_KEY ?? config.BIOMETRIC_KEY;
+  const mfa = mfaRequired && db ? new MfaService(db, master ? Buffer.from(master, 'base64url') : Buffer.from(config.JWT_SECRET)) : undefined;
+  await app.register(authPlugin, { secret: config.JWT_SECRET, expiresIn: config.JWT_EXPIRES_IN, users, db, production, allowedOrigins, mfaRequired });
 
   app.get('/health', { config: { rateLimit: false } }, async () => ({ status: 'ok' }));
   app.get('/ready', { config: { rateLimit: false } }, async (_req, reply) => {
@@ -78,7 +84,7 @@ export async function buildApp({ config, users, db, readiness, biometrics }: App
     }
   });
 
-  await app.register(authRoutes, { prefix: '/api/v1/auth', service: new AuthService(users), production, allowedOrigins });
+  await app.register(authRoutes, { prefix: '/api/v1/auth', service: new AuthService(users), production, allowedOrigins, mfa });
   if (db) {
     const { orgRoutes } = await import('./modules/org/org.routes.js');
     const { scheduleRoutes } = await import('./modules/schedules/schedule.routes.js');

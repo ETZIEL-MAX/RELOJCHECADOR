@@ -22,8 +22,13 @@ export class AuthService {
   }
 
   async me(id: string): Promise<PublicUser | null> {
+    const user = await this.account(id);
+    return user ? toPublic(user) : null;
+  }
+
+  async account(id: string) {
     const user = await this.users.findById(id);
-    return user && credentialIsUsable(user) ? toPublic(user) : null;
+    return user && credentialIsUsable(user) ? user : null;
   }
 
   async changePassword(id: string, version: number, current: string, next: string): Promise<AuthUser | null> {

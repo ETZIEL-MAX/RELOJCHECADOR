@@ -39,6 +39,7 @@ model User {
   lastLoginAt  DateTime? @db.Timestamptz
   createdAt    DateTime  @default(now()) @db.Timestamptz
   updatedAt    DateTime  @updatedAt @db.Timestamptz
+  mfa          UserMfa?
 
   @@index([companyId])
   @@map("auth_users")
@@ -64,6 +65,27 @@ model Device {
   @@index([companyId])
   @@index([branchId])
   @@map("auth_devices")
+}
+
+model UserMfa {
+  userId         String   @id @db.Uuid
+  sealedSecret   String
+  lastStep       Int
+  recoveryHashes String[]
+  enrolledAt     DateTime @default(now()) @db.Timestamptz
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("auth_user_mfa")
+}
+
+model MfaAttemptWindow {
+  userId String   @db.Uuid
+  endsAt DateTime @db.Timestamptz
+  count  Int
+
+  @@id([userId, endsAt])
+  @@index([endsAt])
+  @@map("auth_mfa_attempt_windows")
 }
 
 model RevokedSession {

@@ -391,6 +391,7 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [x] Respaldo cifrado de PostgreSQL y restauración verificados localmente
 - [x] Purga de coordenadas exactas de checadas en periodos cerrados y auditados con más de 90 días
 - [x] Sesión web con cookie `HttpOnly` y revocación en el servidor al salir
+- [x] MFA obligatorio en producción para administración y RH, con TOTP y códigos de recuperación de un solo uso
 - [ ] Despliegue en servidor físico local (sección 9 bis): IP local fija, HTTPS vía Cloudflare Tunnel (o puertos + DDNS), UPS y respaldo diario automatizado (`pg_dump` fuera del equipo)
 - [ ] Seguridad avanzada (sección 6 bis): revocación real en `/auth/logout`, cookies `HttpOnly` + MFA (TOTP) para `ADMIN`/`HR`, autolimpieza en tablet (5 s), auditoría de descargas sensibles y purga programada de coordenadas GPS exactas (> 90 días)
 - [ ] Multiempresa completa con aislamiento por `companyId` en cada consulta + Row-Level Security (RLS) en PostgreSQL

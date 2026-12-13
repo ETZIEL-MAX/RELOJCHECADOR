@@ -1,5 +1,5 @@
 import type {
-  BranchDto, CreatePunchRequest, IncidentDto, LoginResponse, PayrollPreviewResponse,
+  BranchDto, CreatePunchRequest, IncidentDto, LoginOutcome, LoginResponse, PayrollPreviewResponse,
   PayrollRuleSetDto, PayrollRuleSetInput, PeriodRangeQuery, PublicUser, PunchDto,
   CreateBranchInput, UpdateBranchInput, CreateEmployeeInput, EmployeeDto, UpdateEmployeeInput,
   CreateScheduleInput, ScheduleDto, HolidayDto, CompanySettingsDto, PayFrequency, MobileAccount, IssuedMobileAccount, PayPeriodDto,
@@ -54,7 +54,9 @@ const punchAuth = (credentials: PunchCredentials) => 'token' in credentials
 
 export const api = {
   login: (email: string, password: string) =>
-    request<LoginResponse>('/auth/login', { ...json('POST', { email, password }), headers: { 'x-session-transport': 'cookie' } }),
+    request<LoginOutcome>('/auth/login', { ...json('POST', { email, password }), headers: { 'x-session-transport': 'cookie' } }),
+  completeMfa: (ticket: string, code: string) =>
+    request<LoginResponse>('/auth/mfa', { ...json('POST', { ticket, code }), headers: { 'x-session-transport': 'cookie' } }),
   me: (token: string) => request<PublicUser>('/auth/me', { token }),
   logout: (token: string) => send('/auth/logout', { method: 'POST', token }),
   changePassword: (token: string, currentPassword: string, newPassword: string) =>

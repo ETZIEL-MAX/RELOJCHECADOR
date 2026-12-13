@@ -75,3 +75,5 @@ td .btn { padding: .55rem .7rem; white-space: nowrap; }
   .bar .muted { display: none; }
   .period label { flex: 1 1 8rem; }
 }
+.mfa-key { overflow-wrap: anywhere; user-select: all; }
+.recovery-codes { display: grid; gap: .35rem; padding-inline-start: 1.5rem; }
