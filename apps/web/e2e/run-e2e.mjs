@@ -22,21 +22,6 @@ async function waitForHttp(url, timeoutMs = 20_000) {
   throw new Error(`Timeout esperando ${url}`);
 }
 
-const apiProc = spawn(
-  process.execPath,
-  ['./node_modules/tsx/dist/cli.mjs', 'src/e2e-server.ts'],
-  {
-    cwd: apiDir,
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      PORT: String(apiPort),
-      HOST: '127.0.0.1',
-      CORS_ORIGIN: `http://localhost:${webPort},http://127.0.0.1:${webPort}`,
-    },
-  },
-);
-
 const webProc = spawn(
   process.execPath,
   ['./node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'],
@@ -51,30 +36,45 @@ const webProc = spawn(
   },
 );
 
-let exitCode;
-try {
-  await Promise.all([
-    waitForHttp(`http://127.0.0.1:${apiPort}/health`),
-    waitForHttp(`http://127.0.0.1:${webPort}`),
-  ]);
-
-  exitCode = await new Promise((resolveCode) => {
-    const pw = spawn(
-      process.execPath,
-      ['./node_modules/@playwright/test/cli.js', 'test', ...process.argv.slice(2)],
-      {
+async function runSuite(biometrics) {
+  const env = { ...process.env, E2E_BIOMETRICS: biometrics };
+  const api = spawn(process.execPath, ['--import', 'tsx', 'src/e2e-server.ts'], {
+    cwd: apiDir,
+    stdio: 'inherit',
+    env: {
+      ...env,
+      PORT: String(apiPort),
+      HOST: '127.0.0.1',
+      CORS_ORIGIN: `http://localhost:${webPort},http://127.0.0.1:${webPort}`,
+    },
+  });
+  const closed = new Promise((resolveClosed) => api.once('close', resolveClosed));
+  try {
+    await waitForHttp(`http://127.0.0.1:${apiPort}/health`);
+    return await new Promise((resolveCode, reject) => {
+      const pw = spawn(process.execPath, ['./node_modules/@playwright/test/cli.js', 'test', ...process.argv.slice(2)], {
         cwd: webDir,
         stdio: 'inherit',
-        env: {
-          ...process.env,
-          PLAYWRIGHT_BASE_URL: `http://localhost:${webPort}`,
-        },
-      },
-    );
-    pw.on('close', (code) => resolveCode(code ?? 1));
-  });
+        env: { ...env, PLAYWRIGHT_BASE_URL: `http://localhost:${webPort}` },
+      });
+      pw.once('error', reject);
+      pw.once('close', (code) => resolveCode(code ?? 1));
+    });
+  } finally {
+    api.kill();
+    await closed;
+  }
+}
+
+let exitCode = 0;
+try {
+  await waitForHttp(`http://127.0.0.1:${webPort}`);
+  const modes = process.env.E2E_BIOMETRICS === undefined ? ['0', '1'] : [process.env.E2E_BIOMETRICS];
+  for (const mode of modes) {
+    const result = await runSuite(mode);
+    if (result) exitCode = result;
+  }
 } finally {
-  apiProc.kill();
   webProc.kill();
 }
 

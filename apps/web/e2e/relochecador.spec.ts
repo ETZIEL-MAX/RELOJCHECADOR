@@ -5,6 +5,7 @@ const MATRIZ_INSIDE = { latitude: 19.43262, longitude: -99.13321, accuracy: 12 }
 const MATRIZ_OUTSIDE = { latitude: 19.45, longitude: -99.133209, accuracy: 15 };
 
 test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () => {
+  test.skip(process.env.E2E_BIOMETRICS === '1', 'Flujos del entorno de desarrollo sin biometría');
   test('RH crea sucursal con mapa de geocerca, da de alta un empleado, emite acceso móvil y el empleado activa su cuenta y checa', async ({
     page,
     context,

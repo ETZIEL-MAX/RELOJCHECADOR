@@ -280,18 +280,22 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 ## 11. Fases de trabajo
 
 **Fase 0. Base (1 semana)**
-- [ ] Monorepo con pnpm, TypeScript, ESLint, Vitest
+- [x] Monorepo con pnpm, TypeScript, ESLint, Vitest
 - [ ] Docker Compose con Postgres (pgvector), Redis, api, worker y web
-- [ ] Prisma, migraciones y seed (1 empresa, 1 sucursal, 3 empleados y un horario)
-- [ ] `auth` con JWT y roles
+- [x] Prisma, migraciones y seed (1 empresa, 1 sucursal, 3 empleados y un horario)
+- [x] `auth` con JWT y roles
 
 **Fase 1. Checada con geocerca (1 semana)**
-- [ ] CRUD de sucursales en el panel, con un mapa (Leaflet + OpenStreetMap) para elegir el punto y el radio
-- [ ] Pantalla del checador en la PWA: GPS, botón y respuesta
-- [ ] `POST /punches` con validación de distancia y precisión, hora del servidor y antiduplicados
-- [ ] Tests de la geocerca
+- [x] Gestión de sucursales en el panel, con un mapa (Leaflet + OpenStreetMap) para elegir el punto y el radio
+- [x] Pantalla del checador en la PWA: GPS, botón y respuesta
+- [x] `POST /punches` con validación de distancia y precisión, hora del servidor y antiduplicados
+- [x] Tests de la geocerca
 
 **Fase 2. Reconocimiento facial (1-2 semanas)**
+- [x] Flujo integrado en celular y tablet mediante número de empleado, reto de movimiento y verificación 1:1 con Human en WASM
+- [x] Alta desde RH con versión de aviso, plantilla cifrada y una foto de referencia cifrada. Borrado de ambas al revocar el registro o dar de baja al empleado
+- [x] Prueba Playwright del flujo con cámara sintética y GPS simulado
+- [ ] Calibración con cámaras físicas y validación de aceptación y rechazo con Human
 - [ ] Enrolamiento: RH captura de 3 a 5 tomas para guardar *embeddings* en `pgvector`, conservando **solo 1 foto de referencia cifrada (AES-256-GCM)** en almacenamiento privado y descartando el resto en memoria
 - [ ] Checador: Human en el navegador (detección, prueba de vida y antispoofing) y envío temporal de la foto por HTTPS
 - [ ] Verificación en el servidor con Human/tfjs-node en memoria (1:1 y 1:N en modo tablet) con **borrado inmediato de la foto al terminar** (solo se conserva cifrada con TTL corto si cae en `REVIEW`)
@@ -299,24 +303,24 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [ ] Aviso de privacidad, tabla `PrivacyConsent` (consentimiento expreso LFPDPPP) y borrado automático de biometría al dar de baja (derechos ARCO)
 
 **Fase 3. Horarios e incidencias (1-2 semanas)**
-- [ ] Turnos, días de descanso y festivos
-- [ ] Pantalla admin «Reglas de nómina» (CRUD de `PayrollRuleSet` versionado)
-- [ ] `payroll-rules` con TDD: retardo, falta, 3 retardos = falta, omisión, salida anticipada y extras
+- [x] Turnos, días de descanso y festivos
+- [x] Pantalla admin «Reglas de nómina» con versiones de `PayrollRuleSet`
+- [x] `payroll-rules` con pruebas de retardos, faltas, omisiones, salidas anticipadas y extras
 - [ ] Proceso diario en BullMQ que genera las incidencias del día anterior
 - [ ] Justificaciones y permisos aprobados por un supervisor
 
 **Fase 4. Prenómina y Excel (1 semana)**
-- [ ] Periodos semanal o quincenal (seleccionable en el panel), cierre y reapertura con auditoría
+- [x] Periodos semanal o quincenal (seleccionable en el panel), cierre y reapertura con auditoría
 - [ ] Excel de checadas y de prenómina con las cuatro hojas, fórmulas y formato condicional
 - [ ] Descarga desde el panel y envío programado por correo
-- [ ] Pantalla «Cerrar periodo» con bloqueo si hay incidencias pendientes
+- [x] Pantalla «Cerrar periodo» con bloqueo si hay incidencias pendientes
 
 **Fase 4b. Modos de salida (1-2 semanas)**
-- [ ] Selector de modo en el panel (CONTPAQi, NOI o nómina propia)
+- [x] Selector de modo en el panel (CONTPAQi, NOI o nómina propia)
 - [ ] `payroll-export`: plantillas configurables, presets de CONTPAQi y NOI, mapeo de conceptos y validación contra un archivo de ejemplo
 - [ ] `payroll-engine` con TDD: ISR y subsidio semanal y quincenal, IMSS obrero y patronal, SBC, horas extra exentas y gravadas
 - [ ] `TaxTable` versionada, carga de 2026 y pantalla para actualizarla
-- [ ] Recibos PDF «sin valor fiscal», dispersión bancaria y póliza
+- [x] Recibos PDF «sin valor fiscal», dispersión bancaria y póliza
 - [ ] Prueba de aceptación: cuadrar un periodo real contra el cálculo del contador
 
 **Fase 5. Producción**

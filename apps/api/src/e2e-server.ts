@@ -3,8 +3,11 @@
  * Credenciales semilla: rh@demo.mx y ana@demo.mx con contraseña SEED_ADMIN_PASSWORD (por defecto Admin#2026).
  */
 import { buildApp } from './app.js';
+import { decode } from 'jpeg-js';
 import { loadConfig } from './config.js';
 import { hashPassword } from './modules/auth/password.js';
+import { FaceVault } from './modules/biometrics/face-vault.js';
+import type { FaceAnalyzer } from './modules/biometrics/human-analyzer.js';
 import { createInMemoryPlatformDeps } from './testing/in-memory-deps.js';
 
 const port = Number(process.env.PORT ?? 3100);
@@ -24,7 +27,21 @@ const config = loadConfig({
 
 const passwordHash = await hashPassword(seedPassword);
 const { deps } = createInMemoryPlatformDeps(passwordHash);
-const app = await buildApp({ config, ...deps });
+// Colores sólidos de la cámara sintética representan postura (rojo) y persona (verde).
+const analyzer: FaceAnalyzer = {
+  async analyze(images) {
+    return images.map((jpeg) => {
+      const { data: [red, green] } = decode(jpeg, { maxResolutionInMP: 1, maxMemoryUsageInMB: 32 });
+      if (red === undefined || green === undefined) return null;
+      const embedding = Array.from({ length: 1024 }, (_, i) => Number(i === (green > 120 ? 1 : 0)));
+      return { embedding, yaw: red < 65 ? -.35 : red > 195 ? .35 : 0, live: .95, real: .95 };
+    });
+  },
+};
+const app = await buildApp({
+  config, ...deps,
+  ...(process.env.E2E_BIOMETRICS === '1' && { biometrics: { analyzer, vault: new FaceVault(Buffer.alloc(32, 73)) } }),
+});
 
 const shutdown = async () => {
   await app.close();

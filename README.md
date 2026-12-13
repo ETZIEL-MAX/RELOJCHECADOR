@@ -1,8 +1,12 @@
 # RELOchecador
 
-Proyecto en desarrollo para asistencia y prenómina. El alcance y las fases están en [PLAN.md](PLAN.md). El checador admite una cuenta de empleado en el celular o un token de tablet emitido desde el panel. Las checadas que pasan la geocerca requieren revisión manual mientras se integra la verificación facial. En el panel se pueden administrar sucursales, empleados, horarios, festivos, tablets y reglas, además de revisar checadas, calcular y justificar incidencias y descargar ambos libros Excel.
+Proyecto en desarrollo para asistencia y prenómina. El checador verifica el rostro y la geocerca desde el celular del empleado o desde una tablet vinculada a la sucursal. En el panel se pueden administrar sucursales, empleados, horarios, festivos, tablets y reglas, además de revisar checadas, calcular y justificar incidencias y descargar ambos libros Excel. Consulta el alcance en [PLAN.md](PLAN.md).
 
 Desde **Empleados → Acceso móvil**, RH puede crear o restablecer el acceso de un empleado activo. La contraseña temporal se muestra una vez y vence en 24 horas. Entrégala en privado al empleado, que deberá cambiarla antes de checar. Restablecer el acceso invalida las sesiones anteriores.
+
+Desde **Empleados → Registro facial**, RH registra la versión del aviso aceptado y captura al empleado de frente y con un giro hacia cada lado. La API cifra la plantilla y una foto frontal de referencia con AES-256-GCM. El registro se elimina al revocarlo desde el panel o al dar de baja al empleado.
+
+En **Registrar checada**, concede acceso a la cámara y al GPS. Sigue el reto de movimiento que indica la pantalla. En tablet, introduce primero el número de empleado. El servidor aplica la geocerca de la sucursal y verifica las capturas mediante Human en WASM. Las fotos de la checada se procesan en memoria. Las coincidencias dudosas aparecen en la bandeja de RH con su resultado de verificación.
 
 En **Prenómina**, selecciona las fechas de una semana completa según la configuración de la empresa, o los días 1 a 15 o 16 al fin de mes para una quincena. Calcula la vista previa, resuelve checadas e incidencias pendientes y confirma el cierre. El Excel del cierre conserva las cifras, incidencias y reglas guardadas al cerrar. Si RH necesita corregir una incidencia del periodo, debe reabrirlo e indicar el motivo.
 
@@ -24,6 +28,8 @@ Requisitos: Node.js 22 o superior, pnpm 12.9.1 y Docker con Compose. Desde la ra
 4. Ejecuta `pnpm db:generate`, `pnpm db:deploy` y `pnpm db:seed`.
 5. En terminales separadas ejecuta `pnpm dev:api`, `pnpm dev:worker` y `pnpm dev:web`. Abre http://localhost:5173.
 
+Para activar la biometría, genera `BIOMETRIC_KEY` con el comando de `.env.example`, configura la variable y reinicia la API. Conserva un respaldo seguro de la clave junto con el plan de recuperación de la base de datos. En producción es obligatoria y el sitio debe servirse por HTTPS para que el navegador habilite cámara y GPS. Para probar desde un celular de la red local, usa también HTTPS. En desarrollo, sin la clave, las checadas dentro de la geocerca se envían a revisión.
+
 El seed crea la empresa y usuarios de demostración; usa `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` para entrar como administrador. También crea `rh@demo.mx` y `ana@demo.mx` con la misma contraseña inicial. El seed es idempotente y no actualiza contraseñas de usuarios existentes.
 
 Compose solo ejecuta las dependencias locales; la API, el worker y la web se ejecutan en el equipo. PostgreSQL y Redis se publican únicamente en localhost y sus datos se conservan en volúmenes al detener los contenedores con `docker compose down`. Si cambias las credenciales de PostgreSQL después de crear el volumen, debes actualizar también el usuario en la base de datos existente.
@@ -33,3 +39,5 @@ Compose solo ejecuta las dependencias locales; la API, el worker y la web se eje
 Ejecuta `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` y `pnpm build`. `pnpm test:e2e` levanta automáticamente la API en memoria (`3100`) y la PWA en Vite (`5174`) para probar en Chromium el flujo completo de sucursales, empleados, acceso móvil, tablets y geolocalización GPS sin requerir Docker activo. La API expone `/health` y `/ready` en el puerto 3000; `/ready` comprueba la conexión a PostgreSQL. Este entorno es para desarrollo, no una configuración de producción.
 
 Para las pruebas de navegador instala Chromium con `pnpm --filter @relochecador/web exec playwright install chromium`. También puedes ejecutar la suite con Edge ya instalado. En PowerShell usa `$env:PLAYWRIGHT_CHROMIUM_CHANNEL = 'msedge'` antes de `pnpm test:e2e`.
+
+La suite ejecuta también el alta y la revocación facial, la cámara y GPS en móvil y tablet, y los rechazos por geocerca, rostro distinto o reto reutilizado. Usa una cámara sintética y un analizador determinista en el servidor de pruebas. La calibración de los umbrales de Human en cámaras físicas sigue pendiente.

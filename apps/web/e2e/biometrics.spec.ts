@@ -1,0 +1,133 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const inside = { latitude: 19.43262, longitude: -99.13321, accuracy: 12 };
+const outside = { latitude: 19.45, longitude: -99.133209, accuracy: 15 };
+const front = 125;
+const left = 20;
+const right = 235;
+
+async function login(page: Page, email: string) {
+  await page.getByLabel('Correo').fill(email);
+  await page.getByLabel('Contraseña').fill('Admin#2026');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+}
+
+async function pose(page: Page, red: number, green = 55) {
+  const button = page.getByRole('button', { name: 'Capturar foto' });
+  await expect(button).toBeEnabled();
+  await page.evaluate(async ([r, g]) => {
+    const video = document.querySelector('video')!;
+    const frame = new Promise<void>((resolve) => video.requestVideoFrameCallback(() => resolve()));
+    window.dispatchEvent(new CustomEvent('camera-pose', { detail: [r, g] }));
+    await frame;
+  }, [red, green]);
+  await button.click();
+}
+
+async function capturePunch(page: Page, green = 55) {
+  await page.getByRole('button', { name: 'Checar con cámara y GPS' }).click();
+  await expect(page.getByText('Mira de frente', { exact: true })).toBeVisible();
+  await pose(page, front, green);
+  const turn = page.getByText(/Gira el rostro hacia tu (izquierda|derecha)/);
+  await expect(turn).toBeVisible();
+  await pose(page, (await turn.textContent())?.includes('izquierda') ? left : right, green);
+  await expect(page.getByText('Vuelve a mirar de frente')).toBeVisible();
+  await pose(page, front, green);
+}
+
+test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móviles y de tablet', async ({ page, context }) => {
+  test.skip(process.env.E2E_BIOMETRICS !== '1', 'Requiere la biometría sintética del servidor E2E');
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation(inside);
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 120;
+        const ctx = canvas.getContext('2d')!;
+        let red = 125;
+        let green = 55;
+        const change = (event: Event) => { [red, green] = (event as CustomEvent<[number, number]>).detail; };
+        const paint = () => {
+          ctx.fillStyle = `rgb(${red}, ${green}, 80)`;
+          ctx.fillRect(0, 0, 120, 120);
+        };
+        paint();
+        const stream = canvas.captureStream(30);
+        window.addEventListener('camera-pose', change);
+        const timer = window.setInterval(() => {
+          if (stream.getVideoTracks()[0]?.readyState === 'live') paint();
+          else {
+            window.clearInterval(timer);
+            window.removeEventListener('camera-pose', change);
+          }
+        }, 20);
+        return stream;
+      },
+    });
+  });
+
+  await page.goto('/login');
+  await login(page, 'rh@demo.mx');
+  await page.getByRole('button', { name: 'Empleados' }).click();
+  const ana = page.getByRole('row').filter({ hasText: 'Ana' });
+  await ana.getByRole('button', { name: 'Registro facial' }).click();
+  await expect(page.getByText('Sin registro facial.')).toBeVisible();
+  await page.getByLabel('Versión del aviso de privacidad').fill('EO-2026');
+  await page.getByRole('checkbox', { name: /autorizó la captura/ }).check();
+  await page.getByRole('button', { name: 'Iniciar captura facial' }).click();
+  await pose(page, front);
+  await pose(page, left);
+  await pose(page, right);
+  await expect(page.getByText('Rostro registrado.')).toBeVisible();
+  await page.getByRole('button', { name: 'Cerrar registro facial' }).click();
+
+  await page.getByRole('button', { name: 'Tablets' }).click();
+  await page.getByLabel('Nombre').fill('Kiosco biométrico');
+  await page.getByLabel('Sucursal').selectOption({ label: 'Matriz' });
+  await page.getByRole('button', { name: 'Registrar tablet' }).click();
+  const deviceToken = await page.getByLabel('Copia el token para vincular la tablet').inputValue();
+  await page.getByRole('button', { name: 'Salir' }).click();
+  await login(page, 'ana@demo.mx');
+
+  await context.setGeolocation(outside);
+  await capturePunch(page);
+  await expect(page.getByRole('status')).toContainText('Estás fuera del área permitida');
+
+  await context.setGeolocation(inside);
+  await capturePunch(page, 175);
+  await expect(page.getByRole('status')).toContainText('El rostro no coincide');
+
+  const receipt = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/api/v1/punches'));
+  await capturePunch(page);
+  const original = await receipt;
+  await expect(page.getByRole('status')).toContainText('Aprobada');
+  const replay = await page.request.post(original.url(), {
+    headers: { authorization: (await original.allHeaders()).authorization! },
+    data: original.postDataJSON(),
+  });
+  expect(replay.status()).toBe(409);
+  await expect(replay.json()).resolves.toMatchObject({ message: expect.stringContaining('ya se usó') });
+
+  await page.getByRole('button', { name: 'Tablet de sucursal' }).click();
+  await page.getByLabel('Token de la tablet').fill(deviceToken);
+  await page.getByRole('button', { name: 'Vincular tablet' }).click();
+  await page.getByLabel('Número de empleado').fill('0001');
+  await page.getByLabel('Tipo de checada').selectOption('OUT');
+  await capturePunch(page);
+  await expect(page.getByRole('status')).toContainText('Aprobada');
+  await expect(page.getByLabel('Número de empleado')).toBeEmpty();
+  await expect(page.getByRole('status')).toHaveCount(0, { timeout: 7000 });
+  await expect(page.getByLabel('Tipo de checada')).toHaveValue('IN');
+
+  await page.getByRole('button', { name: 'Desvincular tablet' }).click();
+  await page.getByRole('button', { name: 'Celular' }).click();
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await page.goto('/login');
+  await login(page, 'rh@demo.mx');
+  await page.getByRole('button', { name: 'Empleados' }).click();
+  await ana.getByRole('button', { name: 'Registro facial' }).click();
+  await page.getByRole('button', { name: 'Eliminar registro facial' }).click();
+  await page.getByRole('button', { name: 'Confirmar eliminación' }).click();
+  await expect(page.getByText('Sin registro facial.')).toBeVisible();
+});
