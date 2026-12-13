@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "studio": "remotion studio",
-    "render": "remotion render src/index.ts RelochecadorPasoAPaso out/relochecador-paso-a-paso.mp4",
+    "render": "remotion render src/index.ts RelochecadorExplicacionCompleta out/relochecador-explicacion-completa-v2.mp4",
+    "render:v1": "remotion render src/index.ts RelochecadorPasoAPaso out/relochecador-paso-a-paso.mp4",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

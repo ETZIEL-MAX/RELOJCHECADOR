@@ -1,0 +1,1125 @@
+{
+  "fps": 30,
+  "totalFrames": 3923,
+  "totalSeconds": 130.77,
+  "voice": "piper:es_ES-davefx-medium",
+  "hasMusic": true,
+  "hasWhoosh": true,
+  "hasPop": true,
+  "beats": [
+    {
+      "id": "s1a",
+      "step": 0,
+      "stepLabel": "1 · Servidor SQLite",
+      "title": "RELOchecador: cómo funciona todo el sistema",
+      "screen": "screens/01-inicio.png",
+      "focus": {
+        "x": 50,
+        "y": 46,
+        "scale": 1.06
+      },
+      "callout": "1 Empresa · 1 Archivo SQLite WAL",
+      "spoken": "Así funciona Reloj Checador de principio a fin, en su edición para una sola empresa sobre un archivo local ese cu lait.",
+      "subtitle": "Así funciona RELOchecador de principio a fin: 1 empresa sobre 1 archivo local SQLite.",
+      "audioFile": "audio/clips/s1a.wav",
+      "from": 6,
+      "voiceFrames": 196,
+      "durationInFrames": 202,
+      "durationSec": 6.51,
+      "words": [
+        {
+          "word": "Así",
+          "from": 6,
+          "to": 14
+        },
+        {
+          "word": "funciona",
+          "from": 14,
+          "to": 35
+        },
+        {
+          "word": "RELOchecador",
+          "from": 35,
+          "to": 66
+        },
+        {
+          "word": "de",
+          "from": 66,
+          "to": 71
+        },
+        {
+          "word": "principio",
+          "from": 71,
+          "to": 95
+        },
+        {
+          "word": "a",
+          "from": 95,
+          "to": 100
+        },
+        {
+          "word": "fin:",
+          "from": 100,
+          "to": 110
+        },
+        {
+          "word": "1",
+          "from": 110,
+          "to": 115
+        },
+        {
+          "word": "empresa",
+          "from": 115,
+          "to": 133
+        },
+        {
+          "word": "sobre",
+          "from": 133,
+          "to": 146
+        },
+        {
+          "word": "1",
+          "from": 146,
+          "to": 151
+        },
+        {
+          "word": "archivo",
+          "from": 151,
+          "to": 169
+        },
+        {
+          "word": "local",
+          "from": 169,
+          "to": 182
+        },
+        {
+          "word": "SQLite.",
+          "from": 182,
+          "to": 202
+        }
+      ],
+      "sceneFrom": 0,
+      "sceneDuration": 208
+    },
+    {
+      "id": "s1b",
+      "step": 0,
+      "stepLabel": "1 · Servidor SQLite",
+      "title": "HTTPS con Cloudflare Tunnel sin abrir puertos",
+      "screen": "screens/02-empresa-opciones.png",
+      "focus": {
+        "x": 48,
+        "y": 36,
+        "scale": 1.18
+      },
+      "callout": "Razón social, RFC, zona horaria y túnel HTTPS",
+      "spoken": "Lo instalas en tu propio servidor físico sin Postgres ni Redis, configuras razón social y erre efe ce, y Cloudflare Tunnel entrega ache te te pe ese válido para cámara y ge pe ese sin abrir puertos en tu módem.",
+      "subtitle": "Corre en tu servidor físico sin Postgres ni Redis; Cloudflare Tunnel da HTTPS sin abrir puertos.",
+      "audioFile": "audio/clips/s1b.wav",
+      "from": 208,
+      "voiceFrames": 402,
+      "durationInFrames": 408,
+      "durationSec": 13.38,
+      "words": [
+        {
+          "word": "Corre",
+          "from": 208,
+          "to": 233
+        },
+        {
+          "word": "en",
+          "from": 233,
+          "to": 243
+        },
+        {
+          "word": "tu",
+          "from": 243,
+          "to": 253
+        },
+        {
+          "word": "servidor",
+          "from": 253,
+          "to": 293
+        },
+        {
+          "word": "físico",
+          "from": 293,
+          "to": 323
+        },
+        {
+          "word": "sin",
+          "from": 323,
+          "to": 338
+        },
+        {
+          "word": "Postgres",
+          "from": 338,
+          "to": 378
+        },
+        {
+          "word": "ni",
+          "from": 378,
+          "to": 388
+        },
+        {
+          "word": "Redis;",
+          "from": 388,
+          "to": 418
+        },
+        {
+          "word": "Cloudflare",
+          "from": 418,
+          "to": 468
+        },
+        {
+          "word": "Tunnel",
+          "from": 468,
+          "to": 498
+        },
+        {
+          "word": "da",
+          "from": 498,
+          "to": 508
+        },
+        {
+          "word": "HTTPS",
+          "from": 508,
+          "to": 533
+        },
+        {
+          "word": "sin",
+          "from": 533,
+          "to": 548
+        },
+        {
+          "word": "abrir",
+          "from": 548,
+          "to": 573
+        },
+        {
+          "word": "puertos.",
+          "from": 573,
+          "to": 610
+        }
+      ],
+      "sceneFrom": 208,
+      "sceneDuration": 408
+    },
+    {
+      "id": "s2a",
+      "step": 1,
+      "stepLabel": "2 · Geocerca y Clientes",
+      "title": "Sucursales con mapa interactivo de geocerca",
+      "screen": "screens/03-sucursal-geocerca.png",
+      "focus": {
+        "x": 50,
+        "y": 55,
+        "scale": 1.2
+      },
+      "callout": "Radio en metros + precisión GPS máxima",
+      "spoken": "En Sucursales marcas el punto exacto en el mapa interactivo y defines cuántos metros de radio y precisión ge pe ese permites para checar.",
+      "subtitle": "En Sucursales marcas la ubicación en el mapa y el radio permitido en metros.",
+      "audioFile": "audio/clips/s2a.wav",
+      "from": 616,
+      "voiceFrames": 254,
+      "durationInFrames": 260,
+      "durationSec": 8.46,
+      "words": [
+        {
+          "word": "En",
+          "from": 616,
+          "to": 624
+        },
+        {
+          "word": "Sucursales",
+          "from": 624,
+          "to": 664
+        },
+        {
+          "word": "marcas",
+          "from": 664,
+          "to": 688
+        },
+        {
+          "word": "la",
+          "from": 688,
+          "to": 696
+        },
+        {
+          "word": "ubicación",
+          "from": 696,
+          "to": 732
+        },
+        {
+          "word": "en",
+          "from": 732,
+          "to": 740
+        },
+        {
+          "word": "el",
+          "from": 740,
+          "to": 748
+        },
+        {
+          "word": "mapa",
+          "from": 748,
+          "to": 764
+        },
+        {
+          "word": "y",
+          "from": 764,
+          "to": 772
+        },
+        {
+          "word": "el",
+          "from": 772,
+          "to": 780
+        },
+        {
+          "word": "radio",
+          "from": 780,
+          "to": 800
+        },
+        {
+          "word": "permitido",
+          "from": 800,
+          "to": 836
+        },
+        {
+          "word": "en",
+          "from": 836,
+          "to": 844
+        },
+        {
+          "word": "metros.",
+          "from": 844,
+          "to": 870
+        }
+      ],
+      "sceneFrom": 616,
+      "sceneDuration": 260
+    },
+    {
+      "id": "s2b",
+      "step": 1,
+      "stepLabel": "2 · Geocerca y Clientes",
+      "title": "Módulos opcionales para vendedores en campo",
+      "screen": "screens/02-empresa-opciones.png",
+      "focus": {
+        "x": 50,
+        "y": 76,
+        "scale": 1.22
+      },
+      "callout": "Visitas · Cola Offline · Anti-Fake GPS · Horario flexible",
+      "spoken": "Y si tienes vendedores en ruta, activas visitas a clientes, cola sin conexión, detección anti ge pe ese falso y horarios flexibles con un clic.",
+      "subtitle": "Para vendedores en ruta activas visitas a clientes, cola sin conexión y anti-Fake GPS.",
+      "audioFile": "audio/clips/s2b.wav",
+      "from": 876,
+      "voiceFrames": 261,
+      "durationInFrames": 267,
+      "durationSec": 8.68,
+      "words": [
+        {
+          "word": "Para",
+          "from": 876,
+          "to": 890
+        },
+        {
+          "word": "vendedores",
+          "from": 890,
+          "to": 925
+        },
+        {
+          "word": "en",
+          "from": 925,
+          "to": 932
+        },
+        {
+          "word": "ruta",
+          "from": 932,
+          "to": 946
+        },
+        {
+          "word": "activas",
+          "from": 946,
+          "to": 970
+        },
+        {
+          "word": "visitas",
+          "from": 970,
+          "to": 994
+        },
+        {
+          "word": "a",
+          "from": 994,
+          "to": 1001
+        },
+        {
+          "word": "clientes,",
+          "from": 1001,
+          "to": 1032
+        },
+        {
+          "word": "cola",
+          "from": 1032,
+          "to": 1046
+        },
+        {
+          "word": "sin",
+          "from": 1046,
+          "to": 1056
+        },
+        {
+          "word": "conexión",
+          "from": 1056,
+          "to": 1084
+        },
+        {
+          "word": "y",
+          "from": 1084,
+          "to": 1091
+        },
+        {
+          "word": "anti-Fake",
+          "from": 1091,
+          "to": 1122
+        },
+        {
+          "word": "GPS.",
+          "from": 1122,
+          "to": 1137
+        }
+      ],
+      "sceneFrom": 876,
+      "sceneDuration": 267
+    },
+    {
+      "id": "s3a",
+      "step": 2,
+      "stepLabel": "3 · Empleados y Rostro",
+      "title": "Alta de empleados y registro facial cifrado",
+      "screen": "screens/04-empleados-rostro.png",
+      "focus": {
+        "x": 50,
+        "y": 54,
+        "scale": 1.16
+      },
+      "callout": "Solo 1 foto frontal cifrada AES-256-GCM",
+      "spoken": "Al dar de alta un empleado eliges si trabaja en sucursal fija, multisucursal o en campo. Para su registro facial capturas tres ángulos con aviso de privacidad, pero solo se guarda una foto frontal cifrada; las demás tomas se borran de la memoria al instante.",
+      "subtitle": "Asignas modalidad de trabajo y registras su rostro: solo se guarda 1 foto frontal cifrada.",
+      "audioFile": "audio/clips/s3a.wav",
+      "from": 1143,
+      "voiceFrames": 466,
+      "durationInFrames": 472,
+      "durationSec": 15.52,
+      "words": [
+        {
+          "word": "Asignas",
+          "from": 1143,
+          "to": 1185
+        },
+        {
+          "word": "modalidad",
+          "from": 1185,
+          "to": 1239
+        },
+        {
+          "word": "de",
+          "from": 1239,
+          "to": 1251
+        },
+        {
+          "word": "trabajo",
+          "from": 1251,
+          "to": 1293
+        },
+        {
+          "word": "y",
+          "from": 1293,
+          "to": 1305
+        },
+        {
+          "word": "registras",
+          "from": 1305,
+          "to": 1359
+        },
+        {
+          "word": "su",
+          "from": 1359,
+          "to": 1371
+        },
+        {
+          "word": "rostro:",
+          "from": 1371,
+          "to": 1413
+        },
+        {
+          "word": "solo",
+          "from": 1413,
+          "to": 1437
+        },
+        {
+          "word": "se",
+          "from": 1437,
+          "to": 1449
+        },
+        {
+          "word": "guarda",
+          "from": 1449,
+          "to": 1485
+        },
+        {
+          "word": "1",
+          "from": 1485,
+          "to": 1497
+        },
+        {
+          "word": "foto",
+          "from": 1497,
+          "to": 1521
+        },
+        {
+          "word": "frontal",
+          "from": 1521,
+          "to": 1563
+        },
+        {
+          "word": "cifrada.",
+          "from": 1563,
+          "to": 1609
+        }
+      ],
+      "sceneFrom": 1143,
+      "sceneDuration": 472
+    },
+    {
+      "id": "s4a",
+      "step": 3,
+      "stepLabel": "4 · Checada en Celular",
+      "title": "Prueba de vida en cámara y GPS puntual",
+      "screen": "screens/06a-reto-camara.png",
+      "focus": {
+        "x": 50,
+        "y": 50,
+        "scale": 1.15
+      },
+      "callout": "Reto aleatorio: frente → giro → frente",
+      "spoken": "Cuando el empleado checa desde su celular, el sistema consulta su ubicación puntual sin rastreo continuo y le pide un giro aleatorio de cabeza para comprobar presencia real en memoria ram.",
+      "subtitle": "Desde el celular valida GPS puntual y pide un giro de cabeza en vivo procesado en RAM.",
+      "audioFile": "audio/clips/s4a.wav",
+      "from": 1615,
+      "voiceFrames": 346,
+      "durationInFrames": 352,
+      "durationSec": 11.51,
+      "words": [
+        {
+          "word": "Desde",
+          "from": 1615,
+          "to": 1639
+        },
+        {
+          "word": "el",
+          "from": 1639,
+          "to": 1649
+        },
+        {
+          "word": "celular",
+          "from": 1649,
+          "to": 1683
+        },
+        {
+          "word": "valida",
+          "from": 1683,
+          "to": 1712
+        },
+        {
+          "word": "GPS",
+          "from": 1712,
+          "to": 1727
+        },
+        {
+          "word": "puntual",
+          "from": 1727,
+          "to": 1761
+        },
+        {
+          "word": "y",
+          "from": 1761,
+          "to": 1771
+        },
+        {
+          "word": "pide",
+          "from": 1771,
+          "to": 1790
+        },
+        {
+          "word": "un",
+          "from": 1790,
+          "to": 1800
+        },
+        {
+          "word": "giro",
+          "from": 1800,
+          "to": 1819
+        },
+        {
+          "word": "de",
+          "from": 1819,
+          "to": 1829
+        },
+        {
+          "word": "cabeza",
+          "from": 1829,
+          "to": 1858
+        },
+        {
+          "word": "en",
+          "from": 1858,
+          "to": 1868
+        },
+        {
+          "word": "vivo",
+          "from": 1868,
+          "to": 1887
+        },
+        {
+          "word": "procesado",
+          "from": 1887,
+          "to": 1931
+        },
+        {
+          "word": "en",
+          "from": 1931,
+          "to": 1941
+        },
+        {
+          "word": "RAM.",
+          "from": 1941,
+          "to": 1961
+        }
+      ],
+      "sceneFrom": 1615,
+      "sceneDuration": 352
+    },
+    {
+      "id": "s4b",
+      "step": 3,
+      "stepLabel": "4 · Checada en Celular",
+      "title": "Historial del día, comida, visitas y modo offline",
+      "screen": "screens/06b-checador-aprobada.png",
+      "focus": {
+        "x": 50,
+        "y": 60,
+        "scale": 1.18
+      },
+      "callout": "Sugiere el siguiente movimiento automáticamente",
+      "spoken": "En cuanto aprueba, descarta las fotos de la checada para no dejar archivos basura, muestra sus registros de hoy y sugiere sola la comida, visita o salida. Si pierde señal en carretera, guarda la checada en el navegador y la sincroniza al reconectar.",
+      "subtitle": "Borra las fotos al instante, muestra tus checadas de hoy, sugiere el siguiente paso y opera sin red.",
+      "audioFile": "audio/clips/s4b.wav",
+      "from": 1967,
+      "voiceFrames": 425,
+      "durationInFrames": 431,
+      "durationSec": 14.15,
+      "words": [
+        {
+          "word": "Borra",
+          "from": 1967,
+          "to": 1992
+        },
+        {
+          "word": "las",
+          "from": 1992,
+          "to": 2007
+        },
+        {
+          "word": "fotos",
+          "from": 2007,
+          "to": 2032
+        },
+        {
+          "word": "al",
+          "from": 2032,
+          "to": 2042
+        },
+        {
+          "word": "instante,",
+          "from": 2042,
+          "to": 2088
+        },
+        {
+          "word": "muestra",
+          "from": 2088,
+          "to": 2123
+        },
+        {
+          "word": "tus",
+          "from": 2123,
+          "to": 2138
+        },
+        {
+          "word": "checadas",
+          "from": 2138,
+          "to": 2178
+        },
+        {
+          "word": "de",
+          "from": 2178,
+          "to": 2188
+        },
+        {
+          "word": "hoy,",
+          "from": 2188,
+          "to": 2208
+        },
+        {
+          "word": "sugiere",
+          "from": 2208,
+          "to": 2243
+        },
+        {
+          "word": "el",
+          "from": 2243,
+          "to": 2253
+        },
+        {
+          "word": "siguiente",
+          "from": 2253,
+          "to": 2299
+        },
+        {
+          "word": "paso",
+          "from": 2299,
+          "to": 2319
+        },
+        {
+          "word": "y",
+          "from": 2319,
+          "to": 2329
+        },
+        {
+          "word": "opera",
+          "from": 2329,
+          "to": 2354
+        },
+        {
+          "word": "sin",
+          "from": 2354,
+          "to": 2369
+        },
+        {
+          "word": "red.",
+          "from": 2369,
+          "to": 2392
+        }
+      ],
+      "sceneFrom": 1967,
+      "sceneDuration": 431
+    },
+    {
+      "id": "s5a",
+      "step": 4,
+      "stepLabel": "5 · Tablets Fijas y Ruta",
+      "title": "Dispositivos fijos en recepción o móviles en ruta",
+      "screen": "screens/05-tablets-dispositivos.png",
+      "focus": {
+        "x": 50,
+        "y": 48,
+        "scale": 1.16
+      },
+      "callout": "FIXED (amarrado a sucursal) o MOBILE (en ruta)",
+      "spoken": "En Tablets registras kioscos fijos amarrados a una sucursal o tablets móviles para camionetas y cuadrillas en ruta.",
+      "subtitle": "Puedes vincular kioscos fijos de recepción o tablets móviles para cuadrillas en ruta.",
+      "audioFile": "audio/clips/s5a.wav",
+      "from": 2398,
+      "voiceFrames": 225,
+      "durationInFrames": 231,
+      "durationSec": 7.49,
+      "words": [
+        {
+          "word": "Puedes",
+          "from": 2398,
+          "to": 2416
+        },
+        {
+          "word": "vincular",
+          "from": 2416,
+          "to": 2440
+        },
+        {
+          "word": "kioscos",
+          "from": 2440,
+          "to": 2461
+        },
+        {
+          "word": "fijos",
+          "from": 2461,
+          "to": 2476
+        },
+        {
+          "word": "de",
+          "from": 2476,
+          "to": 2482
+        },
+        {
+          "word": "recepción",
+          "from": 2482,
+          "to": 2509
+        },
+        {
+          "word": "o",
+          "from": 2509,
+          "to": 2515
+        },
+        {
+          "word": "tablets",
+          "from": 2515,
+          "to": 2536
+        },
+        {
+          "word": "móviles",
+          "from": 2536,
+          "to": 2557
+        },
+        {
+          "word": "para",
+          "from": 2557,
+          "to": 2569
+        },
+        {
+          "word": "cuadrillas",
+          "from": 2569,
+          "to": 2599
+        },
+        {
+          "word": "en",
+          "from": 2599,
+          "to": 2605
+        },
+        {
+          "word": "ruta.",
+          "from": 2605,
+          "to": 2623
+        }
+      ],
+      "sceneFrom": 2398,
+      "sceneDuration": 231
+    },
+    {
+      "id": "s5b",
+      "step": 4,
+      "stepLabel": "5 · Tablets Fijas y Ruta",
+      "title": "Identificación 1:N solo con rostro y autolimpieza en 5 s",
+      "screen": "screens/07-tablet-1n.png",
+      "focus": {
+        "x": 50,
+        "y": 44,
+        "scale": 1.2
+      },
+      "callout": "Sin escribir número + pantalla limpia en 5 s",
+      "spoken": "En la tablet el personal puede checar sin siquiera escribir su número, identificándose solo con su rostro, y a los cinco segundos la pantalla se limpia sola para proteger su privacidad.",
+      "subtitle": "En tablet identifica al empleado solo por su rostro (1:N) y limpia la pantalla en 5 segundos.",
+      "audioFile": "audio/clips/s5b.wav",
+      "from": 2629,
+      "voiceFrames": 300,
+      "durationInFrames": 306,
+      "durationSec": 9.98,
+      "words": [
+        {
+          "word": "En",
+          "from": 2629,
+          "to": 2637
+        },
+        {
+          "word": "tablet",
+          "from": 2637,
+          "to": 2660
+        },
+        {
+          "word": "identifica",
+          "from": 2660,
+          "to": 2698
+        },
+        {
+          "word": "al",
+          "from": 2698,
+          "to": 2706
+        },
+        {
+          "word": "empleado",
+          "from": 2706,
+          "to": 2736
+        },
+        {
+          "word": "solo",
+          "from": 2736,
+          "to": 2751
+        },
+        {
+          "word": "por",
+          "from": 2751,
+          "to": 2762
+        },
+        {
+          "word": "su",
+          "from": 2762,
+          "to": 2770
+        },
+        {
+          "word": "rostro",
+          "from": 2770,
+          "to": 2793
+        },
+        {
+          "word": "(1:N)",
+          "from": 2793,
+          "to": 2812
+        },
+        {
+          "word": "y",
+          "from": 2812,
+          "to": 2820
+        },
+        {
+          "word": "limpia",
+          "from": 2820,
+          "to": 2843
+        },
+        {
+          "word": "la",
+          "from": 2843,
+          "to": 2851
+        },
+        {
+          "word": "pantalla",
+          "from": 2851,
+          "to": 2881
+        },
+        {
+          "word": "en",
+          "from": 2881,
+          "to": 2889
+        },
+        {
+          "word": "5",
+          "from": 2889,
+          "to": 2897
+        },
+        {
+          "word": "segundos.",
+          "from": 2897,
+          "to": 2929
+        }
+      ],
+      "sceneFrom": 2629,
+      "sceneDuration": 306
+    },
+    {
+      "id": "s6a",
+      "step": 5,
+      "stepLabel": "6 · Revisión y Ruta",
+      "title": "Evidencia cifrada temporal en REVIEW y mapa del día",
+      "screen": "screens/08-revision-y-ruta.png",
+      "focus": {
+        "x": 48,
+        "y": 62,
+        "scale": 1.16
+      },
+      "callout": "Foto temporal se destruye al guardar decisión",
+      "spoken": "En el panel de Recursos Humanos ves el mapa con la ruta numerada del día. Y solo si una checada fue dudosa, comparas la referencia contra una captura temporal cifrada que se destruye automáticamente en cuanto apruebas o rechazas.",
+      "subtitle": "RH revisa el mapa de ruta numerado y compara evidencia temporal cifrada que se borra al decidir.",
+      "audioFile": "audio/clips/s6a.wav",
+      "from": 2935,
+      "voiceFrames": 396,
+      "durationInFrames": 402,
+      "durationSec": 13.2,
+      "words": [
+        {
+          "word": "RH",
+          "from": 2935,
+          "to": 2945
+        },
+        {
+          "word": "revisa",
+          "from": 2945,
+          "to": 2974
+        },
+        {
+          "word": "el",
+          "from": 2974,
+          "to": 2984
+        },
+        {
+          "word": "mapa",
+          "from": 2984,
+          "to": 3004
+        },
+        {
+          "word": "de",
+          "from": 3004,
+          "to": 3014
+        },
+        {
+          "word": "ruta",
+          "from": 3014,
+          "to": 3034
+        },
+        {
+          "word": "numerado",
+          "from": 3034,
+          "to": 3073
+        },
+        {
+          "word": "y",
+          "from": 3073,
+          "to": 3083
+        },
+        {
+          "word": "compara",
+          "from": 3083,
+          "to": 3117
+        },
+        {
+          "word": "evidencia",
+          "from": 3117,
+          "to": 3161
+        },
+        {
+          "word": "temporal",
+          "from": 3161,
+          "to": 3200
+        },
+        {
+          "word": "cifrada",
+          "from": 3200,
+          "to": 3234
+        },
+        {
+          "word": "que",
+          "from": 3234,
+          "to": 3249
+        },
+        {
+          "word": "se",
+          "from": 3249,
+          "to": 3259
+        },
+        {
+          "word": "borra",
+          "from": 3259,
+          "to": 3283
+        },
+        {
+          "word": "al",
+          "from": 3283,
+          "to": 3293
+        },
+        {
+          "word": "decidir.",
+          "from": 3293,
+          "to": 3331
+        }
+      ],
+      "sceneFrom": 2935,
+      "sceneDuration": 402
+    },
+    {
+      "id": "s7a",
+      "step": 6,
+      "stepLabel": "7 · Incidencias y Nómina",
+      "title": "Incidencias automáticas, comida y cierre de prenómina",
+      "screen": "screens/09-incidencias-prenomina.png",
+      "focus": {
+        "x": 50,
+        "y": 54,
+        "scale": 1.15
+      },
+      "callout": "Excel con fórmulas · CONTPAQi / NOI · Nómina Fiscal",
+      "spoken": "Al cierre semanal o quincenal, el motor cruza horarios, retardos, faltas y excesos de comida, bloquea si queda algo pendiente y exporta tu Excel con fórmulas, movimientos para Contpaqi o Aspel Noi, o la nómina interna completa con recibos pe de efe y dispersión bancaria. ¿Lo probamos primero con tu horario semanal o quincenal?",
+      "subtitle": "Cruza horarios y comida, y genera Excel con fórmulas, CONTPAQi, NOI o nómina interna completa.",
+      "audioFile": "audio/clips/s7a.wav",
+      "from": 3337,
+      "voiceFrames": 584,
+      "durationInFrames": 586,
+      "durationSec": 19.45,
+      "words": [
+        {
+          "word": "Cruza",
+          "from": 3337,
+          "to": 3372
+        },
+        {
+          "word": "horarios",
+          "from": 3372,
+          "to": 3428
+        },
+        {
+          "word": "y",
+          "from": 3428,
+          "to": 3442
+        },
+        {
+          "word": "comida,",
+          "from": 3442,
+          "to": 3491
+        },
+        {
+          "word": "y",
+          "from": 3491,
+          "to": 3505
+        },
+        {
+          "word": "genera",
+          "from": 3505,
+          "to": 3547
+        },
+        {
+          "word": "Excel",
+          "from": 3547,
+          "to": 3582
+        },
+        {
+          "word": "con",
+          "from": 3582,
+          "to": 3603
+        },
+        {
+          "word": "fórmulas,",
+          "from": 3603,
+          "to": 3666
+        },
+        {
+          "word": "CONTPAQi,",
+          "from": 3666,
+          "to": 3729
+        },
+        {
+          "word": "NOI",
+          "from": 3729,
+          "to": 3750
+        },
+        {
+          "word": "o",
+          "from": 3750,
+          "to": 3764
+        },
+        {
+          "word": "nómina",
+          "from": 3764,
+          "to": 3806
+        },
+        {
+          "word": "interna",
+          "from": 3806,
+          "to": 3855
+        },
+        {
+          "word": "completa.",
+          "from": 3855,
+          "to": 3921
+        }
+      ],
+      "sceneFrom": 3337,
+      "sceneDuration": 586
+    }
+  ]
+}

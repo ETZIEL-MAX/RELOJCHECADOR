@@ -1,0 +1,123 @@
+[
+  {
+    "id": "s1a",
+    "step": 0,
+    "stepLabel": "1 · Servidor SQLite",
+    "title": "RELOchecador: cómo funciona todo el sistema",
+    "screen": "screens/01-inicio.png",
+    "focus": { "x": 50, "y": 46, "scale": 1.06 },
+    "callout": "1 Empresa · 1 Archivo SQLite WAL",
+    "spoken": "Así funciona Reloj Checador de principio a fin, en su edición para una sola empresa sobre un archivo local ese cu lait.",
+    "subtitle": "Así funciona RELOchecador de principio a fin: 1 empresa sobre 1 archivo local SQLite."
+  },
+  {
+    "id": "s1b",
+    "step": 0,
+    "stepLabel": "1 · Servidor SQLite",
+    "title": "HTTPS con Cloudflare Tunnel sin abrir puertos",
+    "screen": "screens/02-empresa-opciones.png",
+    "focus": { "x": 48, "y": 36, "scale": 1.18 },
+    "callout": "Razón social, RFC, zona horaria y túnel HTTPS",
+    "spoken": "Lo instalas en tu propio servidor físico sin Postgres ni Redis, configuras razón social y erre efe ce, y Cloudflare Tunnel entrega ache te te pe ese válido para cámara y ge pe ese sin abrir puertos en tu módem.",
+    "subtitle": "Corre en tu servidor físico sin Postgres ni Redis; Cloudflare Tunnel da HTTPS sin abrir puertos."
+  },
+  {
+    "id": "s2a",
+    "step": 1,
+    "stepLabel": "2 · Geocerca y Clientes",
+    "title": "Sucursales con mapa interactivo de geocerca",
+    "screen": "screens/03-sucursal-geocerca.png",
+    "focus": { "x": 50, "y": 55, "scale": 1.2 },
+    "callout": "Radio en metros + precisión GPS máxima",
+    "spoken": "En Sucursales marcas el punto exacto en el mapa interactivo y defines cuántos metros de radio y precisión ge pe ese permites para checar.",
+    "subtitle": "En Sucursales marcas la ubicación en el mapa y el radio permitido en metros."
+  },
+  {
+    "id": "s2b",
+    "step": 1,
+    "stepLabel": "2 · Geocerca y Clientes",
+    "title": "Módulos opcionales para vendedores en campo",
+    "screen": "screens/02-empresa-opciones.png",
+    "focus": { "x": 50, "y": 76, "scale": 1.22 },
+    "callout": "Visitas · Cola Offline · Anti-Fake GPS · Horario flexible",
+    "spoken": "Y si tienes vendedores en ruta, activas visitas a clientes, cola sin conexión, detección anti ge pe ese falso y horarios flexibles con un clic.",
+    "subtitle": "Para vendedores en ruta activas visitas a clientes, cola sin conexión y anti-Fake GPS."
+  },
+  {
+    "id": "s3a",
+    "step": 2,
+    "stepLabel": "3 · Empleados y Rostro",
+    "title": "Alta de empleados y registro facial cifrado",
+    "screen": "screens/04-empleados-rostro.png",
+    "focus": { "x": 50, "y": 54, "scale": 1.16 },
+    "callout": "Solo 1 foto frontal cifrada AES-256-GCM",
+    "spoken": "Al dar de alta un empleado eliges si trabaja en sucursal fija, multisucursal o en campo. Para su registro facial capturas tres ángulos con aviso de privacidad, pero solo se guarda una foto frontal cifrada; las demás tomas se borran de la memoria al instante.",
+    "subtitle": "Asignas modalidad de trabajo y registras su rostro: solo se guarda 1 foto frontal cifrada."
+  },
+  {
+    "id": "s4a",
+    "step": 3,
+    "stepLabel": "4 · Checada en Celular",
+    "title": "Prueba de vida en cámara y GPS puntual",
+    "screen": "screens/06a-reto-camara.png",
+    "focus": { "x": 50, "y": 50, "scale": 1.15 },
+    "callout": "Reto aleatorio: frente → giro → frente",
+    "spoken": "Cuando el empleado checa desde su celular, el sistema consulta su ubicación puntual sin rastreo continuo y le pide un giro aleatorio de cabeza para comprobar presencia real en memoria ram.",
+    "subtitle": "Desde el celular valida GPS puntual y pide un giro de cabeza en vivo procesado en RAM."
+  },
+  {
+    "id": "s4b",
+    "step": 3,
+    "stepLabel": "4 · Checada en Celular",
+    "title": "Historial del día, comida, visitas y modo offline",
+    "screen": "screens/06b-checador-aprobada.png",
+    "focus": { "x": 50, "y": 60, "scale": 1.18 },
+    "callout": "Sugiere el siguiente movimiento automáticamente",
+    "spoken": "En cuanto aprueba, descarta las fotos de la checada para no dejar archivos basura, muestra sus registros de hoy y sugiere sola la comida, visita o salida. Si pierde señal en carretera, guarda la checada en el navegador y la sincroniza al reconectar.",
+    "subtitle": "Borra las fotos al instante, muestra tus checadas de hoy, sugiere el siguiente paso y opera sin red."
+  },
+  {
+    "id": "s5a",
+    "step": 4,
+    "stepLabel": "5 · Tablets Fijas y Ruta",
+    "title": "Dispositivos fijos en recepción o móviles en ruta",
+    "screen": "screens/05-tablets-dispositivos.png",
+    "focus": { "x": 50, "y": 48, "scale": 1.16 },
+    "callout": "FIXED (amarrado a sucursal) o MOBILE (en ruta)",
+    "spoken": "En Tablets registras kioscos fijos amarrados a una sucursal o tablets móviles para camionetas y cuadrillas en ruta.",
+    "subtitle": "Puedes vincular kioscos fijos de recepción o tablets móviles para cuadrillas en ruta."
+  },
+  {
+    "id": "s5b",
+    "step": 4,
+    "stepLabel": "5 · Tablets Fijas y Ruta",
+    "title": "Identificación 1:N solo con rostro y autolimpieza en 5 s",
+    "screen": "screens/07-tablet-1n.png",
+    "focus": { "x": 50, "y": 44, "scale": 1.2 },
+    "callout": "Sin escribir número + pantalla limpia en 5 s",
+    "spoken": "En la tablet el personal puede checar sin siquiera escribir su número, identificándose solo con su rostro, y a los cinco segundos la pantalla se limpia sola para proteger su privacidad.",
+    "subtitle": "En tablet identifica al empleado solo por su rostro (1:N) y limpia la pantalla en 5 segundos."
+  },
+  {
+    "id": "s6a",
+    "step": 5,
+    "stepLabel": "6 · Revisión y Ruta",
+    "title": "Evidencia cifrada temporal en REVIEW y mapa del día",
+    "screen": "screens/08-revision-y-ruta.png",
+    "focus": { "x": 48, "y": 62, "scale": 1.16 },
+    "callout": "Foto temporal se destruye al guardar decisión",
+    "spoken": "En el panel de Recursos Humanos ves el mapa con la ruta numerada del día. Y solo si una checada fue dudosa, comparas la referencia contra una captura temporal cifrada que se destruye automáticamente en cuanto apruebas o rechazas.",
+    "subtitle": "RH revisa el mapa de ruta numerado y compara evidencia temporal cifrada que se borra al decidir."
+  },
+  {
+    "id": "s7a",
+    "step": 6,
+    "stepLabel": "7 · Incidencias y Nómina",
+    "title": "Incidencias automáticas, comida y cierre de prenómina",
+    "screen": "screens/09-incidencias-prenomina.png",
+    "focus": { "x": 50, "y": 54, "scale": 1.15 },
+    "callout": "Excel con fórmulas · CONTPAQi / NOI · Nómina Fiscal",
+    "spoken": "Al cierre semanal o quincenal, el motor cruza horarios, retardos, faltas y excesos de comida, bloquea si queda algo pendiente y exporta tu Excel con fórmulas, movimientos para Contpaqi o Aspel Noi, o la nómina interna completa con recibos pe de efe y dispersión bancaria. ¿Lo probamos primero con tu horario semanal o quincenal?",
+    "subtitle": "Cruza horarios y comida, y genera Excel con fórmulas, CONTPAQi, NOI o nómina interna completa."
+  }
+]
