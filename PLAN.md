@@ -289,6 +289,28 @@ Las fotos se guardan al inicio en un volumen local y después en un almacenamien
 
 ---
 
+## 9 bis. Despliegue en servidor físico local (on-premise)
+
+El sistema puede operar en una computadora o mini-servidor físico fijo dentro de la oficina usando `compose.production.yaml` + `deploy/Caddyfile`.
+
+### 1. Requisitos del equipo físico
+- **Sistema operativo:** Ubuntu Server / Debian 12 (recomendado para Docker nativo) o Windows 11/Server con Docker Desktop.
+- **Hardware mínimo:** 2 a 4 núcleos, **8 GB de RAM** (mínimo 4 GB; PostgreSQL + `pgvector` + Redis + API + Worker con inferencia facial), disco SSD y **IP local fija** (reservada por MAC en el router).
+- **Continuidad eléctrica:** **no-break (UPS)** y arranque automático de contenedores (`restart: unless-stopped`).
+
+### 2. HTTPS y acceso para sucursal y vendedores en campo
+Como el navegador exige **HTTPS** para habilitar cámara y GPS, el acceso externo/interno se resuelve de una de estas formas según el escenario:
+1. **Con vendedores en campo (recomendado: Cloudflare Tunnel `cloudflared`):** servicio adicional en Docker o en el host apuntando a `web` (Caddy/HTTP interno) bajo un dominio propio; evita abrir puertos en el módem, tolera IP dinámica y entrega HTTPS válido desde cualquier red móvil.
+2. **Puertos abiertos + DDNS:** redirección de puertos `80` y `443` en el router hacia el servidor físico con un dominio apuntando por DDNS para que Caddy renueve el certificado Let's Encrypt automáticamente.
+3. **Solo red local (sin salida a internet):** Caddy con certificado interno (`tls internal`) o dominio interno, instalando el certificado raíz en las tablets/celulares de la sucursal.
+4. **VPN privada (Tailscale / WireGuard):** acceso cifrado sin exponer puertos públicos para equipos con la VPN activa.
+
+### 3. Respaldos y mantenimiento
+- **Respaldo diario automatizado:** `pg_dump` comprimido de PostgreSQL (volúmenes `postgres_data` y `redis_data`) guardado fuera del equipo (disco USB externo o nube cifrada) con verificación periódica de restauración.
+- **Secretos de servidor:** archivo `.env` exclusivo del servidor físico (`JWT_SECRET`, `BIOMETRIC_KEY`, `POSTGRES_PASSWORD`) fuera de Git y con rotación controlada.
+
+---
+
 ## 10. Camino a microservicios
 
 Solo se separan módulos cuando haga falta, en este orden:
@@ -365,7 +387,8 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [ ] Prueba de aceptación: cuadrar un periodo real contra el cálculo del contador
 
 **Fase 5. Producción**
-- [ ] HTTPS, respaldos de Postgres, logs (pino) y métricas
+- [x] Empaquetado base (`Dockerfile`, `compose.production.yaml`, `deploy/Caddyfile` con HTTPS)
+- [ ] Despliegue en servidor físico local (sección 9 bis): IP local fija, HTTPS vía Cloudflare Tunnel (o puertos + DDNS), UPS y respaldo diario automatizado (`pg_dump` fuera del equipo)
 - [ ] Seguridad avanzada (sección 6 bis): revocación real en `/auth/logout`, cookies `HttpOnly` + MFA (TOTP) para `ADMIN`/`HR`, autolimpieza en tablet (5 s), auditoría de descargas sensibles y purga programada de coordenadas GPS exactas (> 90 días)
 - [ ] Multiempresa completa con aislamiento por `companyId` en cada consulta + Row-Level Security (RLS) en PostgreSQL
 - [ ] (Opcional) Timbrado CFDI de nómina con un PAC
@@ -384,5 +407,6 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 4. **Salida de nómina seleccionable:** CONTPAQi Nóminas, Aspel NOI, o nómina completa calculada por nosotros sin timbrar (sección 8 bis). El objetivo es que RH no calcule nada a mano.
 5. **Privacidad y cero archivos basura en biometría/seguridad (sección 6 bis):** solo se guarda **1 foto de referencia cifrada (AES-256-GCM)** por empleado; las tomas extra de enrolamiento y las fotos de cada checada se procesan en memoria y se eliminan de inmediato (salvo retención temporal cifrada si una checada cae en `REVIEW`). Incluye consentimiento expreso LFPDPPP (`PrivacyConsent`), borrado automático al dar de baja, purga de coordenadas GPS exactas tras cierre, revocación real de sesión, MFA para `ADMIN`/`HR`, autolimpieza en tablets compartidas, auditoría de descargas y RLS en PostgreSQL.
 6. **Operación flexible opcional para dispositivos fijos/no fijos, vendedores en campo y comida (sección 6 ter):** en el panel se puede elegir qué dispositivos son **fijos (`FIXED`)** y cuáles **no fijos (`MOBILE`)**, asignar modalidad por empleado (`FIXED_BRANCH`, `MULTI_BRANCH` o `FIELD_SALES`), controlar checadas y exceso/omisión de **horario de comida (`BREAK_OUT`/`BREAK_IN`)** en `PayrollRuleSet`, y activar como módulos opcionales visitas a clientes con mapa del día, cola Offline PWA, detección de Fake GPS, horarios flexibles, comisiones/viáticos y alertas móviles para supervisores.
+7. **Servidor físico local fijo (sección 9 bis):** opción oficial de despliegue en servidor físico propio con `compose.production.yaml`, IP fija, UPS, respaldo diario automatizado de PostgreSQL y exposición segura por HTTPS (Cloudflare Tunnel para vendedores en campo sin abrir puertos, DDNS o certificado interno en red local).
 
 Pendiente: cuántos empleados y sucursales se esperan, para saber cuándo separar `face-service`.
