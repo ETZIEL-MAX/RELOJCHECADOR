@@ -95,7 +95,8 @@ ExportTemplate(id, companyId, target[CONTPAQI|NOI|BANK], columns json, conceptMa
 TaxTable(id, kind[ISR|SUBSIDY|UMA|MIN_WAGE|IMSS_RATES|ISN], frequency?, validFrom, validTo, data json)
 PayrollConcept(id, companyId, code, name, kind[PERCEPTION|DEDUCTION|OTHER], satCode, taxable rules json)
 Payslip(periodId, employeeId, perceptions json, deductions json, isr, subsidy, imssWorker, net, employerCost json, pdfUrl)
-FaceTemplate(id, employeeId, embedding vector(1024), photoUrl, createdAt)
+FaceTemplate(id, employeeId, embedding vector(1024), encryptedRefPhotoKey?, createdAt) // 1 sola foto de referencia cifrada (AES-256-GCM) por empleado; el resto solo embedding
+PrivacyConsent(id, companyId, employeeId, noticeVersion, purpose[BIOMETRY|GEOLOCATION], acceptedAt, ip, revokedAt)
 Schedule(id, name)
 PayrollRuleSet(id, companyId, departmentId?, version, toleranceMin, lateFromMin, severeLateMin,
       latesPerAbsence, absenceDeductsSeventhDay, missingPunchIsAbsence, earlyLeaveMode,
@@ -127,6 +128,39 @@ AuditLog(...)
 - **Modo tablet:** un dispositivo registrado en la sucursal identifica al empleado solo por la cara (búsqueda 1:N con pgvector) o por número de empleado más la cara (1:1, más seguro).
 - **Red:** HTTPS es obligatorio, porque el navegador no da cámara ni GPS sin él.
 - **Abuso:** límite de peticiones por empleado y por dispositivo.
+
+---
+
+## 6 bis. Seguridad de usuarios y protección de datos personales (LFPDPPP + OWASP ASVS 5.0)
+
+Diseño de privacidad por defecto para proteger los datos sensibles de los empleados (biometría, ubicación, salario y cuentas bancarias) y evitar almacenar archivos basura.
+
+### 1. Biometría facial y política de cero archivos basura
+- **Solo 1 foto de referencia cifrada por empleado:** durante el enrolamiento se capturan de 3 a 5 tomas para generar *embeddings* precisos en `pgvector`, pero **las tomas extra se procesan en memoria y se descartan**. Únicamente se guarda **1 foto de referencia cifrada en reposo (AES-256-GCM)** en almacenamiento privado (sin URL pública; RH solo accede mediante enlace temporal firmado de 60 segundos cuando necesite verificar).
+- **Verificación en memoria y borrado inmediato al checar:** al checar, la foto viaja por HTTPS al servidor, se calcula y compara el *embedding* **en memoria RAM** y **la imagen se elimina de inmediato** al terminar (no se guarda en disco ni en S3/MinIO si pasa o se rechaza). Únicamente si el puntaje cae en zona dudosa (`REVIEW`), la foto se guarda temporalmente cifrada y se **borra automáticamente** al aprobar/rechazar la revisión o al vencer un TTL corto (7 a 15 días).
+- **Consentimiento expreso verificable (LFPDPPP):** antes de activar cámara o biometría, el empleado debe aceptar el Aviso de Privacidad versionado (`PrivacyConsent`). Si no acepta o revoca su consentimiento, el sistema bloquea la captura biométrica y permite un flujo alterno (checada con revisión de RH o PIN/tablet) respetando su derecho de oposición.
+- **Derechos ARCO y borrado automático al causar baja:** un *job* diario en BullMQ elimina físicamente los *embeddings* (`FaceTemplate`), la foto de referencia cifrada y las credenciales móviles cuando un empleado causa baja (o solicita cancelación), conservando únicamente los comprobantes y registros de nómina exigidos por ley fiscal/laboral.
+
+### 2. Geolocalización respetuosa
+- **Captura puntual, nunca rastreo continuo:** el navegador solo solicita `getCurrentPosition` al pulsar *Checar* (nunca `watchPosition` ni seguimiento en segundo plano) y se informa explícitamente al empleado en la pantalla del checador.
+- **Retención corta de coordenadas exactas:** tras cerrar y auditar el periodo (por defecto 90 días), un *job* de retención purga `lat` y `lng` exactos de `att_punches` y conserva únicamente `distanceM` y `status` como evidencia de geocerca sin guardar historial geográfico del empleado.
+
+### 3. Sesiones, contraseñas y tablets compartidas (OWASP ASVS 5.0)
+- **Revocación real al cerrar sesión (`POST /api/v1/auth/logout`):** incrementar `credentialVersion` (o registrar el `jti` en Redis) para invalidar el JWT en el servidor al instante y no solo borrarlo en el navegador.
+- **Cookies `HttpOnly` + `Secure` + `SameSite=Strict` para Panel RH/Admin:** con *refresh token* rotativo para proteger las sesiones administrativas frente a XSS.
+- **MFA (TOTP) obligatorio para `ADMIN` y `HR`:** protege el acceso a salarios, descargas de nómina, dispersión bancaria y revisión de checadas.
+- **Contraseñas seguras y anti-fuerza bruta:** mínimo 12 caracteres (sin reglas arbitrarias de composición), bloqueo de contraseñas comunes/filtradas y enfriamiento progresivo por cuenta e IP en `/login`.
+- **Protección en modo tablet compartida:** autolimpieza automática del resultado de la checada a los 5 segundos en pantalla para que el siguiente empleado no vea el nombre ni el motivo del compañero anterior; rotación periódica de tokens de dispositivo y restricción opcional por red/IP de sucursal.
+
+### 4. Datos financieros, aislamiento y auditoría
+- **Cuentas bancarias y datos fiscales:** mantener la dispersión bancaria sin persistir CLABEs en claro en BD; si en el futuro se almacenan RFC, CURP, NSS o CLABE, usar cifrado por columna (*envelope encryption* AES-256-GCM con llave separada de la base de datos).
+- **Aislamiento multiempresa en dos capas:** mantener el filtro por `companyId` en la API y activar **Row-Level Security (RLS)** en PostgreSQL para impedir fugas entre empresas incluso ante un error de código.
+- **Auditoría de descargas y accesos sensibles (`audit_log`):** registrar usuario, fecha/hora e IP cada vez que alguien descargue `checadas.xlsx`, `prenomina.xlsx`, recibos PDF, dispersión bancaria CSV o consulte una foto cifrada de revisión.
+
+### Orden de implementación sugerido
+1. **Bloque A (inmediato):** revocación real en `/auth/logout`, auditoría de descargas sensibles, autolimpieza de pantalla en modo tablet y *job* de retención/purga en el worker.
+2. **Bloque B (junto con Fase 2 facial):** `PrivacyConsent` (Aviso de privacidad + consentimiento expreso), 1 sola foto de referencia cifrada (AES-256-GCM), verificación en memoria con borrado inmediato al checar y flujo de derechos ARCO.
+3. **Bloque C (Fase 5 producción):** cookies `HttpOnly`, MFA (TOTP) para `ADMIN`/`HR`, bloqueo de contraseñas filtradas, PostgreSQL RLS y despliegue con HTTPS automático.
 
 ---
 
@@ -258,11 +292,11 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [ ] Tests de la geocerca
 
 **Fase 2. Reconocimiento facial (1-2 semanas)**
-- [ ] Enrolamiento: RH captura de 3 a 5 fotos y se guardan los *embeddings* en pgvector
-- [ ] Checador: Human en el navegador (detección, prueba de vida y antispoofing) y envío de la foto
-- [ ] Verificación en el servidor con Human/tfjs-node en el worker (1:1 y 1:N en modo tablet)
-- [ ] Estado REVIEW y bandeja de revisión en el panel
-- [ ] Aviso de privacidad y registro del consentimiento
+- [ ] Enrolamiento: RH captura de 3 a 5 tomas para guardar *embeddings* en `pgvector`, conservando **solo 1 foto de referencia cifrada (AES-256-GCM)** en almacenamiento privado y descartando el resto en memoria
+- [ ] Checador: Human en el navegador (detección, prueba de vida y antispoofing) y envío temporal de la foto por HTTPS
+- [ ] Verificación en el servidor con Human/tfjs-node en memoria (1:1 y 1:N en modo tablet) con **borrado inmediato de la foto al terminar** (solo se conserva cifrada con TTL corto si cae en `REVIEW`)
+- [ ] Estado REVIEW y bandeja de revisión en el panel (acceso temporal por *signed URL*)
+- [ ] Aviso de privacidad, tabla `PrivacyConsent` (consentimiento expreso LFPDPPP) y borrado automático de biometría al dar de baja (derechos ARCO)
 
 **Fase 3. Horarios e incidencias (1-2 semanas)**
 - [ ] Turnos, días de descanso y festivos
@@ -287,7 +321,8 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 
 **Fase 5. Producción**
 - [ ] HTTPS, respaldos de Postgres, logs (pino) y métricas
-- [ ] Multiempresa completa con aislamiento por `companyId` en cada consulta
+- [ ] Seguridad avanzada (sección 6 bis): revocación real en `/auth/logout`, cookies `HttpOnly` + MFA (TOTP) para `ADMIN`/`HR`, autolimpieza en tablet (5 s), auditoría de descargas sensibles y purga programada de coordenadas GPS exactas (> 90 días)
+- [ ] Multiempresa completa con aislamiento por `companyId` en cada consulta + Row-Level Security (RLS) en PostgreSQL
 - [ ] (Opcional) Timbrado CFDI de nómina con un PAC
 - [ ] Pruebas de carga del pico de entrada (por ejemplo 500 checadas por minuto)
 
@@ -302,5 +337,6 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 2. **Periodicidad seleccionable: semanal o quincenal.** Se elige en el panel por empresa, con opción de cambiarla por empleado. `PayPeriod` se genera automáticamente según esa elección. En quincenal, el séptimo día se maneja como días pagados de la quincena (15 o 16) en lugar de 1/6 semanal.
 3. **Reglas configurables en el panel admin.** Nada de la sección 7 va fijo en código: tolerancia, minutos de retardo, retardo grave, cuántos retardos equivalen a una falta, cómo se descuenta la falta, si la omisión cuenta como falta, horas extra y festivos se guardan en una tabla `PayrollRuleSet` versionada (por empresa, opcionalmente por departamento). Cada prenómina guarda qué versión de reglas usó, para auditoría. Los valores de la sección 7 solo son los **valores por defecto** al crear una empresa.
 4. **Salida de nómina seleccionable:** CONTPAQi Nóminas, Aspel NOI, o nómina completa calculada por nosotros sin timbrar (sección 8 bis). El objetivo es que RH no calcule nada a mano.
+5. **Privacidad y cero archivos basura en biometría/seguridad (sección 6 bis):** solo se guarda **1 foto de referencia cifrada (AES-256-GCM)** por empleado; las tomas extra de enrolamiento y las fotos de cada checada se procesan en memoria y se eliminan de inmediato (salvo retención temporal cifrada si una checada cae en `REVIEW`). Incluye consentimiento expreso LFPDPPP (`PrivacyConsent`), borrado automático al dar de baja, purga de coordenadas GPS exactas tras cierre, revocación real de sesión, MFA para `ADMIN`/`HR`, autolimpieza en tablets compartidas, auditoría de descargas y RLS en PostgreSQL.
 
 Pendiente: cuántos empleados y sucursales se esperan, para saber cuándo separar `face-service`.

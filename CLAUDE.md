@@ -7,6 +7,7 @@ Reloj checador web: geolocalización + reconocimiento facial + prenómina en Exc
 - Periodicidad de nómina **la elige el usuario** (por empresa/empleado): **semanal o quincenal**.
 - Las **reglas de retardos/faltas/descuentos las captura el usuario en el panel admin**; nada va fijo en código (solo valores por defecto editables).
 - Salida de nómina **seleccionable en el panel**: exportar a CONTPAQi Nóminas, exportar a Aspel NOI, o nómina completa calculada por nosotros (ISR, IMSS, neto, recibos PDF) **sin timbrar**. Meta: RH no calcula nada a mano.
+- **Privacidad y seguridad (sección 6 bis de `PLAN.md`)**: solo **1 foto de referencia cifrada (AES-256-GCM)** por empleado; las demás tomas de enrolamiento y la foto de cada checada se procesan **en memoria y se eliminan al instante** (sin guardar archivos basura; solo retención temporal cifrada en `REVIEW`). Consentimiento expreso LFPDPPP, borrado automático al causar baja, purga de GPS exacto tras cierre, revocación de sesión en servidor, MFA para `ADMIN`/`HR`, auditoría de descargas y RLS en PostgreSQL.
 
 ## Skills del proyecto (decidido 2026-12-10, no volver a preguntar)
 Instaladas en `.claude/skills/` (lock en `skills-lock.json`):
