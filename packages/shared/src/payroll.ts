@@ -3,6 +3,7 @@ import { PayFrequencySchema, PayrollOutputModeSchema } from './org.js';
 import { ExportTemplateSchema } from './payroll-export.js';
 import { FiscalCloseSnapshotSchema } from './fiscal.js';
 import { BankLayoutSchema } from './bank-export.js';
+import { AccountingLayoutSchema } from './payroll-accounting.js';
 
 export const EARLY_LEAVE_MODES = ['PROPORTIONAL', 'INCIDENT_ONLY', 'NONE'] as const;
 export const EarlyLeaveModeSchema = z.enum(EARLY_LEAVE_MODES);
@@ -113,6 +114,7 @@ export const PayPeriodSchema = z.object({
   outputMode: PayrollOutputModeSchema.nullable(),
   hasFiscal: z.boolean().default(false),
   hasBankLayout: z.boolean().default(false),
+  hasAccounting: z.boolean().default(false),
 });
 export type PayPeriodDto = z.infer<typeof PayPeriodSchema>;
 
@@ -124,5 +126,6 @@ export const PayrollPeriodSnapshotSchema = z.object({
   exportTemplate: ExportTemplateSchema.optional(),
   fiscal: FiscalCloseSnapshotSchema.optional(),
   bankLayout: BankLayoutSchema.optional(),
+  accounting: AccountingLayoutSchema.optional(),
 });
 export type PayrollPeriodSnapshot = z.infer<typeof PayrollPeriodSnapshotSchema>;

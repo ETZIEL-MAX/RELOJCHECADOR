@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
-import type { EmployeePayrollSummary, IncidentDto, PayrollPeriodSnapshot, PayrollRuleSetDto, PunchDto } from '@relochecador/shared';
+import type { AccountingLayout, EmployeePayrollSummary, IncidentDto, PayrollPeriodSnapshot, PayrollRuleSetDto, PunchDto } from '@relochecador/shared';
+import { payrollPostings } from './payroll-accounting.js';
 
 function headers(sheet: ExcelJS.Worksheet, labels: string[]) {
   const row = sheet.addRow(labels);
@@ -15,6 +16,47 @@ function headers(sheet: ExcelJS.Worksheet, labels: string[]) {
 function context(sheet: ExcelJS.Worksheet, input: { companyName: string; start: string; end: string }) {
   sheet.addRow([input.companyName]);
   sheet.addRow([input.start, input.end]);
+}
+
+export async function buildAccountingWorkbook(input: {
+  companyName: string; start: string; end: string;
+  fiscal: NonNullable<PayrollPeriodSnapshot['fiscal']>['result']; layout: AccountingLayout;
+}): Promise<Buffer> {
+  const postings = payrollPostings(input.fiscal, input.layout.config);
+  const book = new ExcelJS.Workbook();
+  const totals = book.addWorksheet('Póliza');
+  context(totals, input);
+  totals.addRow(['Devengo', input.end, 'Pago previsto', input.fiscal.paymentDate, 'Versión de plantilla', input.layout.version]);
+  totals.addRow([input.layout.config.name]);
+  headers(totals, ['Cuenta', 'Debe (MXN)', 'Haber (MXN)']);
+  const accountTotals = new Map<string, { debit: number; credit: number }>();
+  for (const row of postings) {
+    const total = accountTotals.get(row.account) ?? { debit: 0, credit: 0 };
+    total.debit += Math.round(row.debit * 100);
+    total.credit += Math.round(row.credit * 100);
+    accountTotals.set(row.account, total);
+  }
+  let debit = 0;
+  let credit = 0;
+  for (const [account, total] of [...accountTotals].sort(([a], [b]) => a.localeCompare(b, 'es'))) {
+    totals.addRow([account, total.debit / 100, total.credit / 100]);
+    debit += total.debit;
+    credit += total.credit;
+  }
+  totals.addRow(['Total', debit / 100, credit / 100]).font = { bold: true };
+  totals.addRow(['Diferencia', (debit - credit) / 100]);
+  totals.getColumn(1).width = 31;
+  totals.getColumn(2).numFmt = totals.getColumn(3).numFmt = '#,##0.00';
+
+  const detail = book.addWorksheet('Detalle por empleado');
+  context(detail, input);
+  headers(detail, ['Cuenta', 'Número', 'Empleado', 'Concepto', 'Debe (MXN)', 'Haber (MXN)']);
+  for (const row of postings) detail.addRow([row.account, row.employeeNumber, row.employeeName, row.concept, row.debit, row.credit]);
+  detail.getColumn(1).width = 31;
+  detail.getColumn(3).width = 29;
+  detail.getColumn(4).width = 45;
+  detail.getColumn(5).numFmt = detail.getColumn(6).numFmt = '#,##0.00';
+  return Buffer.from(await book.xlsx.writeBuffer());
 }
 
 export async function buildFiscalWorkbook(input: {

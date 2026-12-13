@@ -52,6 +52,9 @@ function calculateContributions(dailySbc: number, facts: FiscalEmployeeInput, ta
 
 export function calculateFiscalLine(line: EmployeePayrollSummary, facts: FiscalEmployeeInput, table: FiscalConfig): FiscalLine {
   if (line.employeeId !== facts.employeeId) throw new Error('La ficha fiscal corresponde a otro empleado');
+  if (facts.deductions.some(({ code }) => code === 'WORKER_CONTRIBUTIONS')) {
+    throw new Error('La clave de cuotas obreras está reservada');
+  }
   if (Object.values(facts.contributionDays).some((value) => value > line.totalDays) || (facts.subsidy?.paymentDays ?? 0) > line.totalDays) {
     throw new Error('Los días fiscales superan los días del periodo del empleado');
   }

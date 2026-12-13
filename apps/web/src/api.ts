@@ -6,6 +6,7 @@ import type {
   ExternalPayrollTarget, ExportTemplate, ExportTemplateInput, UpdateCompanySettingsInput,
   FiscalCloseInput, FiscalConfig, FiscalTable, FiscalPreview, FiscalPreviewRequest,
   BankDestination, BankLayoutInput, BankLayout,
+  AccountingLayout, AccountingLayoutInput,
 } from '@relochecador/shared';
 
 export interface Device {
@@ -83,6 +84,10 @@ export const api = {
     request<BankLayout | null>('/payroll/bank-layout', { token, signal }),
   saveBankLayout: (token: string, config: BankLayoutInput) =>
     request<BankLayout>('/payroll/bank-layout', json('PUT', config, token)),
+  accountingLayout: (token: string, signal?: AbortSignal) =>
+    request<AccountingLayout | null>('/payroll/accounting-layout', { token, signal }),
+  saveAccountingLayout: (token: string, config: AccountingLayoutInput) =>
+    request<AccountingLayout>('/payroll/accounting-layout', json('PUT', config, token)),
   fiscalOutputs: (token: string, id: string, signal?: AbortSignal) => request<{
     bankLayoutName: string | null;
     employees: Array<{ employeeId: string; employeeNumber: string; employeeName: string; net: number }>;
@@ -139,6 +144,9 @@ export const api = {
   ),
   downloadFiscalPeriod: (token: string, period: PayPeriodDto) => downloadFile(
     token, `/payroll/periods/${encodeURIComponent(period.id)}/nomina.xlsx`, `nomina_${period.start}_${period.end}.xlsx`,
+  ),
+  downloadAccountingPeriod: (token: string, period: PayPeriodDto) => downloadFile(
+    token, `/payroll/periods/${encodeURIComponent(period.id)}/poliza.xlsx`, `poliza_${period.start}_${period.end}.xlsx`,
   ),
   downloadPayslip: (token: string, period: PayPeriodDto, employeeId: string, number: string) => downloadFile(
     token, `/payroll/periods/${encodeURIComponent(period.id)}/recibos/${encodeURIComponent(employeeId)}`,

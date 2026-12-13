@@ -12,6 +12,8 @@ En **Tablas fiscales**, descarga las referencias federales y completa el conjunt
 
 Desde **Recibos y dispersión**, descarga el PDF individual con la leyenda «Recibo sin valor fiscal» o prepara el CSV de pagos. Configura primero la plantilla en **Exportación** para que quede guardada en el cierre fiscal. Introduce una CLABE por empleado con neto positivo. El archivo usa el neto del cierre y conserva los ceros a la izquierda. Comprueba el formato en la banca de destino antes de autorizar pagos. La aplicación genera el archivo y no guarda las cuentas.
 
+En **Exportación → Plantilla de póliza contable**, asocia las percepciones, deducciones y aportaciones con las cuentas del catálogo de la empresa. Si hay una plantilla, el cierre fiscal comprueba que todos los conceptos con importe tengan cuenta y que el asiento cuadre. El botón **Descargar póliza** genera el Excel de devengo con resumen por cuenta y detalle por empleado. La póliza usa la versión guardada al cerrar y no registra el pago ni contabiliza en un sistema externo.
+
 ## Inicio local
 
 Requisitos: Node.js 22 o superior, pnpm 12.9.1 y Docker con Compose. Desde la raíz del repositorio:

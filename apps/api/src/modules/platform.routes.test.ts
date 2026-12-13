@@ -119,9 +119,23 @@ describe('Flujo integral: org → schedules → devices → punches → incident
       method: 'PUT', url: '/api/v1/payroll/bank-layout', headers, payload: config as typeof BANK_LAYOUT_DEFAULT,
     });
     expect((await bankLayout({ ...BANK_LAYOUT_DEFAULT, delimiter: ';', amountFormat: 'CENTS' })).statusCode).toBe(200);
+    const accountingLayout = {
+      name: 'Póliza de prueba', netPayableAccount: '2100-01',
+      perceptions: [{ code: 'BASE_PAY', account: '6100-01' }],
+      deductions: [{ code: 'ISR', account: '2100-02' }],
+      contributions: [{ code: 'TEST', expenseAccount: '6100-02', payableAccount: '2100-03' }],
+    };
+    const saveAccounting = (config: typeof accountingLayout) => app.inject({
+      method: 'PUT', url: '/api/v1/payroll/accounting-layout', headers, payload: config,
+    });
+    expect((await saveAccounting({ ...accountingLayout, contributions: [] })).statusCode).toBe(200);
+    const missingAccount = await close(refreshed.confirmation);
+    expect(missingAccount.statusCode).toBe(409);
+    expect(missingAccount.json().message).toContain('Faltan cuentas contables');
+    expect((await saveAccounting(accountingLayout)).json().version).toBe(2);
     const closed = await close(refreshed.confirmation);
     expect(closed.statusCode, closed.body).toBe(200);
-    expect(closed.json()).toMatchObject({ hasFiscal: true, hasBankLayout: true });
+    expect(closed.json()).toMatchObject({ hasFiscal: true, hasBankLayout: true, hasAccounting: true });
     expect((await newTable(0.04)).json().version).toBe(4);
     const fileUrl = `/api/v1/payroll/periods/${closed.json().id}/nomina.xlsx`;
     expect((await app.inject({ method: 'GET', url: fileUrl, headers: other })).statusCode).toBe(404);
@@ -161,6 +175,25 @@ describe('Flujo integral: org → schedules → devices → punches → incident
     expect(csv.headers['cache-control']).toBe('no-store');
     expect(csv.body.split('\r\n')[0]).toBe('CLABE;Importe;Empleado;Referencia');
     expect(csv.body.split('\r\n')[1]).toBe(`002000000000000011;${Math.round(firstEmployee.net * 100)};0001;"Nómina; diciembre"`);
+
+    expect((await saveAccounting({ ...accountingLayout, netPayableAccount: '2100-99' })).json().version).toBe(3);
+    const journalUrl = `${periodUrl}/poliza.xlsx`;
+    expect((await app.inject({ method: 'GET', url: journalUrl, headers: other })).statusCode).toBe(404);
+    const journal = await app.inject({ method: 'GET', url: journalUrl, headers });
+    expect(journal.statusCode).toBe(200);
+    const journalBook = new ExcelJS.Workbook();
+    await journalBook.xlsx.load(journal.rawPayload as unknown as ExcelJS.Buffer);
+    const journalSummary = journalBook.getWorksheet('Póliza')!;
+    expect(journalSummary.getCell('F3').value).toBe(2);
+    const totals: Record<string, [number, number]> = {};
+    journalSummary.eachRow((row, index) => {
+      if (index > 5) totals[String(row.getCell(1).value)] = [Number(row.getCell(2).value), Number(row.getCell(3).value)];
+    });
+    expect(totals['2100-99']).toBeUndefined();
+    expect(totals['2100-01']?.[1]).toBeCloseTo(refreshed.lines.reduce((sum: number, line: { net: number }) => sum + line.net, 0), 2);
+    expect(totals['2100-03']?.[1]).toBe(540);
+    expect(totals.Total?.[0]).toBe(totals.Total?.[1]);
+    expect(totals.Diferencia?.[0]).toBe(0);
   });
   it.each(['CONTPAQI', 'NOI'] as const)('exporta %s con la versión validada al cerrar', async (target) => {
     const headers = { authorization: `Bearer ${await tokenFor('rh@demo.mx')}` };

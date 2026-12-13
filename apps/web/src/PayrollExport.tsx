@@ -6,6 +6,7 @@ import {
 import { api } from './api.js';
 import { Feedback, useAction, useRows } from './PanelUi.js';
 import { BankLayoutPanel } from './BankPayroll.js';
+import { AccountingLayoutPanel } from './AccountingPayroll.js';
 
 export const payrollOutputLabels = { INTERNAL: 'Prenómina interna', CONTPAQI: 'CONTPAQi Nóminas', NOI: 'Aspel NOI' } as const;
 const conceptLabels = {
@@ -62,6 +63,7 @@ export function PayrollExport({ token }: { token: string }) {
       <TemplateLoader key={target} token={token} target={target} />
     </section>
     <BankLayoutPanel token={token} />
+    <AccountingLayoutPanel token={token} />
   </div>;
 }
 

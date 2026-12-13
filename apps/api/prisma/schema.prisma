@@ -86,6 +86,7 @@ model Company {
   payrollExportTemplates PayrollExportTemplate[]
   taxTables TaxTable[]
   payrollBankLayout PayrollBankLayout?
+  payrollAccountingLayout PayrollAccountingLayout?
 
   @@map("org_companies")
 }
@@ -341,6 +342,16 @@ model PayrollLine {
   @@unique([periodId, employeeId])
   @@index([employeeId])
   @@map("pay_lines")
+}
+
+model PayrollAccountingLayout {
+  companyId String   @id @db.Uuid
+  version   Int      @default(1)
+  config    Json
+  updatedAt DateTime @updatedAt @db.Timestamptz
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("pay_accounting_layouts")
 }
 
 model PayrollBankLayout {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { BankLayout, CompanySettingsDto, ExportTemplate, FiscalTable, PayFrequency } from '@relochecador/shared';
+import type { AccountingLayout, BankLayout, CompanySettingsDto, ExportTemplate, FiscalTable, PayFrequency } from '@relochecador/shared';
 import { DEFAULT_PAYROLL_RULES } from '@relochecador/payroll-rules';
 import type { DayScheduleInput } from '@relochecador/payroll-rules';
 import type { AppDeps } from '../app.js';
@@ -50,6 +50,7 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
   let settings: CompanySettingsDto | null = null;
   const exportTemplates: Array<ExportTemplate & { companyId: string }> = [];
   const bankLayouts = new Map<string, BankLayout>();
+  const accountingLayouts = new Map<string, AccountingLayout>();
   type TestTaxTable = FiscalTable & { companyId: string; validFrom: Date; validTo: Date };
   const taxTables: TestTaxTable[] = [];
   type TemplateKey = { companyId_target: { companyId: string; target: ExportTemplate['target'] } };
@@ -134,6 +135,14 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
         const updated = { version: (bankLayouts.get(create.companyId)?.version ?? 0) + 1, config: create.config };
         bankLayouts.set(create.companyId, updated);
         return updated;
+      },
+    },
+    payrollAccountingLayout: {
+      findUnique: async ({ where }: { where: { companyId: string } }) => accountingLayouts.get(where.companyId),
+      upsert: async ({ create }: { create: { companyId: string; config: AccountingLayout['config'] } }) => {
+        const row = { version: (accountingLayouts.get(create.companyId)?.version ?? 0) + 1, config: create.config };
+        accountingLayouts.set(create.companyId, row);
+        return row;
       },
     },
     taxTable: {

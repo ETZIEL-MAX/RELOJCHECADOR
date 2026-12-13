@@ -272,6 +272,8 @@ function Payroll({ token, range, openIncidents }: RangeProps & { openIncidents: 
           {row.outputMode && row.outputMode !== 'INTERNAL' &&
             <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.downloadExternalPeriod(token, row))}>Descargar movimientos</button>}
           {row.hasFiscal && <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.downloadFiscalPeriod(token, row))}>Descargar nómina interna</button>}
+          {row.hasAccounting && <button className="btn" disabled={action.pending}
+            onClick={() => void action.run(() => api.downloadAccountingPeriod(token, row))}>Descargar póliza</button>}
           {row.hasFiscal && <button className="btn" disabled={action.pending || confirm || showFiscal || Boolean(reopening) || Boolean(outputs)}
             onClick={() => setOutputs(row)}>Recibos y dispersión</button>}
           <button className="btn" disabled={action.pending || confirm || showFiscal || Boolean(reopening) || Boolean(outputs)} onClick={() => setReopening(row)}>Reabrir</button>

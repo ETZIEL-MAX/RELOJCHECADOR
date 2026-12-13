@@ -7,4 +7,5 @@ export * from './payroll.js';
 export * from './payroll-export.js';
 export * from './fiscal.js';
 export * from './bank-export.js';
+export * from './payroll-accounting.js';
 export * from './events.js';

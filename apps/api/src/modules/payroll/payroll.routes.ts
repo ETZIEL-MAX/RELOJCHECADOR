@@ -5,6 +5,7 @@ import {
   ExportTemplateSchema, ExportTemplateInputSchema, ExternalPayrollTargetSchema,
   FiscalConfigSchema, FiscalTableSchema, FiscalPreviewRequestSchema, FiscalPreviewSchema, FiscalCloseInputSchema,
   BankDestinationsSchema, BankLayoutInputSchema, BankLayoutSchema,
+  AccountingLayoutInputSchema, AccountingLayoutSchema,
   type IncidentDto, type PayFrequency, type PayrollRuleSetDto, type PayrollPeriodSnapshot,
   type FiscalEmployeeInput,
 } from '@relochecador/shared';
@@ -17,7 +18,8 @@ import { z } from 'zod';
 import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { candidateTimes, dayMs, isoDay, localClock, rangeSchema, toDate, type PeriodRange } from '../../period-range.js';
-import { buildFiscalWorkbook, buildPrenominaWorkbook } from '../reports/excel.js';
+import { buildAccountingWorkbook, buildFiscalWorkbook, buildPrenominaWorkbook } from '../reports/excel.js';
+import { payrollPostings } from '../reports/payroll-accounting.js';
 import { buildBankCsv } from '../reports/bank-export.js';
 import { buildPayslipPdf } from '../reports/payslip-pdf.js';
 import { buildExternalPayrollWorkbook, templateSampleBytes, validateExportMovements, validateExportSample } from '../reports/payroll-export.js';
@@ -70,6 +72,7 @@ function periodDto(row: {
     ruleSetVersion: row.ruleSetVersion, closedAt: row.closedAt?.toISOString() ?? null, outputMode: snapshot?.outputMode ?? null,
     hasFiscal: Boolean(snapshot?.fiscal),
     hasBankLayout: Boolean(snapshot?.bankLayout),
+    hasAccounting: Boolean(snapshot?.accounting),
   };
 }
 
@@ -264,6 +267,28 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
   }
 
   app.get('/payroll/fiscal/reference/2026', { preHandler: hr }, async () => FISCAL_REFERENCE_2026);
+
+  app.get('/payroll/accounting-layout', {
+    preHandler: hr, schema: { response: { 200: AccountingLayoutSchema.nullable() } },
+  }, async (req) => {
+    const row = await db.payrollAccountingLayout.findUnique({ where: { companyId: req.user.companyId } });
+    return row ? AccountingLayoutSchema.parse(row) : null;
+  });
+
+  app.put('/payroll/accounting-layout', {
+    preHandler: hr, schema: { body: AccountingLayoutInputSchema, response: { 200: AccountingLayoutSchema } },
+  }, async (req) => serializable(async (tx) => {
+    const { companyId, sub: actorId } = req.user;
+    const config = req.body as Prisma.InputJsonValue;
+    const row = await tx.payrollAccountingLayout.upsert({
+      where: { companyId }, create: { companyId, config }, update: { config, version: { increment: 1 } },
+    });
+    await tx.auditLog.create({
+      data: { companyId, actorId, action: 'payroll.accounting_layout_updated', entity: 'PayrollAccountingLayout',
+        entityId: companyId, data: { version: row.version } },
+    });
+    return AccountingLayoutSchema.parse(row);
+  }));
 
   app.get('/payroll/bank-layout', {
     preHandler: hr, schema: { response: { 200: BankLayoutSchema.nullable() } },
@@ -506,7 +531,18 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
       throw app.httpErrors.conflict('Cambió la nómina desde la vista previa. Vuelve a calcular antes de cerrar');
     }
     if (fiscal?.result.lines.some(({ net }) => net < 0)) throw app.httpErrors.conflict('Revisa los empleados con neto negativo antes de cerrar');
-    const bank = fiscal ? await tx.payrollBankLayout.findUnique({ where: { companyId } }) : null;
+    const [bank, accountingRow] = fiscal ? await Promise.all([
+      tx.payrollBankLayout.findUnique({ where: { companyId } }),
+      tx.payrollAccountingLayout.findUnique({ where: { companyId } }),
+    ]) : [null, null];
+    const accounting = accountingRow && AccountingLayoutSchema.parse(accountingRow);
+    if (fiscal && accounting) {
+      try {
+        payrollPostings(fiscal.result, accounting.config);
+      } catch (error) {
+        throw app.httpErrors.conflict(error instanceof Error ? error.message : 'No se pudo cuadrar la póliza');
+      }
+    }
     const template = target === 'INTERNAL' ? undefined : await tx.payrollExportTemplate.findUnique({
       where: { companyId_target: { companyId, target } },
     });
@@ -515,6 +551,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
       ...(template && { exportTemplate: ExportTemplateSchema.parse(template) }),
       ...(fiscal && { fiscal: { result: fiscal.result, employees: fiscal.employees } }),
       ...(bank && { bankLayout: BankLayoutSchema.parse(bank) }),
+      ...(accounting && { accounting }),
     });
     if (target !== 'INTERNAL') {
       try {
@@ -539,6 +576,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
           ...(snapshot.exportTemplate && { exportTemplateVersion: snapshot.exportTemplate.version }),
           ...(snapshot.fiscal && { taxTableVersion: snapshot.fiscal.result.table.version, paymentDate: snapshot.fiscal.result.paymentDate }),
           ...(snapshot.bankLayout && { bankLayoutVersion: snapshot.bankLayout.version }),
+          ...(snapshot.accounting && { accountingLayoutVersion: snapshot.accounting.version }),
         },
       },
     });
@@ -608,6 +646,16 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
     const workbook = await buildFiscalWorkbook({ companyName, start, end, fiscal: fiscal.result });
     return reply.header('Cache-Control', 'no-store')
       .header('Content-Disposition', `attachment; filename="nomina_${start}_${end}.xlsx"`)
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(workbook);
+  });
+
+  app.get('/payroll/periods/:id/poliza.xlsx', { preHandler: hr, schema: { params: periodId } }, async (req, reply) => {
+    const { companyName, preview, fiscal, accounting } = await closedFiscalSnapshot(req.params.id, req.user.companyId);
+    if (!accounting) throw app.httpErrors.notFound('El cierre no tiene una plantilla contable');
+    const { start, end } = preview;
+    const workbook = await buildAccountingWorkbook({ companyName, start, end, fiscal: fiscal.result, layout: accounting });
+    return reply.header('Cache-Control', 'no-store')
+      .header('Content-Disposition', `attachment; filename="poliza_${start}_${end}.xlsx"`)
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(workbook);
   });
 
