@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { LoginResponse, PublicUser } from '@relochecador/shared';
-import { api, ApiError } from './api.js';
+import { api, ApiError, browserSession } from './api.js';
 
 interface AuthState {
   user: PublicUser | null;
@@ -14,17 +14,15 @@ interface AuthState {
 }
 
 const AuthContext = createContext<AuthState | null>(null);
-// sessionStorage: el token se borra al cerrar la pestaña (más seguro en tablets compartidas).
-const KEY = 'relochecador.token';
-
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => sessionStorage.getItem(KEY));
+  const [token, setToken] = useState<string | null>(browserSession);
   const [user, setUser] = useState<PublicUser | null>(null);
-  const [loading, setLoading] = useState<boolean>(() => sessionStorage.getItem(KEY) !== null);
+  const [loading, setLoading] = useState(true);
   const [logoutError, setLogoutError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
+    sessionStorage.removeItem('relochecador.token');
     if (!token) return;
     let cancelled = false;
     api
@@ -32,7 +30,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((u) => !cancelled && setUser(u))
       .catch(() => {
         if (cancelled) return;
-        sessionStorage.removeItem(KEY);
         setToken(null);
         setUser(null);
       })
@@ -43,9 +40,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [token]);
 
   const storeSession = useCallback((res: LoginResponse) => {
-    sessionStorage.setItem(KEY, res.accessToken);
     setUser(res.user);
-    setToken(res.accessToken);
+    setToken(browserSession);
     setLoading(false);
     return res.user;
   }, []);
@@ -72,7 +68,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setSigningOut(false);
     }
-    sessionStorage.removeItem(KEY);
     setToken(null);
     setUser(null);
     setLoading(false);

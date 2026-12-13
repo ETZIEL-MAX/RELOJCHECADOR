@@ -19,7 +19,7 @@ export const PublicUserSchema = z.object({
 export type PublicUser = z.infer<typeof PublicUserSchema>;
 
 export const LoginResponseSchema = z.object({
-  accessToken: z.string(),
+  accessToken: z.string().optional(),
   user: PublicUserSchema,
 });
 export type LoginResponse = z.infer<typeof LoginResponseSchema>;

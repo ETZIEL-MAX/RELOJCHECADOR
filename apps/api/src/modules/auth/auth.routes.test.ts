@@ -144,3 +144,27 @@ it('revoca el token de la sesión que sale y conserva otra sesión de la misma c
   expect((await app.inject({ url: '/api/v1/auth/me', headers: bearer(first) })).statusCode).toBe(401);
   expect((await app.inject({ url: '/api/v1/auth/me', headers: bearer(second) })).statusCode).toBe(200);
 });
+
+it('inicia sesión web con una cookie HttpOnly, exige el origen en escrituras y revoca la cookie al salir', async () => {
+  const origin = 'http://localhost:5173';
+  const webLogin = (requestOrigin: string) => app.inject({
+    method: 'POST', url: '/api/v1/auth/login',
+    headers: { origin: requestOrigin, 'x-session-transport': 'cookie' },
+    payload: { email: 'rh@demo.mx', password: 'Secreto#2026' },
+  });
+  expect((await webLogin('https://otro.test')).statusCode).toBe(403);
+  const session = await webLogin(origin);
+  expect(session.statusCode).toBe(200);
+  expect(session.json()).toEqual({ user: expect.objectContaining({ email: 'rh@demo.mx' }) });
+  const sessionCookie = String(session.headers['set-cookie']);
+  expect(sessionCookie).toContain('HttpOnly');
+  expect(sessionCookie).toContain('SameSite=Strict');
+  const cookie = sessionCookie.split(';')[0]!;
+  expect((await app.inject({ url: '/api/v1/auth/me', headers: { cookie } })).statusCode).toBe(200);
+  const logout = (requestOrigin: string) => app.inject({
+    method: 'POST', url: '/api/v1/auth/logout', headers: { origin: requestOrigin, cookie },
+  });
+  expect((await logout('https://otro.test')).statusCode).toBe(403);
+  expect((await logout(origin)).statusCode).toBe(204);
+  expect((await app.inject({ url: '/api/v1/auth/me', headers: { cookie } })).statusCode).toBe(401);
+});

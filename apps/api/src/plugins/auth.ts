@@ -7,6 +7,11 @@ import type { UserRepository } from '../modules/auth/user.repository.js';
 import { credentialIsUsable } from '../modules/auth/auth.service.js';
 import type { PrismaClient } from '../db.js';
 
+export const sessionCookie = (production: boolean) => ({
+  name: production ? '__Host-relo-session' : 'relo-session',
+  options: { path: '/', httpOnly: true, secure: production, sameSite: 'strict' as const },
+});
+
 export interface JwtUser {
   sub: string;
   role: Role;
@@ -42,13 +47,17 @@ export interface AuthPluginOptions {
   expiresIn: string;
   users: UserRepository;
   db?: PrismaClient | undefined;
+  production: boolean;
+  allowedOrigins: string[];
 }
 
 /** Registra JWT y decora `authenticate` y `requireRole` para proteger rutas. */
 export default fp<AuthPluginOptions>(
   async (app, opts) => {
+    const { name } = sessionCookie(opts.production);
     await app.register(fastifyJwt, {
       secret: opts.secret,
+      cookie: { cookieName: name, signed: false },
       sign: { expiresIn: opts.expiresIn, algorithm: 'HS256' },
       verify: { algorithms: ['HS256'] },
     });
@@ -65,8 +74,14 @@ export default fp<AuthPluginOptions>(
 
     const verify = (allowTemporary: boolean) => async (req: FastifyRequest, reply: FastifyReply) => {
       const unauthorized = () => reply.code(401).send({ statusCode: 401, error: 'Unauthorized', message: 'No autenticado' });
-      try { await req.jwtVerify(); } catch { return unauthorized(); }
-      const token = req.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
+      const fromCookie = req.headers.authorization === undefined;
+      const token = fromCookie ? req.cookies[name] : req.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
+      if (!token) return unauthorized();
+      if (fromCookie && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)
+        && !opts.allowedOrigins.includes(req.headers.origin ?? '')) {
+        return reply.code(403).send({ statusCode: 403, error: 'Forbidden', message: 'Origen de sesión inválido' });
+      }
+      try { await req.jwtVerify({ onlyCookie: fromCookie }); } catch { return unauthorized(); }
       if (!token || !req.user.exp || !Number.isFinite(req.user.exp)) return unauthorized();
       const tokenHash = createHash('sha256').update(token).digest('hex');
       const [user, revoked] = await Promise.all([

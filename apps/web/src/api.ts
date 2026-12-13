@@ -20,6 +20,7 @@ export interface Device {
   lastSeenAt: string | null;
 }
 export type PunchCredentials = { token: string } | { deviceToken: string };
+export const browserSession = 'cookie';
 
 export class ApiError extends Error {
   constructor(
@@ -33,7 +34,7 @@ export class ApiError extends Error {
 async function send(path: string, { token, ...init }: RequestInit & { token?: string | null } = {}) {
   const headers = new Headers(init.headers);
   if (init.body) headers.set('content-type', 'application/json');
-  if (token) headers.set('authorization', `Bearer ${token}`);
+  if (token && token !== browserSession) headers.set('authorization', `Bearer ${token}`);
   const res = await fetch(`/api/v1${path}`, { ...init, headers });
   if (!res.ok) {
     const body = res.headers.get('content-type')?.includes('json') ? await res.json().catch(() => null) : null;
@@ -53,11 +54,13 @@ const punchAuth = (credentials: PunchCredentials) => 'token' in credentials
 
 export const api = {
   login: (email: string, password: string) =>
-    request<LoginResponse>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+    request<LoginResponse>('/auth/login', { ...json('POST', { email, password }), headers: { 'x-session-transport': 'cookie' } }),
   me: (token: string) => request<PublicUser>('/auth/me', { token }),
   logout: (token: string) => send('/auth/logout', { method: 'POST', token }),
   changePassword: (token: string, currentPassword: string, newPassword: string) =>
-    request<LoginResponse>('/auth/password', json('POST', { currentPassword, newPassword }, token)),
+    request<LoginResponse>('/auth/password', {
+      ...json('POST', { currentPassword, newPassword }, token), headers: { 'x-session-transport': 'cookie' },
+    }),
   punch: (input: CreatePunchRequest, credentials: PunchCredentials) =>
     request<PunchDto>('/punches', { ...json('POST', input, null), ...punchAuth(credentials) }),
   punchCapabilities: (signal?: AbortSignal) =>

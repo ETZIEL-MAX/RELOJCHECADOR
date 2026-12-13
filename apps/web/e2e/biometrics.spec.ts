@@ -70,6 +70,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.goto('/login');
   await login(page, 'rh@demo.mx');
   await page.getByRole('button', { name: 'Empleados' }).click();
+  expect((await context.cookies()).find(({ name }) => name === 'relo-session')).toMatchObject({ httpOnly: true, sameSite: 'Strict' });
   await page.getByLabel('Cola sin conexión (Offline PWA)').check();
   await page.getByRole('button', { name: 'Guardar opciones' }).click();
   await expect(page.getByText('Opciones de campo guardadas.')).toBeVisible();
@@ -106,7 +107,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   const original = await receipt;
   await expect(page.getByRole('status')).toContainText('Aprobada');
   const replay = await page.request.post(original.url(), {
-    headers: { authorization: (await original.allHeaders()).authorization! },
+    headers: { origin: new URL(original.url()).origin },
     data: original.postDataJSON(),
   });
   expect(replay.status()).toBe(409);
@@ -123,7 +124,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   expect(pending).toMatchObject({ status: 'REVIEW', reason: 'OFFLINE_SYNC' });
   const syncRequest = syncedResponse.request();
   const resend = await page.request.post(syncRequest.url(), {
-    headers: { authorization: (await syncRequest.allHeaders()).authorization! },
+    headers: { origin: new URL(syncRequest.url()).origin },
     data: syncRequest.postDataJSON(),
   });
   await expect(resend.json()).resolves.toMatchObject({ id: pending.id, status: 'REVIEW' });

@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
+import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import sensible from '@fastify/sensible';
@@ -32,7 +33,8 @@ export async function buildApp({ config, users, db, readiness, biometrics }: App
     logger: {
       level: config.LOG_LEVEL,
       redact: [
-        'req.headers.authorization', 'req.headers["x-device-token"]', 'req.body.password', 'req.body.currentPassword',
+        'req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]',
+        'req.headers["x-device-token"]', 'req.body.password', 'req.body.currentPassword',
         'req.body.newPassword', 'req.body.sample', 'req.body.destinations', 'req.body.photos', 'req.body.faceProof',
       ],
       ...(config.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
@@ -59,8 +61,11 @@ export async function buildApp({ config, users, db, readiness, biometrics }: App
   await app.register(sensible);
   await app.register(helmet);
   await app.register(cors, { origin: config.CORS_ORIGIN, credentials: true });
+  await app.register(cookie);
   await app.register(rateLimit, { global: true, max: 300, timeWindow: '1 minute' });
-  await app.register(authPlugin, { secret: config.JWT_SECRET, expiresIn: config.JWT_EXPIRES_IN, users, db });
+  const production = config.NODE_ENV === 'production';
+  const allowedOrigins = config.CORS_ORIGIN;
+  await app.register(authPlugin, { secret: config.JWT_SECRET, expiresIn: config.JWT_EXPIRES_IN, users, db, production, allowedOrigins });
 
   app.get('/health', { config: { rateLimit: false } }, async () => ({ status: 'ok' }));
   app.get('/ready', { config: { rateLimit: false } }, async (_req, reply) => {
@@ -73,7 +78,7 @@ export async function buildApp({ config, users, db, readiness, biometrics }: App
     }
   });
 
-  await app.register(authRoutes, { prefix: '/api/v1/auth', service: new AuthService(users) });
+  await app.register(authRoutes, { prefix: '/api/v1/auth', service: new AuthService(users), production, allowedOrigins });
   if (db) {
     const { orgRoutes } = await import('./modules/org/org.routes.js');
     const { scheduleRoutes } = await import('./modules/schedules/schedule.routes.js');
