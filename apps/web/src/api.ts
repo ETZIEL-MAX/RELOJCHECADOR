@@ -1,0 +1,163 @@
+import type {
+  BranchDto, CreatePunchRequest, IncidentDto, LoginResponse, PayrollPreviewResponse,
+  PayrollRuleSetDto, PayrollRuleSetInput, PeriodRangeQuery, PublicUser, PunchDto,
+  CreateBranchInput, UpdateBranchInput, CreateEmployeeInput, EmployeeDto, UpdateEmployeeInput,
+  CreateScheduleInput, ScheduleDto, HolidayDto, CompanySettingsDto, PayFrequency, MobileAccount, IssuedMobileAccount, PayPeriodDto,
+  ExternalPayrollTarget, ExportTemplate, ExportTemplateInput, UpdateCompanySettingsInput,
+  FiscalCloseInput, FiscalConfig, FiscalTable, FiscalPreview, FiscalPreviewRequest,
+  BankDestination, BankLayoutInput, BankLayout,
+} from '@relochecador/shared';
+
+export interface Device {
+  id: string;
+  name: string;
+  branchId: string;
+  active: boolean;
+  lastSeenAt: string | null;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function send(path: string, { token, ...init }: RequestInit & { token?: string | null } = {}) {
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set('content-type', 'application/json');
+  if (token) headers.set('authorization', `Bearer ${token}`);
+  const res = await fetch(`/api/v1${path}`, { ...init, headers });
+  if (!res.ok) {
+    const body = res.headers.get('content-type')?.includes('json') ? await res.json().catch(() => null) : null;
+    throw new ApiError(res.status, body?.message ?? 'No se pudo completar la solicitud');
+  }
+  return res;
+}
+
+async function request<T>(path: string, init?: RequestInit & { token?: string | null }): Promise<T> {
+  return (await send(path, init)).json() as Promise<T>;
+}
+
+const query = (range: PeriodRangeQuery) => new URLSearchParams(range).toString();
+const json = (method: string, body: object, token?: string | null) => ({ method, body: JSON.stringify(body), token });
+
+export const api = {
+  login: (email: string, password: string) =>
+    request<LoginResponse>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  me: (token: string) => request<PublicUser>('/auth/me', { token }),
+  changePassword: (token: string, currentPassword: string, newPassword: string) =>
+    request<LoginResponse>('/auth/password', json('POST', { currentPassword, newPassword }, token)),
+  punch: (input: CreatePunchRequest, credentials: { token: string } | { deviceToken: string }) =>
+    request<PunchDto>('/punches', {
+      ...json('POST', input, 'token' in credentials ? credentials.token : null),
+      ...('deviceToken' in credentials && { headers: { 'x-device-token': credentials.deviceToken } }),
+    }),
+  punches: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
+    request<PunchDto[]>(`/punches?${query(range)}`, { token, signal }),
+  review: (token: string, id: string, status: 'OK' | 'REJECTED', note: string) =>
+    request<PunchDto>(`/punches/${encodeURIComponent(id)}/review`, json('PATCH', { status, note }, token)),
+  incidents: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
+    request<IncidentDto[]>(`/incidents?${query(range)}`, { token, signal }),
+  calculate: (token: string, range: PeriodRangeQuery) =>
+    request<{ generated: number }>('/incidents/calculate', json('POST', range, token)),
+  justify: (token: string, id: string, justified: boolean, justificationNote?: string) =>
+    request<IncidentDto>(`/incidents/${encodeURIComponent(id)}/justify`, json('PATCH', { justified, justificationNote }, token)),
+  preview: (token: string, range: PeriodRangeQuery, frequency?: PayFrequency) =>
+    request<PayrollPreviewResponse>(`/payroll/preview?${new URLSearchParams({ ...range, ...(frequency && { frequency }) })}`, { token }),
+  periods: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
+    request<PayPeriodDto[]>(`/payroll/periods?${query(range)}`, { token, signal }),
+  closePeriod: (token: string, range: PeriodRangeQuery, frequency: PayFrequency, fiscal?: FiscalCloseInput) =>
+    request<PayPeriodDto>('/payroll/periods/close', json('POST', { ...range, frequency, fiscal }, token)),
+  fiscalTables: (token: string, signal?: AbortSignal) =>
+    request<FiscalTable[]>('/payroll/fiscal/tables', { token, signal }),
+  addFiscalTable: (token: string, config: FiscalConfig) =>
+    request<FiscalTable>('/payroll/fiscal/tables', json('POST', config, token)),
+  fiscalReference: (token: string) =>
+    request<Array<Partial<FiscalConfig>>>('/payroll/fiscal/reference/2026', { token }),
+  fiscalPreview: (token: string, body: FiscalPreviewRequest) =>
+    request<FiscalPreview>('/payroll/fiscal/preview', json('POST', body, token)),
+  bankLayout: (token: string, signal?: AbortSignal) =>
+    request<BankLayout | null>('/payroll/bank-layout', { token, signal }),
+  saveBankLayout: (token: string, config: BankLayoutInput) =>
+    request<BankLayout>('/payroll/bank-layout', json('PUT', config, token)),
+  fiscalOutputs: (token: string, id: string, signal?: AbortSignal) => request<{
+    bankLayoutName: string | null;
+    employees: Array<{ employeeId: string; employeeNumber: string; employeeName: string; net: number }>;
+  }>(`/payroll/periods/${encodeURIComponent(id)}/outputs`, { token, signal }),
+  reopenPeriod: (token: string, id: string, reason: string) =>
+    request<PayPeriodDto>(`/payroll/periods/${encodeURIComponent(id)}/reopen`, json('POST', { reason }, token)),
+  rules: (token: string, signal?: AbortSignal) =>
+    request<PayrollRuleSetDto>('/payroll/rules', { token, signal }),
+  saveRules: (token: string, rules: PayrollRuleSetInput) =>
+    request<PayrollRuleSetDto>('/payroll/rules', json('PUT', rules, token)),
+  branches: (token: string, signal?: AbortSignal) => request<BranchDto[]>('/branches', { token, signal }),
+  companySettings: (token: string, signal?: AbortSignal) => request<CompanySettingsDto>('/company/settings', { token, signal }),
+  saveCompanyFrequency: (token: string, defaultPayFrequency: PayFrequency) =>
+    request<CompanySettingsDto>('/company/settings', json('PATCH', { defaultPayFrequency }, token)),
+  saveCompanyPayrollMode: (token: string, payrollOutputMode: NonNullable<UpdateCompanySettingsInput['payrollOutputMode']>) =>
+    request<CompanySettingsDto>('/company/settings', json('PATCH', { payrollOutputMode }, token)),
+  exportTemplate: (token: string, target: ExternalPayrollTarget, signal?: AbortSignal) =>
+    request<ExportTemplate | null>(`/payroll/export-templates/${target}`, { token, signal }),
+  saveExportTemplate: (token: string, target: ExternalPayrollTarget, config: ExportTemplateInput, sample: string) =>
+    request<ExportTemplate>(`/payroll/export-templates/${target}`, json('PUT', { config, sample }, token)),
+  createBranch: (token: string, input: CreateBranchInput) => request<BranchDto>('/branches', json('POST', input, token)),
+  updateBranch: (token: string, id: string, input: UpdateBranchInput) =>
+    request<BranchDto>(`/branches/${encodeURIComponent(id)}`, json('PATCH', input, token)),
+  employees: (token: string, signal?: AbortSignal) => request<EmployeeDto[]>('/employees', { token, signal }),
+  mobileAccount: (token: string, id: string, signal?: AbortSignal) =>
+    request<MobileAccount | null>(`/employees/${encodeURIComponent(id)}/mobile-account`, { token, signal }),
+  issueMobileAccount: (token: string, id: string, email: string, reissue: boolean) =>
+    request<IssuedMobileAccount>(`/employees/${encodeURIComponent(id)}/mobile-account`, json('POST', { email, reissue }, token)),
+  createEmployee: (token: string, input: CreateEmployeeInput) => request<EmployeeDto>('/employees', json('POST', input, token)),
+  updateEmployee: (token: string, id: string, input: UpdateEmployeeInput) =>
+    request<EmployeeDto>(`/employees/${encodeURIComponent(id)}`, json('PATCH', input, token)),
+  schedules: (token: string, signal?: AbortSignal) => request<ScheduleDto[]>('/schedules', { token, signal }),
+  createSchedule: (token: string, input: CreateScheduleInput) => request<ScheduleDto>('/schedules', json('POST', input, token)),
+  updateSchedule: (token: string, id: string, input: CreateScheduleInput) =>
+    request<ScheduleDto>(`/schedules/${encodeURIComponent(id)}`, json('PUT', input, token)),
+  holidays: (token: string, signal?: AbortSignal) => request<HolidayDto[]>('/holidays', { token, signal }),
+  saveHoliday: (token: string, date: string, name: string) =>
+    request<HolidayDto>(`/holidays/${encodeURIComponent(date)}`, json('PUT', { name }, token)),
+  deleteHoliday: (token: string, date: string) => send(`/holidays/${encodeURIComponent(date)}`, { token, method: 'DELETE' }),
+  devices: (token: string, signal?: AbortSignal) => request<Device[]>('/devices', { token, signal }),
+  createDevice: (token: string, name: string, branchId: string) =>
+    request<{ token: string; device: Device }>('/devices', json('POST', { name, branchId }, token)),
+  revokeDevice: (token: string, id: string) =>
+    send(`/devices/${encodeURIComponent(id)}`, { token, method: 'DELETE' }),
+  download: (token: string, report: 'checadas' | 'prenomina', range: PeriodRangeQuery) =>
+    downloadFile(token, `/reports/${report}.xlsx?${query(range)}`, `${report}_${range.start}_${range.end}.xlsx`),
+  downloadPeriod: (token: string, period: PayPeriodDto) => downloadFile(
+    token, `/payroll/periods/${encodeURIComponent(period.id)}/prenomina.xlsx`,
+    `prenomina_${period.start}_${period.end}_${period.frequency === 'WEEKLY' ? 'semanal' : 'quincenal'}.xlsx`,
+  ),
+  downloadExternalPeriod: (token: string, period: PayPeriodDto) => downloadFile(
+    token, `/payroll/periods/${encodeURIComponent(period.id)}/movimientos.xlsx`,
+    `movimientos_${period.outputMode?.toLowerCase()}_${period.start}_${period.end}.xlsx`,
+  ),
+  downloadFiscalPeriod: (token: string, period: PayPeriodDto) => downloadFile(
+    token, `/payroll/periods/${encodeURIComponent(period.id)}/nomina.xlsx`, `nomina_${period.start}_${period.end}.xlsx`,
+  ),
+  downloadPayslip: (token: string, period: PayPeriodDto, employeeId: string, number: string) => downloadFile(
+    token, `/payroll/periods/${encodeURIComponent(period.id)}/recibos/${encodeURIComponent(employeeId)}`,
+    `recibo_${number.replace(/[^a-zA-Z0-9_-]/g, '_')}_${period.end}.pdf`,
+  ),
+  downloadBankCsv: (token: string, period: PayPeriodDto, destinations: BankDestination[]) => downloadFile(
+    token, `/payroll/periods/${encodeURIComponent(period.id)}/dispersion.csv`,
+    `dispersion_${period.start}_${period.end}.csv`, json('POST', { destinations }, token),
+  ),
+};
+
+async function downloadFile(token: string, path: string, filename: string, init: RequestInit = {}) {
+  const res = await send(path, { ...init, token });
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}

@@ -1,0 +1,172 @@
+import {
+  BranchSchema, CreateBranchSchema, UpdateBranchSchema,
+  EmployeeSchema, CreateEmployeeSchema, UpdateEmployeeSchema,
+  CompanySettingsSchema, UpdateCompanySettingsSchema,
+} from '@relochecador/shared';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import type { PrismaClient } from '../../db.js';
+import { Prisma } from '../../generated/prisma/client.js';
+
+const idParams = z.object({ id: z.uuid() });
+const employeeReferences = {
+  branchId: z.uuid(),
+  departmentId: z.uuid().nullable().optional(),
+  scheduleId: z.uuid().nullable().optional(),
+};
+const createEmployee = CreateEmployeeSchema.extend(employeeReferences);
+const updateEmployee = UpdateEmployeeSchema.extend({
+  ...employeeReferences,
+  branchId: employeeReferences.branchId.optional(),
+});
+
+function branchDto<T extends { lat: Prisma.Decimal; lng: Prisma.Decimal }>(row: T) {
+  return { ...row, lat: row.lat.toNumber(), lng: row.lng.toNumber() };
+}
+
+function employeeDto<T extends { dailySalary: Prisma.Decimal }>(row: T) {
+  return { ...row, dailySalary: row.dailySalary.toNumber() };
+}
+
+async function referencesExist(
+  db: Prisma.TransactionClient,
+  companyId: string,
+  input: { branchId?: string | undefined; departmentId?: string | null | undefined; scheduleId?: string | null | undefined },
+) {
+  const [branch, department, schedule] = await Promise.all([
+    input.branchId ? db.branch.findFirst({ where: { id: input.branchId, companyId, active: true } }) : true,
+    input.departmentId ? db.department.findFirst({ where: { id: input.departmentId, companyId } }) : true,
+    input.scheduleId ? db.schedule.findFirst({ where: { id: input.scheduleId, companyId } }) : true,
+  ]);
+  return Boolean(branch && department && schedule);
+}
+
+export const orgRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app, { db }) => {
+  const read = [app.authenticate, app.requireRole('HR', 'SUPERVISOR')];
+  const write = [app.authenticate, app.requireRole('HR')];
+
+  app.get('/company/settings', { preHandler: write, schema: { response: { 200: CompanySettingsSchema } } }, async (req) => {
+    const companyId = req.user.companyId;
+    const company = await db.company.findUnique({ where: { id: companyId }, include: { settings: true } });
+    if (!company) throw app.httpErrors.notFound('Empresa no encontrada');
+    return company.settings ?? { companyId, defaultPayFrequency: 'WEEKLY' as const, weekStartsOn: 1, payrollOutputMode: 'INTERNAL' as const, state: null };
+  });
+
+  app.patch('/company/settings', {
+    preHandler: write,
+    schema: {
+      body: UpdateCompanySettingsSchema.pick({ defaultPayFrequency: true, payrollOutputMode: true })
+        .refine((input) => Boolean(input.defaultPayFrequency || input.payrollOutputMode)),
+      response: { 200: CompanySettingsSchema },
+    },
+  }, async (req) => {
+    const companyId = req.user.companyId;
+    const settings = req.body;
+    if (settings.payrollOutputMode && settings.payrollOutputMode !== 'INTERNAL') {
+      const template = await db.payrollExportTemplate.findUnique({
+        where: { companyId_target: { companyId, target: settings.payrollOutputMode } },
+      });
+      if (!template) throw app.httpErrors.conflict('Valida y guarda la plantilla de este modo primero');
+    }
+    try {
+      return await db.companySettings.upsert({
+        where: { companyId }, create: { companyId, ...settings }, update: settings,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        throw app.httpErrors.notFound('Empresa no encontrada');
+      }
+      throw error;
+    }
+  });
+
+  app.get('/branches', { preHandler: read, schema: { response: { 200: BranchSchema.array() } } }, async (req) => {
+    const rows = await db.branch.findMany({ where: { companyId: req.user.companyId }, orderBy: { name: 'asc' } });
+    return rows.map(branchDto);
+  });
+
+  app.post('/branches', {
+    preHandler: write,
+    schema: { body: CreateBranchSchema, response: { 201: BranchSchema } },
+  }, async (req, reply) => {
+    try {
+      const branch = await db.branch.create({ data: { ...req.body, companyId: req.user.companyId } });
+      return reply.code(201).send(branchDto(branch));
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw app.httpErrors.conflict('Ya existe una sucursal con ese nombre');
+      }
+      throw error;
+    }
+  });
+
+  app.patch('/branches/:id', {
+    preHandler: write,
+    schema: { params: idParams, body: UpdateBranchSchema, response: { 200: BranchSchema } },
+  }, async (req) => {
+    try {
+      return branchDto(await db.branch.update({
+        where: { id: req.params.id, companyId: req.user.companyId },
+        data: req.body,
+      }));
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') throw app.httpErrors.notFound('Sucursal no encontrada');
+        if (error.code === 'P2002') throw app.httpErrors.conflict('Ya existe una sucursal con ese nombre');
+      }
+      throw error;
+    }
+  });
+
+  app.get('/employees', { preHandler: write, schema: { response: { 200: EmployeeSchema.array() } } }, async (req) => {
+    const rows = await db.employee.findMany({ where: { companyId: req.user.companyId }, orderBy: { number: 'asc' } });
+    return rows.map(employeeDto);
+  });
+
+  app.post('/employees', {
+    preHandler: write,
+    schema: { body: createEmployee, response: { 201: EmployeeSchema } },
+  }, async (req, reply) => {
+    const { companyId } = req.user;
+    try {
+      const employee = await db.$transaction(async (tx) => {
+        if (!await referencesExist(tx, companyId, req.body)) {
+          throw app.httpErrors.badRequest('La sucursal, el departamento o el horario no son válidos');
+        }
+        const row = await tx.employee.create({ data: { ...req.body, companyId } });
+        await tx.outboxEvent.create({
+          data: { companyId, type: 'employee.created', payload: { employeeId: row.id } },
+        });
+        return row;
+      });
+      return reply.code(201).send(employeeDto(employee));
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw app.httpErrors.conflict('Ya existe un empleado con ese número');
+      }
+      throw error;
+    }
+  });
+
+  app.patch('/employees/:id', {
+    preHandler: write,
+    schema: { params: idParams, body: updateEmployee, response: { 200: EmployeeSchema } },
+  }, async (req) => {
+    const { companyId } = req.user;
+    try {
+      const employee = await db.$transaction(async (tx) => {
+        if (!await referencesExist(tx, companyId, req.body)) {
+          throw app.httpErrors.badRequest('La sucursal, el departamento o el horario no son válidos');
+        }
+        return tx.employee.update({ where: { id: req.params.id, companyId }, data: req.body });
+      });
+      return employeeDto(employee);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') throw app.httpErrors.notFound('Empleado no encontrado');
+        if (error.code === 'P2002') throw app.httpErrors.conflict('Ya existe un empleado con ese número');
+      }
+      throw error;
+    }
+  });
+};

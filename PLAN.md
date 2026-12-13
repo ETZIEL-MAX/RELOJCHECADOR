@@ -1,6 +1,6 @@
 # Reloj checador web: geolocalización, reconocimiento facial y prenómina en Excel
 
-> Estado: **plan**. Todavía no hay código.
+> Estado: **en desarrollo**. Hay una base de API, interfaz inicial y paquetes compartidos; consulta `README.md` para arrancarla. Las casillas siguientes describen el alcance previsto y no son un seguimiento actualizado de implementación.
 > Arquitectura: monolito modular en Node.js con Docker. Cada módulo se puede separar después como microservicio sin rehacer el sistema.
 
 ---

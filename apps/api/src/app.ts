@@ -1,0 +1,91 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import sensible from '@fastify/sensible';
+import {
+  serializerCompiler,
+  validatorCompiler,
+  hasZodFastifySchemaValidationErrors,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import type { AppConfig } from './config.js';
+import type { PrismaClient } from './db.js';
+import authPlugin from './plugins/auth.js';
+import { authRoutes } from './modules/auth/auth.routes.js';
+import { AuthService } from './modules/auth/auth.service.js';
+import type { UserRepository } from './modules/auth/user.repository.js';
+
+export interface AppDeps {
+  config: AppConfig;
+  users: UserRepository;
+  db?: PrismaClient;
+  /** Comprobación de dependencias para /ready (BD, Redis). */
+  readiness?: () => Promise<void>;
+}
+
+/** Construye la app sin escuchar puerto: los tests usan `inject`, el servidor llama a `listen`. */
+export async function buildApp({ config, users, db, readiness }: AppDeps): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: {
+      level: config.LOG_LEVEL,
+      redact: [
+        'req.headers.authorization', 'req.headers["x-device-token"]', 'req.body.password', 'req.body.currentPassword',
+        'req.body.newPassword', 'req.body.sample', 'req.body.destinations',
+      ],
+      ...(config.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
+    },
+    trustProxy: true,
+  }).withTypeProvider<ZodTypeProvider>();
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
+  app.setErrorHandler((err, req, reply) => {
+    if (hasZodFastifySchemaValidationErrors(err)) {
+      return reply.code(400).send({ statusCode: 400, error: 'Bad Request', message: 'Datos inválidos' });
+    }
+    const status = (err as { statusCode?: number }).statusCode ?? 500;
+    if (status >= 500) req.log.error(err);
+    return reply.code(status).send({
+      statusCode: status,
+      error: status >= 500 ? 'Internal Server Error' : (err as Error).name,
+      message: status >= 500 ? 'Error interno' : (err as Error).message,
+    });
+  });
+
+  await app.register(sensible);
+  await app.register(helmet);
+  await app.register(cors, { origin: config.CORS_ORIGIN, credentials: true });
+  await app.register(rateLimit, { global: true, max: 300, timeWindow: '1 minute' });
+  await app.register(authPlugin, { secret: config.JWT_SECRET, expiresIn: config.JWT_EXPIRES_IN, users });
+
+  app.get('/health', { config: { rateLimit: false } }, async () => ({ status: 'ok' }));
+  app.get('/ready', { config: { rateLimit: false } }, async (_req, reply) => {
+    try {
+      await readiness?.();
+      return { status: 'ready' };
+    } catch (err) {
+      app.log.warn({ err }, 'readiness falló');
+      return reply.code(503).send({ status: 'unavailable' });
+    }
+  });
+
+  await app.register(authRoutes, { prefix: '/api/v1/auth', service: new AuthService(users) });
+  if (db) {
+    const { orgRoutes } = await import('./modules/org/org.routes.js');
+    const { scheduleRoutes } = await import('./modules/schedules/schedule.routes.js');
+    const { punchRoutes } = await import('./modules/attendance/punch.routes.js');
+    const { deviceRoutes } = await import('./modules/auth/device.routes.js');
+    const { payrollRoutes } = await import('./modules/payroll/payroll.routes.js');
+    const { mobileAccountRoutes } = await import('./modules/auth/mobile-account.routes.js');
+    await app.register(orgRoutes, { prefix: '/api/v1', db });
+    await app.register(scheduleRoutes, { prefix: '/api/v1', db });
+    await app.register(punchRoutes, { prefix: '/api/v1', db });
+    await app.register(deviceRoutes, { prefix: '/api/v1', db });
+    await app.register(payrollRoutes, { prefix: '/api/v1', db });
+    await app.register(mobileAccountRoutes, { prefix: '/api/v1', db });
+  }
+
+  return app;
+}

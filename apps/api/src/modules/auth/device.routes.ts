@@ -1,0 +1,43 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import type { PrismaClient } from '../../db.js';
+import { generateDeviceToken } from './device-token.js';
+
+const deviceFields = { id: true, name: true, branchId: true, active: true, lastSeenAt: true } as const;
+
+export const deviceRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app, { db }) => {
+  const preHandler = [app.authenticate, app.requireRole('HR')];
+
+  app.get('/devices', { preHandler }, async (req) => db.device.findMany({
+    where: { companyId: req.user.companyId },
+    select: deviceFields,
+    orderBy: { name: 'asc' },
+  }));
+
+  app.post('/devices', {
+    preHandler,
+    schema: { body: z.object({ name: z.string().trim().min(1).max(120), branchId: z.uuid() }) },
+  }, async (req, reply) => {
+    const companyId = req.user.companyId;
+    const branch = await db.branch.findFirst({ where: { id: req.body.branchId, companyId, active: true } });
+    if (!branch) throw app.httpErrors.notFound('Sucursal no disponible');
+    const { token, tokenHash } = generateDeviceToken();
+    const device = await db.device.create({
+      data: { companyId, branchId: branch.id, name: req.body.name, tokenHash },
+      select: deviceFields,
+    });
+    return reply.code(201).header('Cache-Control', 'no-store').send({ device, token });
+  });
+
+  app.delete('/devices/:id', {
+    preHandler,
+    schema: { params: z.object({ id: z.uuid() }) },
+  }, async (req, reply) => {
+    const result = await db.device.updateMany({
+      where: { id: req.params.id, companyId: req.user.companyId },
+      data: { active: false },
+    });
+    if (result.count === 0) throw app.httpErrors.notFound('Dispositivo no encontrado');
+    return reply.code(204).send();
+  });
+};

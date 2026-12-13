@@ -1,0 +1,386 @@
+import { randomUUID } from 'node:crypto';
+import type { BankLayout, CompanySettingsDto, ExportTemplate, FiscalTable, PayFrequency } from '@relochecador/shared';
+import { DEFAULT_PAYROLL_RULES } from '@relochecador/payroll-rules';
+import type { DayScheduleInput } from '@relochecador/payroll-rules';
+import type { AppDeps } from '../app.js';
+import type { PrismaClient } from '../db.js';
+import { Prisma } from '../generated/prisma/client.js';
+import type { AuthUser } from '../modules/auth/user.repository.js';
+
+export function createInMemoryPlatformDeps(passwordHash: string): {
+  deps: Omit<AppDeps, 'config'>;
+  outbox: Array<{ type: string; companyId: string }>;
+} {
+  const companyId = randomUUID();
+  const branchId = randomUUID();
+  const employeeId = randomUUID();
+  const scheduleId = randomUUID();
+  const branch = {
+    id: branchId, companyId, name: 'Matriz', active: true, radiusMeters: 100, maxAccuracyMeters: 80,
+    lat: new Prisma.Decimal(19.432608), lng: new Prisma.Decimal(-99.133209),
+  };
+  const branches = [branch];
+  const employees: Array<{
+    id: string; number: string; name: string; companyId: string; branchId: string; active: boolean;
+    branch: typeof branch; scheduleId: string | null; dailySalary: Prisma.Decimal; payFrequency: PayFrequency | null;
+    hiredAt: Date | null; departmentId: string | null;
+  }> = [{
+    id: employeeId, number: '0001', name: 'Ana', companyId, branchId, active: true, branch, scheduleId,
+    dailySalary: new Prisma.Decimal(450), payFrequency: null, hiredAt: null, departmentId: null,
+  }, {
+    id: randomUUID(), number: '0002', name: 'Luis', companyId, branchId, active: true, branch, scheduleId,
+    dailySalary: new Prisma.Decimal(430), payFrequency: null, hiredAt: null, departmentId: null,
+  }];
+  const hr = {
+    id: randomUUID(), companyId, role: 'HR', active: true, name: 'RH', email: 'rh@demo.mx', passwordHash,
+  } satisfies AuthUser;
+  const ana = {
+    id: randomUUID(), companyId, role: 'EMPLOYEE', active: true, name: 'Ana', email: 'ana@demo.mx', passwordHash,
+    employeeId,
+  } satisfies AuthUser & { employeeId: string };
+  const other = { ...hr, id: randomUUID(), companyId: randomUUID(), email: 'otra@demo.mx' };
+  type TestUser = AuthUser & { employeeId?: string };
+  const users: TestUser[] = [hr, ana, other];
+  const outbox: Array<{ type: string; companyId: string }> = [];
+  const schedules: Array<{ id: string; companyId: string; name: string; days: DayScheduleInput[] }> = [{
+    id: scheduleId, companyId, name: 'Oficina',
+    days: [{ weekday: 1, inTime: '09:00', outTime: '18:00', breakMin: 60, isRestDay: false }],
+  }];
+  const holidays: Array<{ companyId: string; date: Date; name: string }> = [];
+  let settings: CompanySettingsDto | null = null;
+  const exportTemplates: Array<ExportTemplate & { companyId: string }> = [];
+  const bankLayouts = new Map<string, BankLayout>();
+  type TestTaxTable = FiscalTable & { companyId: string; validFrom: Date; validTo: Date };
+  const taxTables: TestTaxTable[] = [];
+  type TemplateKey = { companyId_target: { companyId: string; target: ExportTemplate['target'] } };
+  const rules = [{ ...DEFAULT_PAYROLL_RULES, id: randomUUID(), companyId, version: 1, validFrom: new Date() }];
+  type TestIncident = {
+    id: string; companyId: string; employeeId: string; date: Date; kind: string; minutes: number;
+    justified: boolean; justificationNote: string | null; approvedBy: string | null; reviewedAt?: Date | null;
+  };
+  const incidents: TestIncident[] = [];
+  const devices: Array<{
+    id: string;
+    tokenHash: string;
+    companyId: string;
+    branchId: string;
+    name: string;
+    active: boolean;
+    lastSeenAt: Date | null;
+  }> = [];
+  type PunchWhere = {
+    companyId: string; employeeId?: string; status?: { not?: string; in?: string[] };
+    at: { gte: Date; lte?: Date; lt?: Date };
+  };
+  type TestPunch = {
+    companyId: string; employeeId: string; at: Date; status: string; lat: number; lng: number; reason: string | null;
+  };
+  const punches: Array<Omit<TestPunch, 'lat' | 'lng'> & { id: string; lat: Prisma.Decimal; lng: Prisma.Decimal }> = [];
+  type Lookup = { id?: string; companyId?: string; active?: boolean; number?: string; branchId?: string };
+  type TestPeriod = {
+    id: string; companyId: string; frequency: PayFrequency; start: Date; end: Date; status: 'OPEN' | 'CLOSED';
+    ruleSetVersion: number; closedAt: Date | null; snapshot: unknown; lines: { employeeId: string }[];
+  };
+  type PeriodWhere = Lookup & {
+    status?: TestPeriod['status']; start?: { lte: Date }; end?: { gte: Date };
+    lines?: { some: { employeeId: string | { in: string[] } } };
+  };
+  type ClosePeriod = Omit<TestPeriod, 'id' | 'lines'> & { lines: { create: TestPeriod['lines'] } };
+  const periods: TestPeriod[] = [];
+  function matchesPeriod(row: TestPeriod, where: PeriodWhere) {
+    const employee = where.lines?.some.employeeId;
+    return row.companyId === where.companyId && (!where.id || row.id === where.id) &&
+      (!where.status || row.status === where.status) && (!where.start || row.start <= where.start.lte) &&
+      (!where.end || row.end >= where.end.gte) &&
+      (!employee || row.lines.some(({ employeeId }) => typeof employee === 'string' ? employeeId === employee : employee.in.includes(employeeId)));
+  }
+  const client = {
+    company: {
+      findUnique: async ({ where }: { where: Lookup }) => where.id === companyId
+        ? { id: companyId, name: 'Empresa demo', timezone: 'America/Mexico_City', settings }
+        : null,
+    },
+    companySettings: {
+      upsert: async ({ create }: { create: Pick<CompanySettingsDto, 'companyId'> & Partial<CompanySettingsDto> }) => {
+        if (create.companyId !== companyId) throw new Prisma.PrismaClientKnownRequestError('Empresa no encontrada', { code: 'P2003', clientVersion: 'test' });
+        settings = { weekStartsOn: 1, payrollOutputMode: 'INTERNAL', state: null, defaultPayFrequency: 'WEEKLY', ...settings, ...create };
+        return settings;
+      },
+    },
+    payrollRuleSet: {
+      findFirst: async ({ where }: { where: Lookup }) => rules.findLast((item) => item.companyId === where.companyId),
+      create: async ({ data }: { data: Omit<(typeof rules)[number], 'id' | 'validFrom'> }) => {
+        const item = { ...data, id: randomUUID(), validFrom: new Date() };
+        rules.push(item);
+        return item;
+      },
+    },
+    payrollExportTemplate: {
+      findUnique: async ({ where: { companyId_target } }: { where: TemplateKey }) =>
+        exportTemplates.find((row) => row.companyId === companyId_target.companyId && row.target === companyId_target.target),
+      upsert: async ({ where: { companyId_target }, create }: {
+        where: TemplateKey; create: Omit<ExportTemplate, 'version'> & { companyId: string };
+      }) => {
+        const existing = exportTemplates.find((row) => row.companyId === companyId_target.companyId && row.target === companyId_target.target);
+        if (existing) return Object.assign(existing, { config: create.config, version: existing.version + 1 });
+        const row = { ...create, version: 1 };
+        exportTemplates.push(row);
+        return row;
+      },
+    },
+    payrollBankLayout: {
+      findUnique: async ({ where }: { where: { companyId: string } }) => bankLayouts.get(where.companyId),
+      upsert: async ({ create }: { create: { companyId: string; config: BankLayout['config'] } }) => {
+        const updated = { version: (bankLayouts.get(create.companyId)?.version ?? 0) + 1, config: create.config };
+        bankLayouts.set(create.companyId, updated);
+        return updated;
+      },
+    },
+    taxTable: {
+      findMany: async ({ where }: { where: Lookup }) => taxTables.filter((table) => table.companyId === where.companyId),
+      findFirst: async ({ where }: { where: Lookup & { validFrom?: { lte: Date }; validTo?: { gte: Date } } }) =>
+        taxTables.findLast((table) => table.companyId === where.companyId &&
+          (!where.validFrom || table.validFrom <= where.validFrom.lte) && (!where.validTo || table.validTo >= where.validTo.gte)),
+      create: async ({ data }: { data: Omit<TestTaxTable, 'id'> }) => {
+        const table = { id: randomUUID(), ...data };
+        taxTables.push(table);
+        return table;
+      },
+    },
+    holiday: {
+      findMany: async ({ where }: { where: { companyId: string; date?: { gte: Date; lte: Date } } }) =>
+        holidays.filter((day) => day.companyId === where.companyId && (!where.date || (day.date >= where.date.gte && day.date <= where.date.lte))),
+      upsert: async ({ create }: { create: (typeof holidays)[number] }) => {
+        const row = holidays.find((day) => day.companyId === create.companyId && +day.date === +create.date);
+        if (row) Object.assign(row, create);
+        else holidays.push(create);
+        return row ?? create;
+      },
+      deleteMany: async ({ where }: { where: { companyId: string; date: Date } }) => {
+        const index = holidays.findIndex((day) => day.companyId === where.companyId && +day.date === +where.date);
+        return { count: index >= 0 ? holidays.splice(index, 1).length : 0 };
+      },
+    },
+    incident: {
+      findUnique: async ({ where }: { where: Lookup }) =>
+        incidents.find((item) => item.companyId === where.companyId && item.id === where.id),
+      findMany: async ({ where }: { where: Lookup & { date: { gte: Date; lte: Date } } }) =>
+        incidents.filter((item) => item.companyId === where.companyId && item.date >= where.date.gte && item.date <= where.date.lte),
+      create: async ({ data }: { data: Omit<TestIncident, 'id' | 'justified' | 'justificationNote' | 'approvedBy'> }) => {
+        const item = { ...data, id: randomUUID(), justified: false, justificationNote: null, approvedBy: null };
+        incidents.push(item);
+        return item;
+      },
+      update: async ({ where, data }: { where: Lookup; data: Partial<TestIncident> }) => {
+        const item = incidents.find((row) => row.companyId === where.companyId && row.id === where.id);
+        if (!item) throw new Prisma.PrismaClientKnownRequestError('Incidencia no encontrada', { code: 'P2025', clientVersion: 'test' });
+        return Object.assign(item, data);
+      },
+    },
+    payPeriod: {
+      findMany: async ({ where }: { where: PeriodWhere }) => periods.filter((row) => matchesPeriod(row, where)),
+      findFirst: async ({ where }: { where: PeriodWhere }) => periods.find((row) => matchesPeriod(row, where)),
+      findUnique: async ({ where }: { where: PeriodWhere & { companyId_frequency_start_end?: Pick<TestPeriod, 'companyId' | 'frequency' | 'start' | 'end'> } }) => {
+        const key = where.companyId_frequency_start_end;
+        return key ? periods.find((item) =>
+          item.companyId === key.companyId && item.frequency === key.frequency && +item.start === +key.start && +item.end === +key.end)
+          : periods.find((item) => matchesPeriod(item, where));
+      },
+      create: async ({ data }: { data: ClosePeriod }) => {
+        const row = { ...data, id: randomUUID(), lines: data.lines.create };
+        periods.push(row);
+        return row;
+      },
+      update: async ({ where, data }: {
+        where: PeriodWhere;
+        data: { status: TestPeriod['status']; closedAt: Date | null; snapshot: unknown; ruleSetVersion?: number; lines?: ClosePeriod['lines'] };
+      }) => {
+        const row = periods.find((item) => matchesPeriod(item, where));
+        if (!row) throw new Error('Periodo de prueba no encontrado');
+        const { lines, snapshot, ...fields } = data;
+        return Object.assign(row, fields, { snapshot: snapshot === Prisma.DbNull ? null : snapshot, ...(lines && { lines: lines.create }) });
+      },
+    },
+    payrollLine: {
+      deleteMany: async ({ where }: { where: { periodId: string } }) => {
+        const row = periods.find((item) => item.id === where.periodId);
+        if (row) row.lines = [];
+      },
+    },
+    branch: {
+      findMany: async ({ where }: { where: Lookup }) => branches.filter((item) => item.companyId === where.companyId),
+      findFirst: async ({ where }: { where: Lookup }) =>
+        branches.find((item) => item.companyId === where.companyId && item.id === where.id && item.active),
+      create: async ({ data }: { data: Omit<typeof branch, 'id' | 'active' | 'lat' | 'lng'> & { lat: number; lng: number } }) => {
+        const item = { ...data, active: true, id: randomUUID(), lat: new Prisma.Decimal(data.lat), lng: new Prisma.Decimal(data.lng) };
+        branches.push(item);
+        return item;
+      },
+      update: async ({ where, data }: { where: Lookup; data: Partial<Omit<typeof branch, 'lat' | 'lng'>> & { lat?: number; lng?: number } }) => {
+        const item = branches.find((row) => row.companyId === where.companyId && row.id === where.id);
+        if (!item) throw new Prisma.PrismaClientKnownRequestError('Sucursal no encontrada', { code: 'P2025', clientVersion: 'test' });
+        const { lat, lng, ...rest } = data;
+        return Object.assign(item, rest, ...(lat !== undefined ? [{ lat: new Prisma.Decimal(lat) }] : []), ...(lng !== undefined ? [{ lng: new Prisma.Decimal(lng) }] : []));
+      },
+    },
+    department: {
+      findFirst: async () => null,
+    },
+    schedule: {
+      findMany: async ({ where }: { where: Lookup }) => schedules.filter((item) => item.companyId === where.companyId),
+      findFirst: async ({ where }: { where: Lookup }) =>
+        schedules.find((item) => item.companyId === where.companyId && item.id === where.id),
+      create: async ({ data }: { data: { companyId: string; name: string; days: { create: DayScheduleInput[] } } }) => {
+        const item = { ...data, id: randomUUID(), days: data.days.create };
+        schedules.push(item);
+        return item;
+      },
+      update: async ({ where, data }: { where: Lookup; data: { name: string } }) => {
+        const row = schedules.find((item) => item.companyId === where.companyId && item.id === where.id);
+        if (!row) throw new Prisma.PrismaClientKnownRequestError('Horario no encontrado', { code: 'P2025', clientVersion: 'test' });
+        return Object.assign(row, data);
+      },
+      findUniqueOrThrow: async ({ where }: { where: Lookup }) => schedules.find((item) => item.companyId === where.companyId && item.id === where.id),
+    },
+    scheduleDay: {
+      upsert: async ({ create }: { create: DayScheduleInput & { scheduleId: string } }) => {
+        const { scheduleId, ...day } = create;
+        const schedule = schedules.find((item) => item.id === scheduleId);
+        if (!schedule) throw new Error('Horario de prueba no encontrado');
+        schedule.days = [...schedule.days.filter((item) => item.weekday !== day.weekday), day];
+      },
+    },
+    employee: {
+      findMany: async ({ where }: { where: Lookup }) =>
+        employees.filter((item) => item.companyId === where.companyId && (where.active === undefined || item.active === where.active)),
+      findFirst: async ({ where }: { where: Lookup }) =>
+        employees.find((item) => item.companyId === where.companyId && item.active &&
+          (where.id ? item.id === where.id : item.branchId === where.branchId && item.number === where.number)),
+      create: async ({ data }: { data: { companyId: string; branchId: string; number: string; name: string; dailySalary: number; scheduleId?: string | null; departmentId?: string | null; payFrequency?: PayFrequency | null } }) => {
+        if (employees.some((item) => item.companyId === data.companyId && item.number === data.number)) {
+          throw new Prisma.PrismaClientKnownRequestError('Empleado duplicado', { code: 'P2002', clientVersion: 'test' });
+        }
+        const empBranch = branches.find((b) => b.id === data.branchId) ?? branch;
+        const item = {
+          id: randomUUID(),
+          companyId: data.companyId,
+          branchId: data.branchId,
+          number: data.number,
+          name: data.name,
+          active: true,
+          branch: empBranch,
+          scheduleId: data.scheduleId ?? null,
+          departmentId: data.departmentId ?? null,
+          payFrequency: data.payFrequency ?? null,
+          hiredAt: null,
+          dailySalary: new Prisma.Decimal(data.dailySalary),
+        };
+        employees.push(item);
+        return item;
+      },
+      update: async ({ where, data }: { where: Lookup; data: Partial<{ branchId: string; number: string; name: string; dailySalary: number; scheduleId: string | null; departmentId: string | null; payFrequency: PayFrequency | null; active: boolean }> }) => {
+        const item = employees.find((row) => row.companyId === where.companyId && row.id === where.id);
+        if (!item) throw new Prisma.PrismaClientKnownRequestError('Empleado no encontrado', { code: 'P2025', clientVersion: 'test' });
+        const { dailySalary, branchId: nextBranchId, ...rest } = data;
+        if (nextBranchId !== undefined) {
+          const nextBranch = branches.find((b) => b.id === nextBranchId);
+          if (nextBranch) Object.assign(item, { branchId: nextBranchId, branch: nextBranch });
+        }
+        return Object.assign(item, rest, ...(dailySalary !== undefined ? [{ dailySalary: new Prisma.Decimal(dailySalary) }] : []));
+      },
+    },
+    user: {
+      findUnique: async ({ where }: { where: Lookup & { credentialVersion: number } }) =>
+        users.find((user) => where.id === user.id && where.companyId === user.companyId && user.active &&
+          user.role === 'EMPLOYEE' && (user.credentialVersion ?? 0) === where.credentialVersion && !user.temporaryPasswordExpiresAt) ?? null,
+      findFirst: async ({ where }: { where: { companyId: string; employeeId: string; role: string } }) => {
+        const row = users.find((user) => user.companyId === where.companyId && user.employeeId === where.employeeId && user.role === where.role);
+        return row ? { ...row, credentialVersion: row.credentialVersion ?? 0, temporaryPasswordExpiresAt: row.temporaryPasswordExpiresAt ?? null } : null;
+      },
+      create: async ({ data }: { data: Omit<TestUser, 'id' | 'active'> }) => {
+        if (users.some((user) => user.email === data.email || user.employeeId === data.employeeId)) {
+          throw new Prisma.PrismaClientKnownRequestError('Cuenta duplicada', { code: 'P2002', clientVersion: 'test' });
+        }
+        const row = { ...data, id: randomUUID(), active: true, credentialVersion: 0 };
+        users.push(row);
+        return row;
+      },
+      update: async ({ where, data }: {
+        where: { id: string; credentialVersion: number };
+        data: Pick<TestUser, 'email' | 'name' | 'passwordHash' | 'temporaryPasswordExpiresAt'>;
+      }) => {
+        const row = users.find((user) => user.id === where.id && (user.credentialVersion ?? 0) === where.credentialVersion);
+        if (!row) throw new Prisma.PrismaClientKnownRequestError('Cuenta no encontrada', { code: 'P2025', clientVersion: 'test' });
+        if (users.some((user) => user.id !== row.id && user.email === data.email)) {
+          throw new Prisma.PrismaClientKnownRequestError('Correo duplicado', { code: 'P2002', clientVersion: 'test' });
+        }
+        return Object.assign(row, data, { credentialVersion: where.credentialVersion + 1 });
+      },
+    },
+    device: {
+      findMany: async ({ where }: { where: Lookup }) =>
+        devices
+          .filter((item) => item.companyId === where.companyId)
+          .map(({ tokenHash: _omit, ...publicDevice }) => publicDevice),
+      create: async ({ data }: { data: Omit<(typeof devices)[number], 'id' | 'active' | 'lastSeenAt'> }) => {
+        const item = { ...data, id: randomUUID(), active: true, lastSeenAt: null };
+        devices.push(item);
+        const { tokenHash: _omit, ...publicDevice } = item;
+        return publicDevice;
+      },
+      findUnique: async ({ where }: { where: { tokenHash: string } }) =>
+        devices.find((item) => item.tokenHash === where.tokenHash && item.active),
+      update: async ({ where, data }: { where: { id: string }; data: { lastSeenAt?: Date; active?: boolean } }) => {
+        const item = devices.find((row) => row.id === where.id);
+        if (item) Object.assign(item, data);
+        return item;
+      },
+      updateMany: async ({ where, data }: { where: Lookup; data: { active: boolean } }) => {
+        let count = 0;
+        for (const item of devices) {
+          if (item.id === where.id && item.companyId === where.companyId) {
+            item.active = data.active;
+            count += 1;
+          }
+        }
+        return { count };
+      },
+    },
+    punch: {
+      findMany: async ({ where }: { where: PunchWhere }) => punches.filter((item) =>
+        item.companyId === where.companyId && (!where.employeeId || item.employeeId === where.employeeId) &&
+        item.status !== where.status?.not && (!where.status?.in || where.status.in.includes(item.status)) &&
+        item.at >= where.at.gte && (!where.at.lte || item.at <= where.at.lte) && (!where.at.lt || item.at < where.at.lt)),
+      create: async ({ data }: { data: TestPunch }) => {
+        const item = { ...data, id: randomUUID(), lat: new Prisma.Decimal(data.lat), lng: new Prisma.Decimal(data.lng) };
+        punches.push(item);
+        return item;
+      },
+      update: async ({ where, data }: { where: Lookup & { status: string }; data: Partial<TestPunch> }) => {
+        const row = punches.find((item) => item.companyId === where.companyId && item.id === where.id && item.status === where.status);
+        if (!row) throw new Prisma.PrismaClientKnownRequestError('Checada no encontrada', { code: 'P2025', clientVersion: 'test' });
+        const { status, reason } = data;
+        return Object.assign(row, { status, reason });
+      },
+    },
+    auditLog: { create: async () => undefined },
+    outboxEvent: { create: async ({ data }: { data: (typeof outbox)[number] }) => outbox.push(data) },
+    $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(client),
+  };
+  return {
+    deps: {
+      db: client as unknown as PrismaClient,
+      users: {
+        findByEmail: async (email) => users.find((user) => user.email === email) ?? null,
+        findById: async (id) => users.find((user) => user.id === id) ?? null,
+        replacePassword: async (id, version, hash) => {
+          const user = users.find((item) => item.id === id && item.active && (item.credentialVersion ?? 0) === version);
+          if (!user) return false;
+          Object.assign(user, { passwordHash: hash, temporaryPasswordExpiresAt: null, credentialVersion: version + 1 });
+          return true;
+        },
+      },
+    },
+    outbox,
+  };
+}

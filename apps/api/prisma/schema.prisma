@@ -1,0 +1,413 @@
+// Monolito modular: cada bloque pertenece a un módulo (PLAN.md sección 4).
+// Ningún módulo tiene FK a tablas de otro módulo; se comunican por su interfaz y por eventos (outbox).
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "esm"
+  importFileExtension    = "js"
+  generatedFileExtension = "ts"
+}
+
+// La extensión pgvector se crea en la migración inicial (CREATE EXTENSION IF NOT EXISTS vector);
+// las columnas vector(1024) llegan en la fase 2 (biometrics).
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── auth ─────────────
+
+enum Role {
+  ADMIN
+  HR
+  SUPERVISOR
+  EMPLOYEE
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @db.Uuid
+  employeeId   String?   @unique @db.Uuid
+  email        String    @unique
+  name         String
+  passwordHash String
+  credentialVersion Int @default(0)
+  temporaryPasswordExpiresAt DateTime? @db.Timestamptz
+  role         Role
+  active       Boolean   @default(true)
+  lastLoginAt  DateTime? @db.Timestamptz
+  createdAt    DateTime  @default(now()) @db.Timestamptz
+  updatedAt    DateTime  @updatedAt @db.Timestamptz
+
+  @@index([companyId])
+  @@map("auth_users")
+}
+
+/// Tablet fija registrada en una sucursal. Se autentica con token (se guarda solo su hash SHA-256).
+model Device {
+  id         String    @id @default(uuid()) @db.Uuid
+  companyId  String    @db.Uuid
+  branchId   String    @db.Uuid
+  name       String
+  tokenHash  String    @unique
+  active     Boolean   @default(true)
+  lastSeenAt DateTime? @db.Timestamptz
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+
+  @@index([companyId])
+  @@index([branchId])
+  @@map("auth_devices")
+}
+
+// ───────────── org ─────────────
+
+enum PayFrequency {
+  WEEKLY
+  BIWEEKLY
+}
+
+enum PayrollOutputMode {
+  CONTPAQI
+  NOI
+  INTERNAL
+}
+
+model Company {
+  id        String           @id @default(uuid()) @db.Uuid
+  name      String
+  rfc       String?          @unique
+  timezone  String           @default("America/Mexico_City")
+  createdAt DateTime         @default(now()) @db.Timestamptz
+  updatedAt DateTime         @updatedAt @db.Timestamptz
+  settings  CompanySettings?
+  branches  Branch[]
+  employees Employee[]
+  payrollExportTemplates PayrollExportTemplate[]
+  taxTables TaxTable[]
+  payrollBankLayout PayrollBankLayout?
+
+  @@map("org_companies")
+}
+
+model CompanySettings {
+  companyId           String            @id @db.Uuid
+  defaultPayFrequency PayFrequency      @default(WEEKLY)
+  /// 0 = domingo … 6 = sábado
+  weekStartsOn        Int               @default(1) @db.SmallInt
+  payrollOutputMode   PayrollOutputMode @default(INTERNAL)
+  /// Estado de la república (para ISN)
+  state               String?
+  company             Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("org_company_settings")
+}
+
+model Branch {
+  id                String     @id @default(uuid()) @db.Uuid
+  companyId         String     @db.Uuid
+  name              String
+  lat               Decimal    @db.Decimal(9, 6)
+  lng               Decimal    @db.Decimal(9, 6)
+  radiusMeters      Int        @default(100)
+  maxAccuracyMeters Int        @default(100)
+  active            Boolean    @default(true)
+  createdAt         DateTime   @default(now()) @db.Timestamptz
+  updatedAt         DateTime   @updatedAt @db.Timestamptz
+  company           Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employees         Employee[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("org_branches")
+}
+
+model Department {
+  id        String     @id @default(uuid()) @db.Uuid
+  companyId String     @db.Uuid
+  name      String
+  employees Employee[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("org_departments")
+}
+
+model Employee {
+  id           String        @id @default(uuid()) @db.Uuid
+  companyId    String        @db.Uuid
+  branchId     String        @db.Uuid
+  departmentId String?       @db.Uuid
+  /// Número de empleado (único por empresa)
+  number       String
+  name         String
+  dailySalary  Decimal       @db.Decimal(12, 2)
+  /// null = usa la periodicidad por defecto de la empresa
+  payFrequency PayFrequency?
+  /// Horario asignado (módulo schedules; sin FK entre módulos)
+  scheduleId   String?       @db.Uuid
+  hiredAt      DateTime?     @db.Date
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now()) @db.Timestamptz
+  updatedAt    DateTime      @updatedAt @db.Timestamptz
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  branch       Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  department   Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, number])
+  @@index([companyId])
+  @@index([branchId])
+  @@index([departmentId])
+  @@map("org_employees")
+}
+
+// ───────────── schedules ─────────────
+
+model Schedule {
+  id        String        @id @default(uuid()) @db.Uuid
+  companyId String        @db.Uuid
+  name      String
+  createdAt DateTime      @default(now()) @db.Timestamptz
+  days      ScheduleDay[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("sch_schedules")
+}
+
+model ScheduleDay {
+  scheduleId String   @db.Uuid
+  /// 0 = domingo … 6 = sábado
+  weekday    Int      @db.SmallInt
+  /// "HH:mm" en la zona horaria de la empresa
+  inTime     String?
+  outTime    String?
+  breakMin   Int      @default(0)
+  isRestDay  Boolean  @default(false)
+  schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@id([scheduleId, weekday])
+  @@map("sch_schedule_days")
+}
+
+model Holiday {
+  companyId String   @db.Uuid
+  date      DateTime @db.Date
+  name      String
+
+  @@id([companyId, date])
+  @@map("sch_holidays")
+}
+
+// ───────────── attendance ─────────────
+
+enum PunchType {
+  IN
+  OUT
+  BREAK_IN
+  BREAK_OUT
+}
+
+enum PunchStatus {
+  OK
+  REJECTED
+  REVIEW
+}
+
+model Punch {
+  id            String      @id @default(uuid()) @db.Uuid
+  companyId     String      @db.Uuid
+  employeeId    String      @db.Uuid
+  branchId      String      @db.Uuid
+  type          PunchType
+  at            DateTime    @default(now()) @db.Timestamptz
+  lat           Decimal     @db.Decimal(9, 6)
+  lng           Decimal     @db.Decimal(9, 6)
+  accuracy      Float
+  distanceM     Float
+  faceScore     Float?
+  livenessScore Float?
+  photoUrl      String?
+  deviceId      String?     @db.Uuid
+  status        PunchStatus
+  reason        String?
+
+  @@index([companyId, at])
+  @@index([employeeId, at])
+  @@map("att_punches")
+}
+
+// ───────────── incidents ─────────────
+
+enum IncidentKind {
+  LATE
+  ABSENCE
+  EARLY_LEAVE
+  MISSING_PUNCH
+  OVERTIME
+}
+
+model Incident {
+  id                String       @id @default(uuid()) @db.Uuid
+  companyId         String       @db.Uuid
+  employeeId        String       @db.Uuid
+  date              DateTime     @db.Date
+  kind              IncidentKind
+  minutes           Int          @default(0)
+  justified         Boolean      @default(false)
+  justificationNote String?
+  approvedBy        String?      @db.Uuid
+  reviewedAt        DateTime?    @db.Timestamptz
+  createdAt         DateTime     @default(now()) @db.Timestamptz
+  updatedAt         DateTime     @updatedAt @db.Timestamptz
+
+  @@unique([employeeId, date, kind])
+  @@index([companyId, date])
+  @@map("inc_incidents")
+}
+
+// ───────────── payroll ─────────────
+
+enum EarlyLeaveMode {
+  PROPORTIONAL
+  INCIDENT_ONLY
+  NONE
+}
+
+enum PeriodStatus {
+  OPEN
+  CLOSED
+}
+
+model PayrollRuleSet {
+  id                       String         @id @default(uuid()) @db.Uuid
+  companyId                String         @db.Uuid
+  departmentId             String?        @db.Uuid
+  version                  Int
+  toleranceMin             Int            @default(10)
+  lateFromMin              Int            @default(11)
+  severeLateMin            Int            @default(30)
+  latesPerAbsence          Int            @default(3)
+  absenceDeductsSeventhDay Boolean        @default(true)
+  missingPunchIsAbsence    Boolean        @default(false)
+  earlyLeaveMode           EarlyLeaveMode @default(PROPORTIONAL)
+  overtimeDoubleHours      Float          @default(9)
+  holidayMultiplier        Float          @default(3)
+  validFrom                DateTime       @default(now()) @db.Timestamptz
+
+  @@unique([companyId, version])
+  @@index([companyId, validFrom])
+  @@map("pay_rule_sets")
+}
+
+model PayPeriod {
+  id             String       @id @default(uuid()) @db.Uuid
+  companyId      String       @db.Uuid
+  frequency      PayFrequency
+  start          DateTime     @db.Date
+  end            DateTime     @db.Date
+  status         PeriodStatus @default(OPEN)
+  ruleSetVersion Int
+  closedAt       DateTime?    @db.Timestamptz
+  snapshot       Json?
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+  lines          PayrollLine[]
+
+  @@unique([companyId, frequency, start, end])
+  @@index([companyId, start])
+  @@map("pay_periods")
+}
+
+model PayrollLine {
+  id                  String    @id @default(uuid()) @db.Uuid
+  periodId            String    @db.Uuid
+  employeeId          String    @db.Uuid
+  dailySalary         Decimal   @db.Decimal(12, 2)
+  paidDays            Float
+  absences            Int
+  lates               Int
+  absencesFromLates   Int
+  absenceDeduction    Decimal   @db.Decimal(12, 2)
+  earlyLeaveMinutes   Int
+  earlyLeaveDeduction Decimal   @db.Decimal(12, 2)
+  overtimeDoubleHours Float
+  overtimeTripleHours Float
+  overtimePay         Decimal   @db.Decimal(12, 2)
+  holidayWorkedDays   Int
+  holidayExtraPay     Decimal   @db.Decimal(12, 2)
+  netVariablePay      Decimal   @db.Decimal(12, 2)
+  period              PayPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+
+  @@unique([periodId, employeeId])
+  @@index([employeeId])
+  @@map("pay_lines")
+}
+
+model PayrollBankLayout {
+  companyId String   @id @db.Uuid
+  version   Int      @default(1)
+  config    Json
+  updatedAt DateTime @updatedAt @db.Timestamptz
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("pay_bank_layouts")
+}
+
+model TaxTable {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  version   Int
+  validFrom DateTime @db.Date
+  validTo   DateTime @db.Date
+  config    Json
+  createdAt DateTime @default(now()) @db.Timestamptz
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, version])
+  @@index([companyId, validFrom, validTo])
+  @@map("pay_tax_tables")
+}
+
+model PayrollExportTemplate {
+  companyId String            @db.Uuid
+  target    PayrollOutputMode
+  version   Int               @default(1)
+  config    Json
+  updatedAt DateTime          @updatedAt @db.Timestamptz
+  company   Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, target])
+  @@map("pay_export_templates")
+}
+
+// ───────────── infraestructura ─────────────
+
+/// Patrón outbox: el evento se escribe en la misma transacción que el cambio y el worker lo despacha.
+model OutboxEvent {
+  id           String    @id @default(uuid()) @db.Uuid
+  type         String
+  companyId    String    @db.Uuid
+  payload      Json
+  createdAt    DateTime  @default(now()) @db.Timestamptz
+  dispatchedAt DateTime? @db.Timestamptz
+  attempts     Int       @default(0)
+  lastError    String?
+
+  @@index([dispatchedAt, createdAt])
+  @@map("outbox")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  companyId String?  @db.Uuid
+  actorId   String?  @db.Uuid
+  action    String
+  entity    String
+  entityId  String?
+  data      Json?
+  ip        String?
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([companyId, createdAt])
+  @@map("audit_log")
+}

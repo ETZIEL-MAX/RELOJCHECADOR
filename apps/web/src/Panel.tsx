@@ -1,0 +1,391 @@
+import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
+import {
+  hasRole, PayrollRuleSetInputSchema, type BranchDto, type IncidentDto, type PayrollPreviewResponse,
+  type PayrollRuleSetDto, type PeriodRangeQuery, type PunchDto,
+  type PayFrequency, type PayPeriodDto,
+} from '@relochecador/shared';
+import { api, ApiError, type Device } from './api.js';
+import { useAuth } from './auth.js';
+import { punchLabels, punchReason, punchStatuses } from './Checador.js';
+import { Feedback, Table, useAction, useRows } from './PanelUi.js';
+import { Branches, Employees, Schedules } from './Organization.js';
+import { PayrollExport, payrollOutputLabels } from './PayrollExport.js';
+import { FiscalClosePanel, FiscalTables } from './FiscalPayroll.js';
+import { FiscalOutputs } from './BankPayroll.js';
+
+const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
+const displayTime = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short' });
+const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+const sections = ['Checadas', 'Incidencias', 'Prenómina', 'Reglas', 'Exportación', 'Tablas fiscales', 'Sucursales', 'Empleados', 'Horarios', 'Tablets'] as const;
+type Section = (typeof sections)[number];
+const incidentLabels = {
+  ABSENCE: 'Falta', LATE: 'Retardo', EARLY_LEAVE: 'Salida anticipada', MISSING_PUNCH: 'Omisión de checada',
+  OVERTIME: 'Horas extra',
+} as const;
+
+export function Panel() {
+  const { token, user, logout } = useAuth();
+  const [section, setSection] = useState<Section>('Checadas');
+  const [range, setRange] = useState(() => ({ start: today(), end: today() }));
+  const [dateError, setDateError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const hr = user && hasRole(user.role, ['HR']);
+  if (!token || !user) return null;
+
+  function applyRange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const start = String(data.get('start'));
+    const end = String(data.get('end'));
+    const days = (Date.parse(end) - Date.parse(start)) / 86_400_000;
+    if (!(days >= 0 && days < 31)) {
+      setDateError('Elige un intervalo de hasta 31 días, en orden cronológico.');
+      return;
+    }
+    setDateError('');
+    setRange({ start, end });
+    setRevision((value) => value + 1);
+  }
+
+  const key = `${user.id}:${revision}`;
+  const dateSection = section === 'Checadas' || section === 'Incidencias' || section === 'Prenómina';
+  return (
+    <main className="page">
+      <header className="bar">
+        <Link className="wordmark" to="/">RELOchecador</Link>
+        <div className="toolbar"><span className="muted">{user.name}</span><button className="btn" onClick={logout}>Salir</button></div>
+      </header>
+      <div className="panel-title"><h1>Panel de asistencia</h1><Link to="/checador">Abrir checador</Link></div>
+      <nav className="panel-nav" aria-label="Secciones del panel">
+        {sections.filter((item) => hr || item === 'Checadas' || item === 'Incidencias').map((item) => (
+          <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => setSection(item)}>{item}</button>
+        ))}
+      </nav>
+      {dateSection && (
+        <form className="card toolbar period" onSubmit={applyRange}>
+          <label>Desde<input name="start" type="date" defaultValue={range.start} required /></label>
+          <label>Hasta<input name="end" type="date" defaultValue={range.end} required /></label>
+          <button className="btn">Aplicar fechas</button>
+          {dateError && <p role="alert" className="error">{dateError}</p>}
+        </form>
+      )}
+      {section === 'Checadas' && <Punches key={key} token={token} range={range} />}
+      {section === 'Incidencias' && <Incidents key={key} token={token} range={range} hr={Boolean(hr)} />}
+      {section === 'Prenómina' && hr && <Payroll key={key} token={token} range={range} openIncidents={() => setSection('Incidencias')} />}
+      {section === 'Reglas' && hr && <Rules key={user.id} token={token} />}
+      {section === 'Exportación' && hr && <PayrollExport key={user.id} token={token} />}
+      {section === 'Tablas fiscales' && hr && <FiscalTables key={user.id} token={token} />}
+      {section === 'Sucursales' && hr && <Branches key={user.id} token={token} />}
+      {section === 'Empleados' && hr && <Employees key={user.id} token={token} />}
+      {section === 'Horarios' && hr && <Schedules key={user.id} token={token} />}
+      {section === 'Tablets' && hr && <Devices key={user.id} token={token} />}
+    </main>
+  );
+}
+
+type RangeProps = { token: string; range: PeriodRangeQuery };
+
+function Punches({ token, range }: RangeProps) {
+  const data = useRows((signal) => api.punches(token, range, signal));
+  const action = useAction();
+  const [selected, select] = useState<PunchDto>();
+  return (
+    <section className="card workspace">
+      <div className="panel-title"><h2>Checadas</h2>
+        <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.download(token, 'checadas', range))}>Descargar Excel</button>
+      </div>
+      <Feedback error={action.error || data.error} message={action.message} />
+      {selected && (
+        <form className="inline-form stack" onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const status = form.get('status') === 'OK' ? 'OK' : 'REJECTED';
+          void action.run(async () => {
+            const reviewed = await api.review(token, selected.id, status, String(form.get('note')));
+            data.setValue((rows) => rows?.map((row) => row.id === selected.id ? { ...row, status: reviewed.status, reason: reviewed.reason } : row));
+            select(undefined);
+            action.setMessage('Se guardó la revisión.');
+          });
+        }}>
+          <h3>Revisar checada de {selected.employeeName ?? selected.employeeNumber ?? selected.employeeId}</h3>
+          <label>Decisión<select name="status"><option value="OK">Aprobar</option><option value="REJECTED">Rechazar</option></select></label>
+          <label>Motivo<input name="note" required maxLength={500} /></label>
+          <div className="toolbar"><button className="btn primary" disabled={action.pending}>Guardar revisión</button>
+            <button className="btn" disabled={action.pending} type="button" onClick={() => select(undefined)}>Cancelar</button></div>
+        </form>
+      )}
+      {!data.value && !data.error ? <p role="status">Cargando checadas…</p> : null}
+      {data.value?.length === 0 && <p className="muted">No hay checadas en el intervalo.</p>}
+      {Boolean(data.value?.length) && <Table columns={['Empleado', 'Fecha y hora', 'Tipo', 'Sucursal', 'Estado', 'Acciones']}>
+        {data.value?.map((row) => <tr key={row.id}>
+          <td>{row.employeeName ?? row.employeeNumber ?? row.employeeId}</td><td>{displayTime.format(new Date(row.at))}</td>
+          <td>{punchLabels[row.type]}</td><td>{row.branchName ?? '—'}</td>
+          <td><span className={`badge status-${row.status.toLowerCase()}`}>{punchStatuses[row.status]}</span>
+            {row.reason && <small>{punchReason(row.reason)}</small>}</td>
+          <td>{row.status === 'REVIEW' && <button className="btn" disabled={action.pending} onClick={() => select(row)}>Revisar</button>}</td>
+        </tr>)}
+      </Table>}
+    </section>
+  );
+}
+
+function Incidents({ token, range, hr }: RangeProps & { hr: boolean }) {
+  const data = useRows((signal) => api.incidents(token, range, signal));
+  const action = useAction();
+  const [selected, select] = useState<IncidentDto>();
+  function save(row: IncidentDto, justified: boolean, note?: string) {
+    return action.run(async () => {
+      const changed = await api.justify(token, row.id, justified, note);
+      data.setValue((rows) => rows?.map((item) => item.id === row.id ? { ...item, ...changed } : item));
+      select(undefined);
+      action.setMessage(justified ? 'Se guardó la justificación.' : row.justified ? 'Se quitó la justificación.' : 'Incidencia confirmada.');
+    });
+  }
+  return <section className="card workspace">
+    <div className="panel-title"><h2>Incidencias</h2>{hr && <button className="btn primary" disabled={action.pending}
+      onClick={() => void action.run(async () => {
+        const result = await api.calculate(token, range);
+        data.reload();
+        action.setMessage(`Cálculo guardado. Incidencias nuevas: ${result.generated}.`);
+      })}>Calcular incidencias</button>}</div>
+    <Feedback error={action.error || data.error} message={action.message} />
+    {selected && <form className="inline-form stack" onSubmit={(event) => {
+      event.preventDefault();
+      void save(selected, true, String(new FormData(event.currentTarget).get('note')));
+    }}>
+      <h3>Justificar {incidentLabels[selected.kind].toLowerCase()} del {selected.date}</h3>
+      <label>Motivo<input name="note" required maxLength={500} /></label>
+      <div className="toolbar"><button className="btn primary" disabled={action.pending}>Guardar justificación</button>
+        <button type="button" className="btn" disabled={action.pending} onClick={() => select(undefined)}>Cancelar</button></div>
+    </form>}
+    {!data.value && !data.error && <p role="status">Cargando incidencias…</p>}
+    {data.value?.length === 0 && <p className="muted">No hay incidencias en el intervalo.</p>}
+    {Boolean(data.value?.length) && <Table columns={['Empleado', 'Fecha', 'Incidencia', 'Minutos', 'Estado', 'Acciones']}>
+      {data.value?.map((row) => <tr key={row.id}>
+        <td>{row.employeeName ?? row.employeeNumber ?? row.employeeId}</td><td>{row.date}</td>
+        <td>{incidentLabels[row.kind]}</td><td>{row.minutes}</td>
+        <td>{row.justified ? 'Justificada' : row.reviewedAt ? 'Confirmada' : 'Por revisar'}{row.justificationNote && <small>{row.justificationNote}</small>}</td>
+        <td>{row.justified
+          ? <button className="btn" disabled={action.pending} onClick={() => void save(row, false)}>Quitar justificación</button>
+          : <div className="toolbar">
+            {!row.reviewedAt && <button className="btn" disabled={action.pending} onClick={() => void save(row, false)}>Confirmar incidencia</button>}
+            <button className="btn" disabled={action.pending} onClick={() => select(row)}>Justificar</button>
+          </div>}</td>
+      </tr>)}
+    </Table>}
+  </section>;
+}
+
+function Payroll({ token, range, openIncidents }: RangeProps & { openIncidents: () => void }) {
+  const action = useAction();
+  const periods = useRows((signal) => api.periods(token, range, signal));
+  const settings = useRows((signal) => api.companySettings(token, signal));
+  const [frequency, setFrequency] = useState<PayFrequency>('WEEKLY');
+  const [preview, setPreview] = useState<PayrollPreviewResponse>();
+  const [confirm, setConfirm] = useState(false);
+  const [showFiscal, setShowFiscal] = useState(false);
+  const [reopening, setReopening] = useState<PayPeriodDto>();
+  const [outputs, setOutputs] = useState<PayPeriodDto>();
+  const current = periods.value?.find((row) => row.start === range.start && row.end === range.end && row.frequency === frequency);
+  const closed = current?.status === 'CLOSED';
+  const pendingIncidents = preview?.pendingIncidentCount ?? 0;
+  return <section className="card workspace">
+    <div className="panel-title"><h2>Prenómina</h2><div className="toolbar">
+      <button className="btn primary" disabled={action.pending || showFiscal} onClick={() => void action.run(async () => {
+        setPreview(undefined);
+        setPreview(await api.preview(token, range, frequency));
+      })}>Calcular vista previa</button>
+      <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.download(token, 'prenomina', range))}>Descargar borrador Excel</button>
+    </div></div>
+    <Feedback error={action.error || periods.error || settings.error} message={action.message} />
+    <div className="toolbar period">
+      <label>Periodicidad del cierre<select value={frequency} disabled={action.pending || showFiscal} onChange={(event) => {
+        setFrequency(event.target.value === 'BIWEEKLY' ? 'BIWEEKLY' : 'WEEKLY');
+        setPreview(undefined);
+        setConfirm(false);
+      }}>
+        <option value="WEEKLY">Semanal</option><option value="BIWEEKLY">Quincenal</option>
+      </select></label>
+      {settings.value?.payrollOutputMode === 'INTERNAL' && <button className="btn primary"
+        disabled={action.pending || !preview?.lines.length || pendingIncidents > 0 || closed || confirm || showFiscal || Boolean(reopening)}
+        onClick={() => setShowFiscal(true)}>Preparar nómina interna</button>}
+      <button className="btn" disabled={action.pending || !settings.value || !preview?.lines.length || pendingIncidents > 0 || closed || confirm || showFiscal || Boolean(reopening)}
+        onClick={() => setConfirm(true)}>{settings.value?.payrollOutputMode === 'INTERNAL' ? 'Cerrar solo prenómina' : 'Cerrar periodo'}</button>
+    </div>
+    {confirm && <div className="inline-form stack">
+      <p>Se guardarán los resultados y las reglas de este cierre, del {range.start} al {range.end}. Primero resuelve las checadas y las incidencias pendientes.</p>
+      <div className="toolbar">
+        <button className="btn primary" disabled={action.pending} onClick={() => void action.run(async () => {
+          await api.closePeriod(token, range, frequency);
+          periods.reload();
+          setConfirm(false);
+          setPreview(undefined);
+          action.setMessage('Periodo cerrado. El Excel del cierre ya está disponible.');
+        })}>Confirmar cierre</button>
+        <button className="btn" disabled={action.pending} onClick={() => setConfirm(false)}>Cancelar</button>
+      </div>
+    </div>}
+    {preview && showFiscal && <FiscalClosePanel token={token} range={range} frequency={frequency} attendance={preview}
+      onCancel={() => setShowFiscal(false)} onClose={() => {
+        periods.reload();
+        setShowFiscal(false);
+        setPreview(undefined);
+        action.setMessage('Nómina interna cerrada. El Excel está disponible.');
+      }} />}
+    {preview && !showFiscal && <>
+      <p className="muted">Reglas · versión {preview.rules.version}</p>
+      {pendingIncidents > 0 && <div className="toolbar feedback status-review">
+        <p>Incidencias pendientes de confirmar o justificar: {pendingIncidents}.</p>
+        <button className="btn" onClick={openIncidents}>Ir a incidencias</button>
+      </div>}
+      {preview.lines.length === 0 ? <p>No hay empleados en el intervalo.</p> :
+        <Table columns={['Empleado', 'Periodicidad', 'Días pagados', 'Faltas efectivas', 'Retardos', 'Neto variable']}>
+          {preview.lines.map((line) => <tr key={line.employeeId}>
+            <td>{line.employeeNumber} · {line.employeeName}</td><td>{line.frequency === 'WEEKLY' ? 'Semanal' : 'Quincenal'}</td>
+            <td>{line.paidDays}</td><td>{line.effectiveAbsences}</td><td>{line.lates}</td><td>{pesos.format(line.netVariablePay)}</td>
+          </tr>)}
+        </Table>}
+    </>}
+    {reopening && <form className="inline-form stack" onSubmit={(event) => {
+      event.preventDefault();
+      const reason = String(new FormData(event.currentTarget).get('reason'));
+      void action.run(async () => {
+        await api.reopenPeriod(token, reopening.id, reason);
+        periods.reload();
+        setReopening(undefined);
+        action.setMessage('Periodo reabierto.');
+      });
+    }}>
+      <label>Motivo para reabrir el periodo del {reopening.start} al {reopening.end}<input name="reason" required maxLength={500} /></label>
+      <div className="toolbar"><button className="btn primary" disabled={action.pending}>Confirmar reapertura</button>
+        <button className="btn" type="button" disabled={action.pending} onClick={() => setReopening(undefined)}>Cancelar</button></div>
+    </form>}
+    {outputs && <FiscalOutputs key={outputs.id} token={token} period={outputs} onClose={() => setOutputs(undefined)} />}
+    {!periods.value && !periods.error && <p role="status">Cargando cierres…</p>}
+    {Boolean(periods.value?.length) && <Table columns={['Desde', 'Hasta', 'Periodicidad', 'Estado', 'Salida', 'Versión de reglas', 'Acciones']}>
+      {periods.value?.map((row) => <tr key={row.id}>
+        <td>{row.start}</td><td>{row.end}</td><td>{row.frequency === 'WEEKLY' ? 'Semanal' : 'Quincenal'}</td>
+        <td>{row.status === 'CLOSED' ? 'Cerrado' : 'Reabierto'}</td><td>{row.outputMode ? payrollOutputLabels[row.outputMode] : '—'}</td><td>{row.ruleSetVersion}</td>
+        <td>{row.status === 'CLOSED' && <div className="toolbar">
+          <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.downloadPeriod(token, row))}>Descargar cierre</button>
+          {row.outputMode && row.outputMode !== 'INTERNAL' &&
+            <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.downloadExternalPeriod(token, row))}>Descargar movimientos</button>}
+          {row.hasFiscal && <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.downloadFiscalPeriod(token, row))}>Descargar nómina interna</button>}
+          {row.hasFiscal && <button className="btn" disabled={action.pending || confirm || showFiscal || Boolean(reopening) || Boolean(outputs)}
+            onClick={() => setOutputs(row)}>Recibos y dispersión</button>}
+          <button className="btn" disabled={action.pending || confirm || showFiscal || Boolean(reopening) || Boolean(outputs)} onClick={() => setReopening(row)}>Reabrir</button>
+        </div>}</td>
+      </tr>)}
+    </Table>}
+  </section>;
+}
+
+function Rules({ token }: { token: string }) {
+  const data = useRows(async (signal) => {
+    try { return await api.rules(token, signal); }
+    catch (error) { if (error instanceof ApiError && error.status === 404) return null; throw error; }
+  });
+  return <section className="card workspace">
+    <h2>Reglas de nómina</h2>
+    <Feedback error={data.error} />
+    {data.value === undefined && !data.error && <p role="status">Cargando reglas…</p>}
+    {data.value !== undefined && <RulesForm key={data.value?.version ?? 0} token={token} rule={data.value} save={data.setValue} />}
+  </section>;
+}
+
+function RulesForm({ token, rule, save }: { token: string; rule: PayrollRuleSetDto | null; save: (saved: PayrollRuleSetDto) => void }) {
+  const action = useAction();
+  const defaults = PayrollRuleSetInputSchema.parse(rule ?? {});
+  const numeric = [
+    ['toleranceMin', 'Tolerancia en minutos', 0, 120, 1],
+    ['lateFromMin', 'Retardo a partir del minuto', 1, 180, 1],
+    ['severeLateMin', 'Falta si supera los minutos', 1, 360, 1],
+    ['latesPerAbsence', 'Retardos por falta', 1, 20, 1],
+    ['overtimeDoubleHours', 'Horas extra dobles', 0, 48, 'any'],
+    ['holidayMultiplier', 'Multiplicador festivo', 1, 5, 'any'],
+  ] as const;
+  return <form className="stack" onSubmit={(event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    void action.run(async () => {
+      const values = PayrollRuleSetInputSchema.parse({
+        ...Object.fromEntries(numeric.map(([key]) => [key, Number(form.get(key))])),
+        earlyLeaveMode: form.get('earlyLeaveMode'),
+        absenceDeductsSeventhDay: form.has('absenceDeductsSeventhDay'),
+        missingPunchIsAbsence: form.has('missingPunchIsAbsence'),
+      });
+      if (values.lateFromMin <= values.toleranceMin || values.severeLateMin < values.lateFromMin) {
+        throw new Error('El retardo debe superar la tolerancia y el límite de falta debe cubrir el retardo.');
+      }
+      save(await api.saveRules(token, values));
+    });
+  }}>
+    <p className="muted">{rule ? `Versión vigente: ${rule.version}` : 'Ajusta las reglas iniciales de la empresa.'}</p>
+    <div className="form-grid">{numeric.map(([key, label, min, max, step]) => <label key={key}>{label}
+      <input type="number" name={key} min={min} max={max} step={step} defaultValue={defaults[key]} required />
+    </label>)}
+      <label>Salida anticipada<select name="earlyLeaveMode" defaultValue={defaults.earlyLeaveMode}>
+        <option value="PROPORTIONAL">Descuento proporcional</option><option value="INCIDENT_ONLY">Solo incidencia</option><option value="NONE">Sin descuento</option>
+      </select></label>
+    </div>
+    <label className="check-label"><input type="checkbox" name="absenceDeductsSeventhDay" defaultChecked={defaults.absenceDeductsSeventhDay} />Descontar séptimo día proporcional por faltas</label>
+    <label className="check-label"><input type="checkbox" name="missingPunchIsAbsence" defaultChecked={defaults.missingPunchIsAbsence} />Contar omisión de checada como falta</label>
+    <Feedback error={action.error} />
+    <div><button className="btn primary" disabled={action.pending}>Guardar nueva versión</button></div>
+  </form>;
+}
+
+function Devices({ token }: { token: string }) {
+  const data = useRows((signal) => Promise.all([api.branches(token, signal), api.devices(token, signal)]));
+  const action = useAction();
+  const [credential, setCredential] = useState('');
+  const [confirming, setConfirming] = useState<Device>();
+  function update(value: [BranchDto[], Device[]] | undefined, device: Device) {
+    return value ? [value[0], [...value[1].filter((item) => item.id !== device.id), device]] satisfies [BranchDto[], Device[]] : value;
+  }
+  return <section className="card workspace">
+    <h2>Tablets de sucursal</h2>
+    <Feedback error={action.error || data.error} message={action.message} />
+    {!data.value && !data.error && <p role="status">Cargando tablets…</p>}
+    {data.value && <form className="toolbar inline-form" onSubmit={(event) => {
+      event.preventDefault();
+      const element = event.currentTarget;
+      const form = new FormData(element);
+      void action.run(async () => {
+        const result = await api.createDevice(token, String(form.get('name')), String(form.get('branch')));
+        data.setValue((value) => update(value, result.device));
+        setCredential(result.token);
+        element.reset();
+      });
+    }}>
+      <label>Nombre<input name="name" required maxLength={120} /></label>
+      <label>Sucursal<select name="branch" required defaultValue=""><option value="">Seleccionar</option>
+        {data.value[0].filter((branch) => branch.active).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+      </select></label>
+      <button className="btn primary" disabled={action.pending || !data.value[0].some((branch) => branch.active)}>Registrar tablet</button>
+    </form>}
+    {credential && <div className="stack feedback" role="status">
+      <label>Copia el token para vincular la tablet<input value={credential} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
+      <button type="button" className="btn" onClick={() => setCredential('')}>Ocultar token</button>
+    </div>}
+    {confirming && <div className="toolbar feedback">
+      <span>¿Revocar el acceso de {confirming.name}?</span>
+      <button className="btn" disabled={action.pending} onClick={() => void action.run(async () => {
+        await api.revokeDevice(token, confirming.id);
+        data.setValue((value) => update(value, { ...confirming, active: false }));
+        setConfirming(undefined);
+        setCredential('');
+      })}>Revocar acceso</button>
+      <button className="btn" disabled={action.pending} onClick={() => setConfirming(undefined)}>Cancelar</button>
+    </div>}
+    {data.value?.[1].length === 0 && <p className="muted">No hay tablets registradas.</p>}
+    {data.value && data.value[1].length > 0 && <Table columns={['Tablet', 'Sucursal', 'Última checada', 'Estado', 'Acciones']}>
+      {data.value[1].map((device) => <tr key={device.id}><td>{device.name}</td>
+        <td>{data.value?.[0].find((branch) => branch.id === device.branchId)?.name ?? '—'}</td>
+        <td>{device.lastSeenAt ? displayTime.format(new Date(device.lastSeenAt)) : '—'}</td><td>{device.active ? 'Activa' : 'Revocada'}</td>
+        <td>{device.active && <button className="btn" disabled={action.pending} onClick={() => setConfirming(device)}>Revocar</button>}</td>
+      </tr>)}
+    </Table>}
+  </section>;
+}

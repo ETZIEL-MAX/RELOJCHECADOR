@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+apps/api/src/generated/
+graphify-out/
+n8n/.work/
+.superpowers/
+storage/
+playwright-report/
+test-results/
+*.log
+.DS_Store

@@ -1,0 +1,14 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+minimumReleaseAgeExclude:
+  - argon2@0.45.3
+  - bullmq@6.7.14
+
+allowBuilds:
+  "@prisma/engines": true
+  prisma: true
+  esbuild: true
+  argon2: true
+  msgpackr-extract: true

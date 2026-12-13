@@ -1,0 +1,30 @@
+{
+  "name": "relochecador",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.9.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r --workspace-concurrency=1 run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "eslint .",
+    "test": "pnpm -r run test",
+    "test:e2e": "pnpm --filter \"./packages/*\" run build && pnpm --filter @relochecador/web test:e2e",
+    "dev:api": "pnpm --filter @relochecador/api dev",
+    "dev:worker": "pnpm --filter @relochecador/api dev:worker",
+    "dev:web": "pnpm --filter @relochecador/web dev",
+    "db:generate": "pnpm --filter @relochecador/api db:generate",
+    "db:migrate": "pnpm --filter @relochecador/api db:migrate",
+    "db:deploy": "pnpm --filter @relochecador/api db:deploy",
+    "db:seed": "pnpm --filter @relochecador/api db:seed"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.0.0",
+    "typescript": "^6.0.0",
+    "typescript-eslint": "^8.0.0"
+  }
+}

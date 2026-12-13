@@ -1,0 +1,171 @@
+import { expect, test } from '@playwright/test';
+
+// Coordenadas semilla de la sucursal Matriz en createInMemoryPlatformDeps / seed.ts
+const MATRIZ_INSIDE = { latitude: 19.43262, longitude: -99.13321, accuracy: 12 };
+const MATRIZ_OUTSIDE = { latitude: 19.45, longitude: -99.133209, accuracy: 15 };
+
+test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () => {
+  test('RH crea sucursal con mapa de geocerca, da de alta un empleado, emite acceso móvil y el empleado activa su cuenta y checa', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 19.427025, longitude: -99.167665, accuracy: 10 });
+
+    await page.goto('/login');
+    await page.getByLabel('Correo').fill('rh@demo.mx');
+    await page.getByLabel('Contraseña').fill('Admin#2026');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Panel de asistencia' })).toBeVisible();
+
+    // 1. Crear sucursal con geocerca y verificar render del mapa Leaflet
+    await page.getByRole('button', { name: 'Sucursales' }).click();
+    await page.getByRole('button', { name: 'Nueva sucursal' }).click();
+    await page.getByLabel('Nombre').fill('Sucursal Reforma');
+    await page.getByLabel('Latitud').fill('19.427025');
+    await page.getByLabel('Longitud').fill('-99.167665');
+    await page.getByLabel('Radio en metros').fill('120');
+    await page.getByLabel('Precisión máxima en metros').fill('80');
+    await page.getByRole('button', { name: 'Elegir ubicación en el mapa' }).click();
+    await expect(page.getByLabel('Mapa de la geocerca')).toBeVisible();
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+
+    await expect(page.getByRole('cell', { name: 'Sucursal Reforma' })).toBeVisible();
+
+    // 2. Dar de alta un empleado asignado a Sucursal Reforma y horario Oficina
+    await page.getByRole('button', { name: 'Empleados' }).click();
+    await page.getByRole('button', { name: 'Nuevo empleado' }).click();
+    await page.getByLabel('Número de empleado').fill('0050');
+    await page.getByLabel('Nombre completo').fill('Carlos Vega');
+    await page.getByLabel('Salario diario (MXN)').fill('650');
+    await page.getByLabel('Sucursal').selectOption({ label: 'Sucursal Reforma' });
+    await page.getByLabel('Horario').selectOption({ label: 'Oficina' });
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+
+    const employeeRow = page.getByRole('row').filter({ hasText: 'Carlos Vega' });
+    await expect(employeeRow).toBeVisible();
+
+    // 3. Emitir acceso móvil (contraseña temporal de un solo uso)
+    await employeeRow.getByRole('button', { name: 'Acceso móvil' }).click();
+    await page.getByLabel('Correo del empleado').fill('carlos@demo.mx');
+    await page.getByRole('button', { name: 'Crear acceso' }).click();
+
+    const tempPassword = await page.getByLabel('Contraseña temporal').inputValue();
+    expect(tempPassword).toHaveLength(24);
+    await page.getByRole('button', { name: 'Cerrar acceso móvil' }).click();
+    await page.getByRole('button', { name: 'Salir' }).click();
+
+    // 4. El empleado entra con su contraseña temporal, la cambia y hace su primera checada GPS en Sucursal Reforma
+    await page.getByLabel('Correo').fill('carlos@demo.mx');
+    await page.getByLabel('Contraseña').fill(tempPassword);
+    await page.getByRole('button', { name: 'Entrar' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Cambiar contraseña' })).toBeVisible();
+    await page.getByLabel('Contraseña actual').fill(tempPassword);
+    await page.getByLabel('Nueva contraseña', { exact: true }).fill('ClaveSegura#2026!');
+    await page.getByLabel('Confirma la nueva contraseña').fill('ClaveSegura#2026!');
+    await page.getByRole('button', { name: 'Guardar contraseña' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Registrar checada' })).toBeVisible();
+    await expect(page.getByText('Carlos Vega')).toBeVisible();
+    await page.getByRole('button', { name: 'Checar con GPS' }).click();
+    await expect(page.getByRole('status')).toContainText('En revisión');
+  });
+
+  test('Geolocalización rechaza fuera de geocerca, acepta dentro de geocerca (celular y tablet) y RH aprueba en panel', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['geolocation']);
+
+    // 1. Empleada Ana intenta checar FUERA de la geocerca de Matriz (~1.9 km lejos)
+    await context.setGeolocation(MATRIZ_OUTSIDE);
+    await page.goto('/login?destino=checador');
+    await page.getByLabel('Correo').fill('ana@demo.mx');
+    await page.getByLabel('Contraseña').fill('Admin#2026');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Registrar checada' })).toBeVisible();
+    await page.getByRole('button', { name: 'Checar con GPS' }).click();
+    await expect(page.getByRole('status')).toContainText('Rechazada');
+    await expect(page.getByRole('status')).toContainText('Estás fuera del área permitida de tu sucursal.');
+
+    // 2. Ana se acerca DENTRO del radio de 100 m de Matriz y vuelve a checar
+    await context.setGeolocation(MATRIZ_INSIDE);
+    await page.getByRole('button', { name: 'Checar con GPS' }).click();
+    await expect(page.getByRole('status')).toContainText('En revisión');
+    await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+
+    // 3. RH registra una Tablet fija en Matriz, vincula el kiosco y checa para el empleado 0002
+    await page.goto('/login');
+    await page.getByLabel('Correo').fill('rh@demo.mx');
+    await page.getByLabel('Contraseña').fill('Admin#2026');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+
+    await page.getByRole('button', { name: 'Tablets' }).click();
+    await page.getByLabel('Nombre').fill('Kiosco Recepción');
+    await page.getByLabel('Sucursal').selectOption({ label: 'Matriz' });
+    await page.getByRole('button', { name: 'Registrar tablet' }).click();
+
+    const deviceToken = await page.getByLabel('Copia el token para vincular la tablet').inputValue();
+    expect(deviceToken).toHaveLength(43);
+
+    await page.getByRole('link', { name: 'Abrir checador' }).click();
+    await page.getByRole('button', { name: 'Tablet de sucursal' }).click();
+    await page.getByLabel('Token de la tablet').fill(deviceToken);
+    await page.getByRole('button', { name: 'Vincular tablet' }).click();
+
+    await page.getByLabel('Número de empleado').fill('0002');
+    await page.getByRole('button', { name: 'Checar con GPS' }).click();
+    await expect(page.getByRole('status')).toContainText('En revisión');
+
+    // 4. RH vuelve al panel y aprueba la checada pendiente
+    await page.goto('/panel');
+    const luisPunchRow = page.getByRole('row').filter({ hasText: 'Luis' }).first();
+    await expect(luisPunchRow).toContainText('En revisión');
+    await luisPunchRow.getByRole('button', { name: 'Revisar' }).click();
+    await page.getByLabel('Decisión').selectOption('OK');
+    await page.getByLabel('Motivo').fill('Verificado en sucursal Matriz');
+    await page.getByRole('button', { name: 'Guardar revisión' }).click();
+
+    await expect(page.getByText('Se guardó la revisión.')).toBeVisible();
+    await expect(luisPunchRow).toContainText('Aprobada');
+  });
+
+  test('RH calcula incidencias de la semana, justifica una falta y consulta la vista previa de prenómina', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByLabel('Correo').fill('rh@demo.mx');
+    await page.getByLabel('Contraseña').fill('Admin#2026');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+
+    await page.getByRole('button', { name: 'Incidencias' }).click();
+    // Si hay checadas sin revisar en la semana actual (2026-12-07..13), el sistema bloquea el cálculo
+    await page.getByLabel('Desde').fill('2026-12-07');
+    await page.getByLabel('Hasta').fill('2026-12-13');
+    await page.getByRole('button', { name: 'Aplicar fechas' }).click();
+    await page.getByRole('button', { name: 'Calcular incidencias' }).click();
+    await expect(page.getByRole('alert')).toContainText('Hay checadas pendientes de revisión');
+
+    // En la semana previa completa (2026-11-30..2026-12-06) calcula, justifica y previsualiza prenómina
+    await page.getByLabel('Desde').fill('2026-11-30');
+    await page.getByLabel('Hasta').fill('2026-12-06');
+    await page.getByRole('button', { name: 'Aplicar fechas' }).click();
+
+    await page.getByRole('button', { name: 'Calcular incidencias' }).click();
+    await expect(page.getByText(/Cálculo guardado\. Incidencias nuevas:/)).toBeVisible();
+
+    const firstRow = page.locator('tbody tr').first();
+    await firstRow.getByRole('button', { name: 'Justificar' }).click();
+    await page.getByLabel('Motivo').fill('Permiso médico autorizado');
+    await page.getByRole('button', { name: 'Guardar justificación' }).click();
+    await expect(page.getByText('Se guardó la justificación.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Prenómina' }).click();
+    await page.getByRole('button', { name: 'Calcular vista previa' }).click();
+    await expect(page.getByText(/Reglas · versión/)).toBeVisible();
+    await expect(page.getByRole('cell', { name: /0001 · Ana/ })).toBeVisible();
+  });
+});

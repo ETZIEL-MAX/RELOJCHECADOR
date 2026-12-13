@@ -1,0 +1,65 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { ChangePasswordSchema, LoginRequestSchema, LoginResponseSchema, PublicUserSchema } from '@relochecador/shared';
+import type { FastifyReply } from 'fastify';
+import { z } from 'zod';
+import { toPublic, type AuthService } from './auth.service.js';
+import type { AuthUser } from './user.repository.js';
+
+const ErrorSchema = z.object({ statusCode: z.number(), error: z.string(), message: z.string() });
+
+export interface AuthRoutesOptions {
+  service: AuthService;
+}
+
+export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (app, { service }) => {
+  async function session(reply: FastifyReply, account: AuthUser) {
+    const { id: sub, role, companyId, credentialVersion } = account;
+    const accessToken = await reply.jwtSign({ sub, role, companyId, cv: credentialVersion ?? 0 });
+    reply.header('Cache-Control', 'no-store');
+    return { accessToken, user: toPublic(account) };
+  }
+  app.post(
+    '/login',
+    {
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+      schema: {
+        body: LoginRequestSchema,
+        response: { 200: LoginResponseSchema, 401: ErrorSchema },
+      },
+    },
+    async (req, reply) => {
+      const user = await service.login(req.body.email, req.body.password);
+      if (!user) {
+        return reply
+          .code(401)
+          .send({ statusCode: 401, error: 'Unauthorized', message: 'Correo o contraseña incorrectos' });
+      }
+      return session(reply, user);
+    },
+  );
+
+  app.get(
+    '/me',
+    {
+      preHandler: [app.authenticateCredential],
+      schema: { response: { 200: PublicUserSchema, 401: ErrorSchema } },
+    },
+    async (req, reply) => {
+      const user = await service.me(req.user.sub);
+      if (!user) {
+        return reply.code(401).send({ statusCode: 401, error: 'Unauthorized', message: 'No autenticado' });
+      }
+      return user;
+    },
+  );
+
+  app.post('/password', {
+    preHandler: app.authenticateCredential,
+    config: { rateLimit: { max: 6, timeWindow: '1 minute' } },
+    schema: { body: ChangePasswordSchema, response: { 200: LoginResponseSchema, 403: ErrorSchema } },
+  }, async (req, reply) => {
+    const user = await service.changePassword(req.user.sub, req.user.cv ?? 0, req.body.currentPassword, req.body.newPassword);
+    if (!user) return reply.code(403).send({ statusCode: 403, error: 'Forbidden', message: 'No se pudo cambiar la contraseña. Verifica la contraseña actual.' });
+    return session(reply, user);
+  });
+};
