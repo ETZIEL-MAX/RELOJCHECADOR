@@ -12,7 +12,7 @@ import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import { candidateTimes, localClock, rangeSchema, type PeriodRange } from '../../period-range.js';
+import { candidateTimes, dayMs, localClock, rangeSchema, type PeriodRange } from '../../period-range.js';
 import { hashDeviceToken } from '../auth/device-token.js';
 import { faceModel, verifyFace, type FaceDecision } from '../biometrics/face-policy.js';
 import type { Biometrics } from '../biometrics/face.routes.js';
@@ -30,6 +30,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     let employee;
     let deviceId: string | null = null;
     let deviceMode: 'FIXED' | 'MOBILE' | null = null;
+    let fixedBranch;
     let subject: string;
     if (token !== undefined) {
       if (req.headers.authorization || typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
@@ -38,6 +39,12 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       const device = await tx.device.findUnique({ where: { tokenHash: hashDeviceToken(token), active: true } });
       if (!device) throw app.httpErrors.unauthorized('Credencial de dispositivo inválida');
       if (!employeeNumber) throw app.httpErrors.badRequest('Indica el número de empleado');
+      if (device.locationMode === 'FIXED') {
+        fixedBranch = device.branchId && await tx.branch.findFirst({
+          where: { id: device.branchId, companyId: device.companyId, active: true },
+        });
+        if (!fixedBranch) throw app.httpErrors.notFound('Sucursal del dispositivo no disponible');
+      }
       const candidate = await tx.employee.findFirst({
         where: { companyId: device.companyId, number: employeeNumber, active: true },
         include: { branch: true },
@@ -74,7 +81,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     if (!employee || !employee.branch.active || employee.companyId !== employee.branch.companyId) {
       throw app.httpErrors.notFound('Empleado o sucursal no disponibles');
     }
-    return { employee, deviceId, deviceMode, subject };
+    return { employee, deviceId, deviceMode, fixedBranch: fixedBranch || null, subject };
   }
 
   async function resolveGpsContext(
@@ -82,6 +89,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     employee: { companyId: string; workMode: WorkMode; allowedBranchIds: string[]; branch: { id: string; name: string; lat: Prisma.Decimal; lng: Prisma.Decimal; radiusMeters: number; maxAccuracyMeters: number } },
     deviceMode: 'FIXED' | 'MOBILE' | null,
     clientSiteId?: string,
+    isVisit = false,
   ) {
     const [settingsRow, clientSite, allowedBranchRows] = await Promise.all([
       tx.companySettings?.findUnique?.({ where: { companyId: employee.companyId } }) ?? null,
@@ -93,8 +101,9 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         : [],
     ]);
     if (clientSiteId && !clientSite) throw app.httpErrors.notFound('Cliente o punto de visita no disponible');
-    const modules = OptionalModulesSchema.safeParse(settingsRow?.optionalModules ?? {});
-    const fakeGpsHeuristics = modules.success ? modules.data.fakeGpsHeuristics : true;
+    const parsed = OptionalModulesSchema.safeParse(settingsRow?.optionalModules ?? {});
+    const modules = parsed.success ? parsed.data : OptionalModulesSchema.parse({});
+    if (isVisit && !modules.fieldVisits) throw app.httpErrors.forbidden('Las visitas a clientes no están habilitadas');
     const effectiveWorkMode: WorkMode = deviceMode === 'MOBILE' ? 'FIELD_SALES' : employee.workMode;
     const allowedBranches = [
       branchForGps(employee.branch),
@@ -104,7 +113,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       clientSite && clientSite.lat !== null && clientSite.lng !== null
         ? { lat: clientSite.lat.toNumber(), lng: clientSite.lng.toNumber(), radiusMeters: clientSite.radiusMeters }
         : null;
-    return { effectiveWorkMode, allowedBranches, fakeGpsHeuristics, targetSite, clientSite };
+    return { effectiveWorkMode, allowedBranches, fakeGpsHeuristics: modules.fakeGpsHeuristics, targetSite, clientSite,
+      offlineQueue: modules.offlineQueue };
   }
 
   function branchForGps<T extends { lat: Prisma.Decimal; lng: Prisma.Decimal; radiusMeters: number; maxAccuracyMeters: number }>(branch: T) {
@@ -114,6 +124,16 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
 
   app.get('/punches/capabilities', async (_req, reply) =>
     reply.header('Cache-Control', 'no-store').send({ faceRequired: Boolean(biometrics) }));
+
+  app.get('/punches/mobile-options', { preHandler: app.authenticate }, async (req, reply) => {
+    const { employee } = await locateEmployee(db, req);
+    const row = await db.companySettings.findUnique({ where: { companyId: employee.companyId } });
+    const parsed = OptionalModulesSchema.safeParse(row?.optionalModules ?? {});
+    return reply.header('Cache-Control', 'no-store').send({
+      fieldVisits: parsed.success && parsed.data.fieldVisits,
+      offlineQueue: parsed.success && parsed.data.offlineQueue,
+    });
+  });
 
   app.post('/punches/challenge', {
     preHandler: authenticatePunch,
@@ -231,16 +251,19 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     schema: { body: CreatePunchRequestSchema, response: { 201: PunchSchema } },
     preHandler: authenticatePunch,
   }, async (req, reply) => {
-    const { type, lat, lng, accuracy, employeeNumber, clientSiteId, note, offlineCapturedAt, faceProof } = req.body;
+    const { type, lat, lng, accuracy, employeeNumber, clientSiteId, note, offlineCapturedAt, offlineId, faceProof } = req.body;
+    const isVisit = type === 'VISIT_IN' || type === 'VISIT_OUT';
+    if (!isVisit && (clientSiteId || note)) throw app.httpErrors.badRequest('El cliente y la nota requieren una checada de visita');
     const location = { type, lat, lng, accuracy };
     let face: { profileId: string; employeeId: string; subject: string; result: FaceDecision } | undefined;
-    if (biometrics) {
+    if (biometrics && !offlineId) {
       const source = await locateEmployee(db, req, employeeNumber);
-      const { employee, deviceMode, subject } = source;
-      const gpsCtx = await resolveGpsContext(db, employee, deviceMode, clientSiteId);
+      const { employee, deviceMode, fixedBranch, subject } = source;
+      const gpsCtx = await resolveGpsContext(db, employee, deviceMode, clientSiteId, isVisit);
       const initialGps = evaluatePunchGeofence({
         ...location,
-        branch: branchForGps(employee.branch),
+        branch: branchForGps(fixedBranch ?? employee.branch),
+        requireBranch: Boolean(fixedBranch),
         workMode: gpsCtx.effectiveWorkMode,
         allowedBranches: gpsCtx.allowedBranches,
         targetSite: gpsCtx.targetSite,
@@ -278,19 +301,45 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     for (let attempt = 1; ; attempt++) {
       try {
         const punch = await db.$transaction(async (tx) => {
-          const { employee, deviceId, deviceMode, subject } = await locateEmployee(tx, req, employeeNumber);
+          const { employee, deviceId, deviceMode, fixedBranch, subject } = await locateEmployee(tx, req, employeeNumber);
           const now = new Date();
-          const branch = branchForGps(employee.branch);
-          const gpsCtx = await resolveGpsContext(tx, employee, deviceMode, clientSiteId);
-          const history = await tx.punch.findMany({
+          const branch = branchForGps(fixedBranch ?? employee.branch);
+          const gpsCtx = await resolveGpsContext(tx, employee, deviceMode, clientSiteId, isVisit);
+          const receipt = (row: Awaited<ReturnType<typeof tx.punch.create>>) => ({
+            ...row,
+            lat: row.lat?.toNumber() ?? null,
+            lng: row.lng?.toNumber() ?? null,
+            at: row.at.toISOString(),
+            offlineCapturedAt: row.offlineCapturedAt?.toISOString() ?? null,
+            employeeNumber: employee.number,
+            employeeName: employee.name,
+            branchName: branch.name,
+            ...(gpsCtx.clientSite && { clientSiteName: gpsCtx.clientSite.name }),
+          });
+          if (offlineId && offlineCapturedAt) {
+            if (!gpsCtx.offlineQueue || deviceId) {
+              throw app.httpErrors.forbidden('La checada sin conexión no está habilitada para este acceso');
+            }
+            const prior = await tx.punch.findUnique({
+              where: { companyId_employeeId_offlineId: { companyId: employee.companyId, employeeId: employee.id, offlineId } },
+            });
+            if (prior) return receipt(prior);
+            const captured = Date.parse(offlineCapturedAt);
+            if (captured < now.getTime() - dayMs || captured > now.getTime() + 5 * 60_000) {
+              throw app.httpErrors.badRequest('La hora de la checada sin conexión está fuera de la ventana permitida');
+            }
+          }
+          const history = offlineId ? [] : await tx.punch.findMany({
             where: {
               employeeId: employee.id, companyId: employee.companyId, status: { not: 'REJECTED' },
+              offlineCapturedAt: null,
               at: { gte: new Date(now.getTime() - 60 * 60_000), lte: now },
             },
             select: { at: true, lat: true, lng: true, accuracy: true, type: true, status: true },
           });
           const gps = evaluatePunchGeofence({
             branch,
+            requireBranch: Boolean(fixedBranch),
             workMode: gpsCtx.effectiveWorkMode,
             allowedBranches: gpsCtx.allowedBranches,
             targetSite: gpsCtx.targetSite,
@@ -301,7 +350,9 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           });
           let result = { ...gps, faceScore: null as number | null, livenessScore: null as number | null };
           if (gps.status !== 'REJECTED') {
-            if (biometrics) {
+            if (offlineId) {
+              result = { ...result, status: 'REVIEW', reason: 'OFFLINE_SYNC' };
+            } else if (biometrics) {
               const activeProfile = face && await tx.faceProfile.findUnique({
                 where: { employeeId: employee.id, companyId: employee.companyId }, select: { id: true },
               });
@@ -319,11 +370,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               result = {
                 ...result,
                 status: 'REVIEW',
-                reason: gps.status === 'REVIEW' ? gps.reason : offlineCapturedAt ? 'OFFLINE_SYNC' : 'BIOMETRY_PENDING',
+                reason: gps.status === 'REVIEW' ? gps.reason : 'BIOMETRY_PENDING',
               };
-            }
-            if (offlineCapturedAt && result.status === 'OK') {
-              result = { ...result, status: 'REVIEW', reason: 'OFFLINE_SYNC' };
             }
           }
           const row = await tx.punch.create({
@@ -334,6 +382,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               branchId: branch.id,
               clientSiteId: clientSiteId ?? null,
               note: note ?? null,
+              offlineId: offlineId ?? null,
               offlineCapturedAt: offlineCapturedAt ? new Date(offlineCapturedAt) : null,
               type, lat, lng, accuracy, at: now, deviceId,
             },
@@ -346,21 +395,11 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               payload: { punchId: row.id, employeeId: employee.id, status: row.status },
             },
           });
-          return {
-            ...row,
-            lat: row.lat?.toNumber() ?? null,
-            lng: row.lng?.toNumber() ?? null,
-            at: row.at.toISOString(),
-            offlineCapturedAt: row.offlineCapturedAt?.toISOString() ?? null,
-            employeeNumber: employee.number,
-            employeeName: employee.name,
-            branchName: branch.name,
-            ...(gpsCtx.clientSite && { clientSiteName: gpsCtx.clientSite.name }),
-          };
+          return receipt(row);
         }, { isolationLevel: 'Serializable' });
         return reply.code(201).send(punch);
       } catch (error) {
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2034') throw error;
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || (error.code !== 'P2034' && !(offlineId && error.code === 'P2002'))) throw error;
         if (attempt === 3) throw app.httpErrors.serviceUnavailable('No se pudo registrar la checada. Intenta de nuevo');
       }
     }

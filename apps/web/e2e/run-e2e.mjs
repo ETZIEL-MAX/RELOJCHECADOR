@@ -8,11 +8,14 @@ const apiDir = resolve(webDir, '../api');
 const apiPort = 3100;
 const webPort = 5174;
 
-async function waitForHttp(url, timeoutMs = 20_000) {
+async function waitForHttp(url, process, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (process.exitCode !== null || process.signalCode !== null) {
+      throw new Error(`El servidor terminó antes de responder en ${url}`);
+    }
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return;
     } catch {
       // retry
@@ -50,7 +53,7 @@ async function runSuite(biometrics) {
   });
   const closed = new Promise((resolveClosed) => api.once('close', resolveClosed));
   try {
-    await waitForHttp(`http://127.0.0.1:${apiPort}/health`);
+    await waitForHttp(`http://127.0.0.1:${apiPort}/health`, api);
     return await new Promise((resolveCode, reject) => {
       const pw = spawn(process.execPath, ['./node_modules/@playwright/test/cli.js', 'test', ...process.argv.slice(2)], {
         cwd: webDir,
@@ -68,7 +71,7 @@ async function runSuite(biometrics) {
 
 let exitCode = 0;
 try {
-  await waitForHttp(`http://127.0.0.1:${webPort}`);
+  await waitForHttp(`http://127.0.0.1:${webPort}`, webProc);
   const modes = process.env.E2E_BIOMETRICS === undefined ? ['0', '1'] : [process.env.E2E_BIOMETRICS];
   for (const mode of modes) {
     const result = await runSuite(mode);

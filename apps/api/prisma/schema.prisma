@@ -295,6 +295,7 @@ model Punch {
   clientSiteId      String?     @db.Uuid
   note              String?
   offlineCapturedAt DateTime?   @db.Timestamptz
+  offlineId         String?     @db.Uuid
   type              PunchType
   at                DateTime    @default(now()) @db.Timestamptz
   lat               Decimal?    @db.Decimal(9, 6)
@@ -310,6 +311,7 @@ model Punch {
 
   @@index([companyId, at])
   @@index([employeeId, at])
+  @@unique([companyId, employeeId, offlineId])
   @@map("att_punches")
 }
 

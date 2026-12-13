@@ -17,6 +17,17 @@ describe('evaluatePunchGeofence', () => {
   const branch = { lat: 19.432608, lng: -99.133209, radiusMeters: 100, maxAccuracyMeters: 80 };
   const now = new Date('2026-12-12T15:00:00.000Z');
 
+  it('un dispositivo fijo exige su geocerca aunque el empleado trabaje en campo', () => {
+    const latitude = 19.52;
+    const longitude = -99.2;
+    const visit = evaluatePunchGeofence({
+      branch, requireBranch: true, workMode: 'FIELD_SALES', type: 'VISIT_IN',
+      targetSite: { lat: latitude, lng: longitude, radiusMeters: 100 },
+      lat: latitude, lng: longitude, accuracy: 12, now, recentPunches: [],
+    });
+    expect(visit).toMatchObject({ status: 'REJECTED', reason: 'OUTSIDE_GEOFENCE' });
+  });
+
   it('rechaza coordenadas o precisión inválidas', () => {
     const res = evaluatePunchGeofence({ branch, lat: NaN, lng: -99, accuracy: 10, type: 'IN', now, recentPunches: [] });
     expect(res).toMatchObject({ status: 'REJECTED', reason: 'INVALID_LOCATION' });

@@ -70,6 +70,9 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.goto('/login');
   await login(page, 'rh@demo.mx');
   await page.getByRole('button', { name: 'Empleados' }).click();
+  await page.getByLabel('Cola sin conexión (Offline PWA)').check();
+  await page.getByRole('button', { name: 'Guardar opciones' }).click();
+  await expect(page.getByText('Opciones de campo guardadas.')).toBeVisible();
   const ana = page.getByRole('row').filter({ hasText: 'Ana' });
   await ana.getByRole('button', { name: 'Registro facial' }).click();
   await expect(page.getByText('Sin registro facial.')).toBeVisible();
@@ -108,6 +111,23 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   });
   expect(replay.status()).toBe(409);
   await expect(replay.json()).resolves.toMatchObject({ message: expect.stringContaining('ya se usó') });
+
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Guardar checada sin conexión' }).click();
+  await expect(page.getByText('Checada sin conexión guardada para revisión al reconectar.')).toBeVisible();
+  const synced = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/api/v1/punches'));
+  await context.setOffline(false);
+  const syncedResponse = await synced;
+  const pending = await syncedResponse.json();
+  expect(syncedResponse.status()).toBe(201);
+  expect(pending).toMatchObject({ status: 'REVIEW', reason: 'OFFLINE_SYNC' });
+  const syncRequest = syncedResponse.request();
+  const resend = await page.request.post(syncRequest.url(), {
+    headers: { authorization: (await syncRequest.allHeaders()).authorization! },
+    data: syncRequest.postDataJSON(),
+  });
+  await expect(resend.json()).resolves.toMatchObject({ id: pending.id, status: 'REVIEW' });
+  await expect(page.getByRole('button', { name: /Sincronizar pendientes/ })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Tablet de sucursal' }).click();
   await page.getByLabel('Token de la tablet').fill(deviceToken);

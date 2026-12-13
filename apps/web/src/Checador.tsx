@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router';
 import {
   PunchTypeSchema,
@@ -12,9 +12,9 @@ import { api, ApiError, type PunchCredentials } from './api.js';
 import { useAuth } from './auth.js';
 import { FaceCapture } from './FaceCapture.js';
 import { useRows } from './PanelUi.js';
+import { listOfflinePunches, removeOfflinePunch, saveOfflinePunch } from './offline-punches.js';
 
 const deviceKey = 'relochecador.device';
-const offlineQueueKey = 'relochecador.offlineQueue';
 export const punchLabels: Record<PunchType, string> = {
   IN: 'Entrada',
   OUT: 'Salida',
@@ -40,20 +40,6 @@ const reasons: Record<string, string> = {
   FACE_MATCH_UNCERTAIN: 'La coincidencia facial requiere revisión de RH.',
 };
 export const punchReason = (reason: string | null) => reason ? reasons[reason] ?? 'Consulta el registro con RH.' : '';
-
-function readQueue(): CreatePunchRequest[] {
-  try {
-    const raw = localStorage.getItem(offlineQueueKey);
-    return raw ? (JSON.parse(raw) as CreatePunchRequest[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeQueue(items: CreatePunchRequest[]) {
-  if (items.length === 0) localStorage.removeItem(offlineQueueKey);
-  else localStorage.setItem(offlineQueueKey, JSON.stringify(items));
-}
 
 function locate(): Promise<GeolocationCoordinates> {
   return new Promise((resolve, reject) => {
@@ -82,7 +68,10 @@ export function Checador() {
   const [clientSiteId, setClientSiteId] = useState('');
   const [note, setNote] = useState('');
   const [sites, setSites] = useState<ClientSiteDto[]>([]);
-  const [queuedCount, setQueuedCount] = useState(() => readQueue().length);
+  const [options, setOptions] = useState<{ fieldVisits: boolean; offlineQueue: boolean }>();
+  const [queuedCount, setQueuedCount] = useState(0);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const syncing = useRef(false);
   const [syncMessage, setSyncMessage] = useState('');
   const [result, setResult] = useState<PunchDto | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,38 +80,65 @@ export function Checador() {
   const locked = busy || Boolean(capture);
 
   const isVisit = type === 'VISIT_IN' || type === 'VISIT_OUT';
+  const owner = !tablet && token && user?.role === 'EMPLOYEE' ? `${user.companyId}:${user.id}` : null;
+  const canQueue = Boolean(owner && options?.offlineQueue);
 
   useEffect(() => {
-    if (tablet || !token || user?.role !== 'EMPLOYEE') return;
+    localStorage.removeItem('relochecador.offlineQueue');
+  }, []);
+
+  useEffect(() => {
+    setOptions(undefined);
+    setSites([]);
+    setQueuedCount(0);
+    if (!owner || !token) return;
     const ctrl = new AbortController();
-    api.clientSites(token, ctrl.signal).then(setSites).catch(() => undefined);
+    void api.mobilePunchOptions(token, ctrl.signal).then(async (next) => {
+      if (ctrl.signal.aborted) return;
+      setOptions(next);
+      if (next.fieldVisits) setSites(await api.clientSites(token, ctrl.signal));
+    }).catch(() => undefined);
+    void listOfflinePunches(owner).then((rows) => {
+      if (!ctrl.signal.aborted) setQueuedCount(rows.length);
+    }).catch(() => undefined);
     return () => ctrl.abort();
-  }, [tablet, token, user?.role]);
+  }, [owner, token]);
 
   const flushQueue = useCallback(async () => {
-    const credentials = tablet && deviceToken ? { deviceToken } : !tablet && token && user?.role === 'EMPLOYEE' ? { token } : null;
-    if (!credentials) return;
-    const items = readQueue();
-    if (items.length === 0) return;
-    const remaining: CreatePunchRequest[] = [];
+    if (!owner || !token || !navigator.onLine || syncing.current) return;
+    syncing.current = true;
     let sent = 0;
-    for (const item of items) {
-      try {
-        await api.punch(item, credentials);
+    let expired = 0;
+    try {
+      for (const item of await listOfflinePunches(owner)) {
+        if (Date.now() - Date.parse(item.offlineCapturedAt) > 24 * 60 * 60_000) {
+          await removeOfflinePunch(item.offlineId);
+          expired += 1;
+          continue;
+        }
+        await api.punch(item, { token });
+        await removeOfflinePunch(item.offlineId);
         sent += 1;
-      } catch (err) {
-        if (!(err instanceof ApiError)) remaining.push(item);
       }
+    } catch {
+      setSyncMessage('La sincronización quedó pendiente. Comprueba la conexión o consulta a RH.');
+    } finally {
+      syncing.current = false;
+      void listOfflinePunches(owner).then((rows) => setQueuedCount(rows.length)).catch(() => undefined);
     }
-    writeQueue(remaining);
-    setQueuedCount(remaining.length);
     if (sent > 0) setSyncMessage(`Se sincronizaron ${sent} checada(s) guardadas sin conexión.`);
-  }, [tablet, deviceToken, token, user?.role]);
+    if (expired > 0) setSyncMessage(`${expired} checada(s) sin conexión caducaron. Consulta a RH.`);
+  }, [owner, token]);
 
   useEffect(() => {
-    const onOnline = () => void flushQueue();
+    const onOnline = () => { setOnline(true); void flushQueue(); };
+    const onOffline = () => setOnline(false);
     window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
   }, [flushQueue]);
 
   useEffect(() => {
@@ -182,7 +198,11 @@ export function Checador() {
         ...(isVisit && clientSiteId && { clientSiteId }),
         ...(isVisit && note.trim() && { note: note.trim() }),
       };
-      if (capabilities.value.faceRequired) {
+      if (!navigator.onLine && owner && canQueue) {
+        await saveOfflinePunch(owner, { ...input, offlineId: crypto.randomUUID(), offlineCapturedAt: new Date().toISOString() });
+        setQueuedCount((count) => count + 1);
+        setSyncMessage('Checada sin conexión guardada para revisión al reconectar.');
+      } else if (capabilities.value.faceRequired) {
         const challenge = await api.punchChallenge(credentials, tablet ? employeeNumber : undefined);
         setCapture({ challenge, input, credentials });
       } else {
@@ -197,22 +217,11 @@ export function Checador() {
   }
 
   async function submitPunch(input: CreatePunchRequest, credentials: PunchCredentials) {
-    try {
-      const punch = await api.punch(input, credentials);
-      setResult(punch);
-      setSyncMessage('');
-      if ('deviceToken' in credentials && punch.status !== 'REJECTED') setNumber('');
-      if (isVisit) setNote('');
-    } catch (err) {
-      if (!(err instanceof ApiError) && !capabilities.value?.faceRequired) {
-        const next = [...readQueue(), { ...input, offlineCapturedAt: new Date().toISOString() }];
-        writeQueue(next);
-        setQueuedCount(next.length);
-        setSyncMessage('Sin conexión: checada guardada localmente para enviarse al reconectar.');
-        return;
-      }
-      throw err;
-    }
+    const punch = await api.punch(input, credentials);
+    setResult(punch);
+    setSyncMessage('');
+    if ('deviceToken' in credentials && punch.status !== 'REJECTED') setNumber('');
+    if (isVisit) setNote('');
   }
 
   async function finishCapture(frames: [string, string, string]) {
@@ -269,7 +278,8 @@ export function Checador() {
                 </label>}
                 <label>Tipo de checada
                   <select value={type} disabled={busy} onChange={(e) => setType(PunchTypeSchema.parse(e.target.value))}>
-                    {Object.entries(punchLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+                    {Object.entries(punchLabels).filter(([value]) => tablet || options?.fieldVisits || !value.startsWith('VISIT_'))
+                      .map(([value, label]) => <option value={value} key={value}>{label}</option>)}
                   </select>
                 </label>
                 {isVisit && sites.filter((s) => s.active).length > 0 && (
@@ -285,9 +295,11 @@ export function Checador() {
                     <input maxLength={300} disabled={busy} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej. Entrega de cotización" />
                   </label>
                 )}
-                <button className="btn primary check-button" disabled={busy || !capabilities.value}>
-                  {busy ? 'Verificando checada…' : capabilities.value?.faceRequired ? 'Checar con cámara y GPS' : 'Checar con GPS'}
+                <button className="btn primary check-button" disabled={busy || !capabilities.value || (!online && !canQueue)}>
+                  {busy ? 'Verificando checada…' : !online && canQueue ? 'Guardar checada sin conexión'
+                    : capabilities.value?.faceRequired ? 'Checar con cámara y GPS' : 'Checar con GPS'}
                 </button>
+                {!online && !canQueue && <p role="status">Hace falta conexión para registrar la checada.</p>}
                 <p className="muted"><small>Solo leemos tu ubicación al checar; nunca hay rastreo en segundo plano.</small></p>
                 {queuedCount > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void flushQueue()}>
                   Sincronizar pendientes ({queuedCount})

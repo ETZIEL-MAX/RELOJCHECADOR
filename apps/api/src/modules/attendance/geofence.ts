@@ -17,6 +17,7 @@ export interface GeofenceBranch {
 
 export interface GeofenceInput {
   branch: GeofenceBranch;
+  requireBranch?: boolean;
   allowedBranches?: ReadonlyArray<GeofenceBranch>;
   workMode?: WorkMode;
   targetSite?: { lat: number; lng: number; radiusMeters: number } | null;
@@ -61,6 +62,7 @@ export function evaluatePunchGeofence(input: GeofenceInput): {
   }
 
   if (accuracy > branch.maxAccuracyMeters) return reject('LOW_GPS_ACCURACY');
+  if (input.requireBranch && distanceM > branch.radiusMeters) return reject('OUTSIDE_GEOFENCE');
 
   // Visita a cliente con geocerca propia
   if ((input.type === 'VISIT_IN' || input.type === 'VISIT_OUT') && targetSite) {
@@ -68,9 +70,9 @@ export function evaluatePunchGeofence(input: GeofenceInput): {
     if (siteDistance > targetSite.radiusMeters) {
       return reject('OUTSIDE_CLIENT_GEOFENCE', siteDistance);
     }
-  } else if (workMode === 'FIXED_BRANCH') {
+  } else if (!input.requireBranch && workMode === 'FIXED_BRANCH') {
     if (distanceM > branch.radiusMeters) return reject('OUTSIDE_GEOFENCE');
-  } else if (workMode === 'MULTI_BRANCH') {
+  } else if (!input.requireBranch && workMode === 'MULTI_BRANCH') {
     const candidates = allowedBranches?.length ? allowedBranches : [branch];
     const distances = candidates.map((b) => ({
       distance: haversineMeters(b.lat, b.lng, lat, lng),

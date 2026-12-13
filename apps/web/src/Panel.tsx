@@ -120,7 +120,9 @@ function Punches({ token, range }: RangeProps) {
       {data.value?.length === 0 && <p className="muted">No hay checadas en el intervalo.</p>}
       {Boolean(data.value?.length) && <Table columns={['Empleado', 'Fecha y hora', 'Tipo', 'Sucursal', 'Estado', 'Acciones']}>
         {data.value?.map((row) => <tr key={row.id}>
-          <td>{row.employeeName ?? row.employeeNumber ?? row.employeeId}</td><td>{displayTime.format(new Date(row.at))}</td>
+          <td>{row.employeeName ?? row.employeeNumber ?? row.employeeId}</td><td>{displayTime.format(new Date(row.at))}
+            {row.offlineCapturedAt && <small>Capturada sin conexión {displayTime.format(new Date(row.offlineCapturedAt))}</small>}
+          </td>
           <td>{punchLabels[row.type]}{row.clientSiteName ? ` · ${row.clientSiteName}` : ''}{row.note && <small>{row.note}</small>}</td><td>{row.branchName ?? '—'}</td>
           <td><span className={`badge status-${row.status.toLowerCase()}`}>{punchStatuses[row.status]}</span>
             {row.reason && <small>{punchReason(row.reason)}</small>}</td>

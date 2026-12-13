@@ -62,6 +62,8 @@ export const api = {
     request<PunchDto>('/punches', { ...json('POST', input, null), ...punchAuth(credentials) }),
   punchCapabilities: (signal?: AbortSignal) =>
     request<{ faceRequired: boolean }>('/punches/capabilities', { signal, cache: 'no-store' }),
+  mobilePunchOptions: (token: string, signal?: AbortSignal) =>
+    request<{ fieldVisits: boolean; offlineQueue: boolean }>('/punches/mobile-options', { token, signal, cache: 'no-store' }),
   punchChallenge: (credentials: PunchCredentials, employeeNumber?: string) =>
     request<FaceChallenge>('/punches/challenge', { ...json('POST', { employeeNumber }, null), ...punchAuth(credentials) }),
   faceEnrollment: (token: string, id: string, signal?: AbortSignal) =>

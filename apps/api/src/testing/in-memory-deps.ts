@@ -92,10 +92,12 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
   }> = [];
   type PunchWhere = {
     companyId: string; employeeId?: string; status?: { not?: string; in?: string[] };
+    offlineCapturedAt?: null;
     at: { gte: Date; lte?: Date; lt?: Date };
   };
   type TestPunch = {
     companyId: string; employeeId: string; at: Date; status: string; lat: number; lng: number; reason: string | null;
+    offlineId?: string | null; offlineCapturedAt?: Date | null;
   };
   const punches: Array<Omit<TestPunch, 'lat' | 'lng'> & { id: string; lat: Prisma.Decimal; lng: Prisma.Decimal }> = [];
   type Lookup = { id?: string | { in: string[] }; companyId?: string; active?: boolean; number?: string; branchId?: string };
@@ -481,9 +483,13 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
       },
     },
     punch: {
+      findUnique: async ({ where }: { where: { companyId_employeeId_offlineId: FaceOwner & { offlineId: string } } }) =>
+        punches.find((row) => ownerMatches(row, where.companyId_employeeId_offlineId) &&
+          row.offlineId === where.companyId_employeeId_offlineId.offlineId) ?? null,
       findMany: async ({ where }: { where: PunchWhere }) => punches.filter((item) =>
         item.companyId === where.companyId && (!where.employeeId || item.employeeId === where.employeeId) &&
         item.status !== where.status?.not && (!where.status?.in || where.status.in.includes(item.status)) &&
+        (where.offlineCapturedAt !== null || !item.offlineCapturedAt) &&
         item.at >= where.at.gte && (!where.at.lte || item.at <= where.at.lte) && (!where.at.lt || item.at < where.at.lt)),
       create: async ({ data }: { data: TestPunch }) => {
         const item = { ...data, id: randomUUID(), lat: new Prisma.Decimal(data.lat), lng: new Prisma.Decimal(data.lng) };

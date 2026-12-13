@@ -19,8 +19,10 @@ export const CreatePunchRequestSchema = z.object({
   clientSiteId: z.string().min(1).optional(),
   note: z.string().trim().max(300).optional(),
   offlineCapturedAt: z.iso.datetime().optional(),
+  offlineId: z.uuid().optional(),
   faceProof: FaceProofSchema.optional(),
-});
+}).refine((punch) => Boolean(punch.offlineId) === Boolean(punch.offlineCapturedAt)
+  && !(punch.offlineId && punch.faceProof));
 export type CreatePunchRequest = z.infer<typeof CreatePunchRequestSchema>;
 
 export const PunchSchema = z.object({
