@@ -2,6 +2,8 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createPrisma } from './db.js';
 import { PrismaUserRepository } from './modules/auth/user.repository.prisma.js';
+import { HumanFaceAnalyzer } from './modules/biometrics/human-analyzer.js';
+import { FaceVault } from './modules/biometrics/face-vault.js';
 
 const config = loadConfig();
 const prisma = createPrisma(config.DATABASE_URL);
@@ -10,6 +12,9 @@ const app = await buildApp({
   config,
   db: prisma,
   users: new PrismaUserRepository(prisma),
+  ...(config.BIOMETRIC_KEY && { biometrics: {
+    analyzer: new HumanFaceAnalyzer(), vault: new FaceVault(Buffer.from(config.BIOMETRIC_KEY, 'base64url')),
+  } }),
   readiness: async () => {
     await prisma.$queryRaw`SELECT 1`;
   },

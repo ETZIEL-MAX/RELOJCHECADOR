@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FaceProofSchema } from './biometrics.js';
 
 export const PUNCH_TYPES = ['IN', 'OUT', 'BREAK_IN', 'BREAK_OUT'] as const;
 export const PunchTypeSchema = z.enum(PUNCH_TYPES);
@@ -15,6 +16,7 @@ export const CreatePunchRequestSchema = z.object({
   accuracy: z.number().nonnegative(),
   /** Requerido en modo tablet/kiosco (header x-device-token) o cuando RH simula/registra. */
   employeeNumber: z.string().trim().min(1).max(30).optional(),
+  faceProof: FaceProofSchema.optional(),
 });
 export type CreatePunchRequest = z.infer<typeof CreatePunchRequestSchema>;
 

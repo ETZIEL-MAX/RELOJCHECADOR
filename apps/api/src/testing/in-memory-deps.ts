@@ -78,6 +78,18 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
   };
   const punches: Array<Omit<TestPunch, 'lat' | 'lng'> & { id: string; lat: Prisma.Decimal; lng: Prisma.Decimal }> = [];
   type Lookup = { id?: string; companyId?: string; active?: boolean; number?: string; branchId?: string };
+  type FaceOwner = { companyId: string; employeeId: string };
+  type Profile = FaceOwner & { id: string; model: string; sealed: Uint8Array; referencePhoto: Uint8Array; noticeVersion: string; enrolledAt: Date };
+  type Challenge = FaceOwner & { id: string; subject: string; profileId: string; turn: string; expiresAt: Date };
+  type ChallengeFilter = Partial<Omit<Challenge, 'expiresAt'>> & { expiresAt?: { gt?: Date; lte?: Date } };
+  const profiles = new Map<string, Profile>();
+  const challenges = new Map<string, Challenge>();
+  const ownerMatches = (row: FaceOwner, where: FaceOwner) => row.companyId === where.companyId && row.employeeId === where.employeeId;
+  function challengeMatches(row: Challenge, filter: ChallengeFilter): boolean {
+    const { expiresAt, ...fields } = filter;
+    return Object.entries(fields).every(([key, value]) => row[key as keyof Challenge] === value) &&
+      (!expiresAt?.gt || row.expiresAt > expiresAt.gt) && (!expiresAt?.lte || row.expiresAt <= expiresAt.lte);
+  }
   type TestPeriod = {
     id: string; companyId: string; frequency: PayFrequency; start: Date; end: Date; status: 'OPEN' | 'CLOSED';
     ruleSetVersion: number; closedAt: Date | null; snapshot: unknown; lines: { employeeId: string }[];
@@ -296,6 +308,37 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
           if (nextBranch) Object.assign(item, { branchId: nextBranchId, branch: nextBranch });
         }
         return Object.assign(item, rest, ...(dailySalary !== undefined ? [{ dailySalary: new Prisma.Decimal(dailySalary) }] : []));
+      },
+    },
+    faceProfile: {
+      findUnique: async ({ where }: { where: FaceOwner }) => {
+        const row = profiles.get(where.employeeId);
+        return row && ownerMatches(row, where) ? row : null;
+      },
+      create: async ({ data }: { data: Omit<Profile, 'id' | 'enrolledAt'> }) => {
+        const row = { ...data, id: randomUUID(), enrolledAt: new Date() };
+        profiles.set(row.employeeId, row);
+        return row;
+      },
+      deleteMany: async ({ where }: { where: FaceOwner }) => {
+        const row = profiles.get(where.employeeId);
+        return { count: row && ownerMatches(row, where) && profiles.delete(row.employeeId) ? 1 : 0 };
+      },
+    },
+    faceChallenge: {
+      findFirst: async ({ where }: { where: ChallengeFilter }) =>
+        [...challenges.values()].find((row) => challengeMatches(row, where)) ?? null,
+      create: async ({ data }: { data: Omit<Challenge, 'id'> }) => {
+        const row = { ...data, id: randomUUID() };
+        challenges.set(row.id, row);
+        return row;
+      },
+      deleteMany: async ({ where }: { where: ChallengeFilter & { OR?: ChallengeFilter[] } }) => {
+        const { OR, ...filter } = where;
+        const selected = [...challenges.values()].filter((row) =>
+          challengeMatches(row, filter) && (!OR || OR.some((term) => challengeMatches(row, term))));
+        selected.forEach((row) => challenges.delete(row.id));
+        return { count: selected.length };
       },
     },
     user: {

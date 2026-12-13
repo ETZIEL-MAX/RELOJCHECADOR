@@ -7,6 +7,7 @@ import type {
   FiscalCloseInput, FiscalConfig, FiscalTable, FiscalPreview, FiscalPreviewRequest,
   BankDestination, BankLayoutInput, BankLayout,
   AccountingLayout, AccountingLayoutInput,
+  FaceChallenge, FaceEnrollment, FaceEnrollmentStatus,
 } from '@relochecador/shared';
 
 export interface Device {
@@ -16,6 +17,7 @@ export interface Device {
   active: boolean;
   lastSeenAt: string | null;
 }
+export type PunchCredentials = { token: string } | { deviceToken: string };
 
 export class ApiError extends Error {
   constructor(
@@ -44,6 +46,8 @@ async function request<T>(path: string, init?: RequestInit & { token?: string | 
 
 const query = (range: PeriodRangeQuery) => new URLSearchParams(range).toString();
 const json = (method: string, body: object, token?: string | null) => ({ method, body: JSON.stringify(body), token });
+const punchAuth = (credentials: PunchCredentials) => 'token' in credentials
+  ? { token: credentials.token } : { headers: { 'x-device-token': credentials.deviceToken } };
 
 export const api = {
   login: (email: string, password: string) =>
@@ -51,11 +55,18 @@ export const api = {
   me: (token: string) => request<PublicUser>('/auth/me', { token }),
   changePassword: (token: string, currentPassword: string, newPassword: string) =>
     request<LoginResponse>('/auth/password', json('POST', { currentPassword, newPassword }, token)),
-  punch: (input: CreatePunchRequest, credentials: { token: string } | { deviceToken: string }) =>
-    request<PunchDto>('/punches', {
-      ...json('POST', input, 'token' in credentials ? credentials.token : null),
-      ...('deviceToken' in credentials && { headers: { 'x-device-token': credentials.deviceToken } }),
-    }),
+  punch: (input: CreatePunchRequest, credentials: PunchCredentials) =>
+    request<PunchDto>('/punches', { ...json('POST', input, null), ...punchAuth(credentials) }),
+  punchCapabilities: (signal?: AbortSignal) =>
+    request<{ faceRequired: boolean }>('/punches/capabilities', { signal, cache: 'no-store' }),
+  punchChallenge: (credentials: PunchCredentials, employeeNumber?: string) =>
+    request<FaceChallenge>('/punches/challenge', { ...json('POST', { employeeNumber }, null), ...punchAuth(credentials) }),
+  faceEnrollment: (token: string, id: string, signal?: AbortSignal) =>
+    request<FaceEnrollmentStatus | null>(`/employees/${encodeURIComponent(id)}/face`, { token, signal, cache: 'no-store' }),
+  enrollFace: (token: string, id: string, input: FaceEnrollment) =>
+    request<FaceEnrollmentStatus>(`/employees/${encodeURIComponent(id)}/face`, json('PUT', input, token)),
+  revokeFace: (token: string, id: string) =>
+    send(`/employees/${encodeURIComponent(id)}/face`, { method: 'DELETE', token }),
   punches: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
     request<PunchDto[]>(`/punches?${query(range)}`, { token, signal }),
   review: (token: string, id: string, status: 'OK' | 'REJECTED', note: string) =>

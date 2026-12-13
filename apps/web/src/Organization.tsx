@@ -6,6 +6,7 @@ import {
 import { api } from './api.js';
 import { Feedback, Table, useAction, useRows } from './PanelUi.js';
 import { MobileAccountForm } from './MobileAccountForm.js';
+import { FaceEnrollmentForm } from './FaceEnrollmentForm.js';
 
 const BranchMap = lazy(() => import('./BranchMap.js'));
 const week = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -109,10 +110,13 @@ export function Employees({ token }: { token: string }) {
   ] as const));
   const [editing, edit] = useState<EmployeeDto | null>();
   const [account, selectAccount] = useState<EmployeeDto>();
+  const [face, selectFace] = useState<EmployeeDto>();
+  const capabilities = useRows((signal) => api.punchCapabilities(signal));
+  const formOpen = editing !== undefined || Boolean(account || face);
   const [employees, branches, schedules] = data.value ?? [];
   const complete = branches?.some((branch) => branch.active) && Boolean(schedules?.length);
   return <div className="workspace"><CompanyFrequency token={token} /><section className="card workspace">
-    <Heading title="Empleados" action={<button className="btn primary" disabled={!complete || editing !== undefined || Boolean(account)} onClick={() => edit(null)}>Nuevo empleado</button>} />
+    <Heading title="Empleados" action={<button className="btn primary" disabled={!complete || formOpen} onClick={() => edit(null)}>Nuevo empleado</button>} />
     <Feedback error={data.error} />
     {!data.value && !data.error && <p role="status">Cargando empleados…</p>}
     {data.value && !complete && <p className="muted">Para registrar un empleado necesitas una sucursal activa y un horario.</p>}
@@ -123,6 +127,7 @@ export function Employees({ token }: { token: string }) {
         edit(undefined);
       }} />}
     {account && <MobileAccountForm key={account.id} token={token} employee={account} close={() => selectAccount(undefined)} />}
+    {face && <FaceEnrollmentForm key={face.id} token={token} employee={face} close={() => selectFace(undefined)} />}
     {employees?.length === 0 && <p className="muted">No hay empleados registrados.</p>}
     {Boolean(employees?.length) && <Table columns={['Número', 'Nombre', 'Sucursal', 'Horario', 'Periodicidad', 'Estado', 'Acciones']}>
       {employees?.map((row) => <tr key={row.id}>
@@ -130,8 +135,9 @@ export function Employees({ token }: { token: string }) {
         <td>{schedules?.find(({ id }) => id === row.scheduleId)?.name ?? 'Sin asignar'}</td>
         <td>{row.payFrequency ? payLabels[row.payFrequency] : 'Predeterminada'}</td><td>{row.active ? 'Activo' : 'Inactivo'}</td>
         <td><div className="toolbar">
-          <button className="btn" disabled={editing !== undefined || Boolean(account)} onClick={() => edit(row)}>Editar empleado</button>
-          {row.active && <button className="btn" disabled={editing !== undefined || Boolean(account)} onClick={() => selectAccount(row)}>Acceso móvil</button>}
+          <button className="btn" disabled={formOpen} onClick={() => edit(row)}>Editar empleado</button>
+          {row.active && <button className="btn" disabled={formOpen} onClick={() => selectAccount(row)}>Acceso móvil</button>}
+          {capabilities.value?.faceRequired && <button className="btn" disabled={formOpen} onClick={() => selectFace(row)}>Registro facial</button>}
         </div></td>
       </tr>)}
     </Table>}

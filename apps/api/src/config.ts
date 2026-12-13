@@ -9,6 +9,7 @@ const ConfigSchema = z.object({
   REDIS_URL: z.string().min(1, 'REDIS_URL es obligatoria'),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET debe tener al menos 32 caracteres'),
   JWT_EXPIRES_IN: z.string().default('8h'),
+  BIOMETRIC_KEY: z.base64url().length(43).optional(),
   CORS_ORIGIN: z
     .string()
     .default('http://localhost:5173')
@@ -18,7 +19,8 @@ const ConfigSchema = z.object({
         .map((s) => s.trim())
         .filter(Boolean),
     ),
-});
+}).refine((config) => config.NODE_ENV !== 'production' || Boolean(config.BIOMETRIC_KEY),
+  { path: ['BIOMETRIC_KEY'], message: 'Configura una clave facial de 32 bytes en producción' });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;
 

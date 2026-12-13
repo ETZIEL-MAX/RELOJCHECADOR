@@ -15,23 +15,25 @@ import authPlugin from './plugins/auth.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import type { UserRepository } from './modules/auth/user.repository.js';
+import type { Biometrics } from './modules/biometrics/face.routes.js';
 
 export interface AppDeps {
   config: AppConfig;
   users: UserRepository;
   db?: PrismaClient;
+  biometrics?: Biometrics;
   /** Comprobación de dependencias para /ready (BD, Redis). */
   readiness?: () => Promise<void>;
 }
 
 /** Construye la app sin escuchar puerto: los tests usan `inject`, el servidor llama a `listen`. */
-export async function buildApp({ config, users, db, readiness }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, users, db, readiness, biometrics }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: config.LOG_LEVEL,
       redact: [
         'req.headers.authorization', 'req.headers["x-device-token"]', 'req.body.password', 'req.body.currentPassword',
-        'req.body.newPassword', 'req.body.sample', 'req.body.destinations',
+        'req.body.newPassword', 'req.body.sample', 'req.body.destinations', 'req.body.photos', 'req.body.faceProof',
       ],
       ...(config.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
     },
@@ -79,9 +81,11 @@ export async function buildApp({ config, users, db, readiness }: AppDeps): Promi
     const { deviceRoutes } = await import('./modules/auth/device.routes.js');
     const { payrollRoutes } = await import('./modules/payroll/payroll.routes.js');
     const { mobileAccountRoutes } = await import('./modules/auth/mobile-account.routes.js');
+    const { faceRoutes } = await import('./modules/biometrics/face.routes.js');
     await app.register(orgRoutes, { prefix: '/api/v1', db });
     await app.register(scheduleRoutes, { prefix: '/api/v1', db });
-    await app.register(punchRoutes, { prefix: '/api/v1', db });
+    await app.register(punchRoutes, { prefix: '/api/v1', db, biometrics });
+    await app.register(faceRoutes, { prefix: '/api/v1', db, biometrics });
     await app.register(deviceRoutes, { prefix: '/api/v1', db });
     await app.register(payrollRoutes, { prefix: '/api/v1', db });
     await app.register(mobileAccountRoutes, { prefix: '/api/v1', db });

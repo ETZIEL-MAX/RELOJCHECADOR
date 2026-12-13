@@ -1,0 +1,99 @@
+import { FaceEnrollmentSchema, FaceEnrollmentStatusSchema } from '@relochecador/shared';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import type { PrismaClient } from '../../db.js';
+import { Prisma } from '../../generated/prisma/client.js';
+import { defaultFacePolicy, enrollmentDescriptors, faceModel } from './face-policy.js';
+import type { FaceVault } from './face-vault.js';
+import type { FaceAnalyzer } from './human-analyzer.js';
+
+export interface Biometrics {
+  analyzer: FaceAnalyzer;
+  vault: FaceVault;
+}
+
+const employeeParams = z.object({ id: z.uuid() });
+const status = (row: { enrolledAt: Date; noticeVersion: string }) => ({
+  enrolledAt: row.enrolledAt.toISOString(), noticeVersion: row.noticeVersion,
+});
+
+export const faceRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: Biometrics | undefined }> = async (app, { db, biometrics }) => {
+  const hr = [app.authenticate, app.requireRole('HR')];
+  app.get('/employees/:id/face', {
+    preHandler: hr, schema: { params: employeeParams, response: { 200: FaceEnrollmentStatusSchema.nullable() } },
+  }, async (req, reply) => {
+    const row = await db.faceProfile.findUnique({
+      where: { employeeId: req.params.id, companyId: req.user.companyId },
+      select: { enrolledAt: true, noticeVersion: true },
+    });
+    return reply.header('Cache-Control', 'no-store').send(row ? status(row) : null);
+  });
+
+  app.put('/employees/:id/face', {
+    preHandler: hr, bodyLimit: 1_250_000,
+    config: { rateLimit: { max: 8, timeWindow: '1 minute' } },
+    schema: { params: employeeParams, body: FaceEnrollmentSchema, response: { 200: FaceEnrollmentStatusSchema } },
+  }, async (req, reply) => {
+    if (!biometrics) throw app.httpErrors.serviceUnavailable('La biometría no está habilitada');
+    const { companyId, sub: actorId } = req.user;
+    const employeeId = req.params.id;
+    const employeeWhere = { id: employeeId, companyId, active: true };
+    if (!await db.employee.findFirst({ where: employeeWhere, select: { id: true } })) {
+      throw app.httpErrors.notFound('Empleado activo no encontrado');
+    }
+    const photos = req.body.photos.map((image) => Buffer.from(image, 'base64'));
+    let samples;
+    try {
+      samples = await biometrics.analyzer.analyze(photos);
+    } catch {
+      throw app.httpErrors.serviceUnavailable('No se pudo iniciar el análisis facial. Intenta de nuevo');
+    }
+    const embeddings = enrollmentDescriptors(samples);
+    if (!embeddings) throw app.httpErrors.badRequest('Captura a la misma persona de frente y con un giro hacia cada lado, con buena iluminación');
+    const identity = { companyId, employeeId, model: faceModel };
+    const sealed = biometrics.vault.seal(identity, embeddings);
+    const reference = photos[samples.findIndex((sample) => sample && Math.abs(sample.yaw) <= defaultFacePolicy.frontalRadians)]!;
+    const referencePhoto = biometrics.vault.sealReference(identity, reference);
+    try {
+      const enrolled = await db.$transaction(async (tx) => {
+        if (!await tx.employee.findFirst({ where: employeeWhere, select: { id: true } })) {
+          throw app.httpErrors.notFound('Empleado activo no encontrado');
+        }
+        await tx.faceChallenge.deleteMany({ where: { companyId, employeeId } });
+        await tx.faceProfile.deleteMany({ where: { companyId, employeeId } });
+        const row = await tx.faceProfile.create({
+          data: { ...identity, sealed, referencePhoto, noticeVersion: req.body.noticeVersion, enrolledBy: actorId },
+        });
+        await tx.auditLog.create({
+          data: { companyId, actorId, action: 'employee.face_enrolled', entity: 'Employee', entityId: employeeId,
+            data: { noticeVersion: req.body.noticeVersion } },
+        });
+        await tx.outboxEvent.create({
+          data: { companyId, type: 'face.enrolled', payload: { employeeId } },
+        });
+        return status(row);
+      }, { isolationLevel: 'Serializable' });
+      return reply.header('Cache-Control', 'no-store').send(enrolled);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
+        throw app.httpErrors.conflict('El alta cambió al mismo tiempo. Vuelve a cargar el registro');
+      }
+      throw error;
+    }
+  });
+
+  app.delete('/employees/:id/face', {
+    preHandler: hr, schema: { params: employeeParams },
+  }, async (req, reply) => {
+    const { companyId, sub: actorId } = req.user;
+    const employeeId = req.params.id;
+    await db.$transaction(async (tx) => {
+      await tx.faceChallenge.deleteMany({ where: { companyId, employeeId } });
+      const result = await tx.faceProfile.deleteMany({ where: { companyId, employeeId } });
+      if (result.count) await tx.auditLog.create({
+        data: { companyId, actorId, action: 'employee.face_revoked', entity: 'Employee', entityId: employeeId },
+      });
+    }, { isolationLevel: 'Serializable' });
+    return reply.code(204).send();
+  });
+};

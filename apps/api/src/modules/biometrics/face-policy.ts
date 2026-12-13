@@ -30,6 +30,23 @@ function similarity(a: number[], b: number[]) {
   return Math.max(-1, Math.min(1, a.reduce((sum, value, index) => sum + value * b[index]!, 0)));
 }
 
+export function enrollmentDescriptors(frames: (FaceSample | null)[], policy: FacePolicy = defaultFacePolicy) {
+  if (frames.length < 3 || frames.length > 5) return null;
+  const descriptors: number[][] = [];
+  const poses = new Set<string>();
+  for (const frame of frames) {
+    if (!frame || ![frame.yaw, frame.live, frame.real].every(Number.isFinite) ||
+        frame.live < policy.liveMin || frame.live > 1 || frame.real < policy.realMin || frame.real > 1) return null;
+    const vector = normalizeEmbedding(frame.embedding);
+    if (!vector || descriptors.some((other) => similarity(other, vector) < policy.continuityMin)) return null;
+    descriptors.push(vector);
+    if (Math.abs(frame.yaw) <= policy.frontalRadians) poses.add('FRONT');
+    if (frame.yaw <= -policy.turnRadians) poses.add('LEFT');
+    if (frame.yaw >= policy.turnRadians) poses.add('RIGHT');
+  }
+  return poses.size === 3 ? descriptors : null;
+}
+
 export function verifyFace(
   frames: [FaceSample, FaceSample, FaceSample], templates: number[][], turn: FaceTurn, policy: FacePolicy = defaultFacePolicy,
 ): FaceDecision {

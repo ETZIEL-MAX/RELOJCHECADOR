@@ -1,15 +1,88 @@
-import { CreatePunchRequestSchema, PunchSchema } from '@relochecador/shared';
+import { CreatePunchRequestSchema, FaceChallengeRequestSchema, FaceChallengeSchema, PunchSchema } from '@relochecador/shared';
+import type { FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { candidateTimes, localClock, rangeSchema, type PeriodRange } from '../../period-range.js';
 import { hashDeviceToken } from '../auth/device-token.js';
+import { faceModel, verifyFace, type FaceDecision } from '../biometrics/face-policy.js';
+import type { Biometrics } from '../biometrics/face.routes.js';
 import { buildPunchesWorkbook } from '../reports/excel.js';
 import { evaluatePunchGeofence } from './geofence.js';
 
-export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app, { db }) => {
+export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: Biometrics | undefined }> = async (app, { db, biometrics }) => {
   const reviewers = [app.authenticate, app.requireRole('HR', 'SUPERVISOR')];
+  const authenticatePunch: preHandlerAsyncHookHandler = async (req, reply) => {
+    if (req.headers['x-device-token'] === undefined) await app.authenticate(req, reply);
+  };
+
+  async function locateEmployee(tx: Prisma.TransactionClient, req: FastifyRequest, employeeNumber?: string) {
+    const token = req.headers['x-device-token'];
+    let employee;
+    let deviceId: string | null = null;
+    let subject: string;
+    if (token !== undefined) {
+      if (req.headers.authorization || typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+        throw app.httpErrors.unauthorized('Credencial de dispositivo inválida');
+      }
+      const device = await tx.device.findUnique({ where: { tokenHash: hashDeviceToken(token), active: true } });
+      if (!device) throw app.httpErrors.unauthorized('Credencial de dispositivo inválida');
+      if (!employeeNumber) throw app.httpErrors.badRequest('Indica el número de empleado');
+      employee = await tx.employee.findFirst({
+        where: { companyId: device.companyId, branchId: device.branchId, number: employeeNumber, active: true },
+        include: { branch: true },
+      });
+      deviceId = device.id;
+      subject = `device:${device.id}`;
+    } else {
+      const account = await tx.user.findUnique({
+        where: {
+          id: req.user.sub, companyId: req.user.companyId, active: true, role: 'EMPLOYEE',
+          credentialVersion: req.user.cv ?? 0, temporaryPasswordExpiresAt: null,
+        },
+        select: { employeeId: true },
+      });
+      if (!account?.employeeId) throw app.httpErrors.forbidden('La cuenta no tiene un empleado activo asociado');
+      employee = await tx.employee.findFirst({
+        where: { id: account.employeeId, companyId: req.user.companyId, active: true },
+        include: { branch: true },
+      });
+      subject = `user:${req.user.sub}:${req.user.cv ?? 0}`;
+    }
+    if (!employee || !employee.branch.active || employee.companyId !== employee.branch.companyId) {
+      throw app.httpErrors.notFound('Empleado o sucursal no disponibles');
+    }
+    return { employee, deviceId, subject };
+  }
+
+  function branchForGps<T extends { lat: Prisma.Decimal; lng: Prisma.Decimal; radiusMeters: number; maxAccuracyMeters: number }>(branch: T) {
+    const { lat, lng, ...fields } = branch;
+    return { ...fields, lat: lat.toNumber(), lng: lng.toNumber() };
+  }
+
+  app.get('/punches/capabilities', async (_req, reply) =>
+    reply.header('Cache-Control', 'no-store').send({ faceRequired: Boolean(biometrics) }));
+
+  app.post('/punches/challenge', {
+    preHandler: authenticatePunch,
+    config: { rateLimit: { max: 12, timeWindow: '1 minute' } },
+    schema: { body: FaceChallengeRequestSchema, response: { 200: FaceChallengeSchema } },
+  }, async (req, reply) => {
+    if (!biometrics) throw app.httpErrors.serviceUnavailable('La biometría no está habilitada');
+    const { employee, subject } = await locateEmployee(db, req, req.body.employeeNumber);
+    const owner = { companyId: employee.companyId, employeeId: employee.id };
+    const profile = await db.faceProfile.findUnique({ where: owner, select: { id: true, model: true } });
+    if (!profile || profile.model !== faceModel) throw app.httpErrors.conflict('Pide a RH que registre tu rostro antes de checar');
+    const turn = randomInt(2) ? 'LEFT' : 'RIGHT';
+    const expiresAt = new Date(Date.now() + 90_000);
+    const row = await db.$transaction(async (tx) => {
+      await tx.faceChallenge.deleteMany({ where: { OR: [{ expiresAt: { lte: new Date() } }, { ...owner, subject }] } });
+      return tx.faceChallenge.create({ data: { ...owner, subject, profileId: profile.id, turn, expiresAt } });
+    });
+    return reply.header('Cache-Control', 'no-store').send({ id: row.id, turn, expiresAt: expiresAt.toISOString() });
+  });
 
   async function list(companyId: string, range: PeriodRange) {
     const [company, rows, employees, branches] = await Promise.all([
@@ -88,59 +161,50 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (a
   app.post('/punches', {
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     schema: { body: CreatePunchRequestSchema, response: { 201: PunchSchema } },
-    preHandler: async (req, reply) => {
-      if (req.headers['x-device-token'] === undefined) await app.authenticate(req, reply);
-    },
+    preHandler: authenticatePunch,
   }, async (req, reply) => {
-    const { type, lat, lng, accuracy, employeeNumber } = req.body;
-    const deviceToken = req.headers['x-device-token'];
+    const { type, lat, lng, accuracy, employeeNumber, faceProof } = req.body;
+    const location = { type, lat, lng, accuracy };
+    let face: { profileId: string; employeeId: string; subject: string; result: FaceDecision } | undefined;
+    if (biometrics) {
+      const source = await locateEmployee(db, req, employeeNumber);
+      const { employee, subject } = source;
+      const initialGps = evaluatePunchGeofence({
+        ...location, branch: branchForGps(employee.branch), now: new Date(), recentPunches: [],
+      });
+      if (initialGps.status === 'OK') {
+        if (!faceProof) throw app.httpErrors.badRequest('Completa la verificación facial antes de checar');
+        const owner = { companyId: employee.companyId, employeeId: employee.id };
+        const profile = await db.faceProfile.findUnique({ where: owner, select: { id: true, model: true, sealed: true } });
+        if (!profile || profile.model !== faceModel) throw app.httpErrors.conflict('Pide a RH que registre tu rostro antes de checar');
+        const where = { id: faceProof.challengeId, ...owner, subject, profileId: profile.id, expiresAt: { gt: new Date() } };
+        const challenge = await db.faceChallenge.findFirst({ where, select: { turn: true } });
+        if (!challenge || (challenge.turn !== 'LEFT' && challenge.turn !== 'RIGHT') ||
+            (await db.faceChallenge.deleteMany({ where })).count !== 1) {
+          throw app.httpErrors.conflict('El reto facial caducó o ya se usó. Inicia uno nuevo');
+        }
+        let samples;
+        try {
+          samples = await biometrics.analyzer.analyze(faceProof.frames.map((image) => Buffer.from(image, 'base64')));
+        } catch {
+          throw app.httpErrors.serviceUnavailable('No se pudo completar el análisis facial. Intenta de nuevo');
+        }
+        const [front, turned, returned] = samples;
+        const result = front && turned && returned
+          ? verifyFace([front, turned, returned], biometrics.vault.open({ ...owner, model: faceModel }, profile.sealed), challenge.turn)
+          : { status: 'REJECTED' as const, reason: 'FACE_LIVENESS_FAILED' as const, score: null, liveness: 0 };
+        face = { profileId: profile.id, employeeId: employee.id, subject, result };
+      }
+    }
 
     // El aislamiento serializable impide aceptar dos registros simultáneos
     // que hayan leído el mismo historial del empleado.
     for (let attempt = 1; ; attempt++) {
       try {
         const punch = await db.$transaction(async (tx) => {
-          let employee;
-          let deviceId: string | null = null;
-          if (deviceToken !== undefined) {
-            if (req.headers.authorization || typeof deviceToken !== 'string' ||
-                !/^[A-Za-z0-9_-]{43}$/.test(deviceToken)) {
-              throw app.httpErrors.unauthorized('Credencial de dispositivo inválida');
-            }
-            const device = await tx.device.findUnique({
-              where: { tokenHash: hashDeviceToken(deviceToken), active: true },
-            });
-            if (!device) throw app.httpErrors.unauthorized('Credencial de dispositivo inválida');
-            if (!employeeNumber) throw app.httpErrors.badRequest('Indica el número de empleado');
-            employee = await tx.employee.findFirst({
-              where: { companyId: device.companyId, branchId: device.branchId, number: employeeNumber, active: true },
-              include: { branch: true },
-            });
-            deviceId = device.id;
-          } else {
-            const account = await tx.user.findUnique({
-              where: {
-                id: req.user.sub, companyId: req.user.companyId, active: true, role: 'EMPLOYEE',
-                credentialVersion: req.user.cv ?? 0, temporaryPasswordExpiresAt: null,
-              },
-              select: { employeeId: true },
-            });
-            if (!account?.employeeId) throw app.httpErrors.forbidden('La cuenta no tiene un empleado activo asociado');
-            employee = await tx.employee.findFirst({
-              where: { id: account.employeeId, companyId: req.user.companyId, active: true },
-              include: { branch: true },
-            });
-          }
-          if (!employee || !employee.branch.active || employee.companyId !== employee.branch.companyId) {
-            throw app.httpErrors.notFound('Empleado o sucursal no disponibles');
-          }
-
+          const { employee, deviceId, subject } = await locateEmployee(tx, req, employeeNumber);
           const now = new Date();
-          const branch = {
-            ...employee.branch,
-            lat: employee.branch.lat.toNumber(),
-            lng: employee.branch.lng.toNumber(),
-          };
+          const branch = branchForGps(employee.branch);
           const history = await tx.punch.findMany({
             where: {
               employeeId: employee.id, companyId: employee.companyId, status: { not: 'REJECTED' },
@@ -152,9 +216,23 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (a
             branch, lat, lng, accuracy, type, now,
             recentPunches: history.map((p) => ({ ...p, lat: p.lat.toNumber(), lng: p.lng.toNumber() })),
           });
-          const result = gps.status === 'OK'
-            ? { ...gps, status: 'REVIEW' as const, reason: 'BIOMETRY_PENDING' }
-            : gps;
+          let result = { ...gps, faceScore: null as number | null, livenessScore: null as number | null };
+          if (gps.status === 'OK') {
+            if (biometrics) {
+              const activeProfile = face && await tx.faceProfile.findUnique({
+                where: { employeeId: employee.id, companyId: employee.companyId }, select: { id: true },
+              });
+              if (!face || face.employeeId !== employee.id || face.subject !== subject || activeProfile?.id !== face.profileId) {
+                throw app.httpErrors.conflict('La identidad cambió o aún no está verificada. Inicia otro reto facial');
+              }
+              result = {
+                distanceM: gps.distanceM, status: face.result.status, reason: face.result.reason,
+                faceScore: face.result.score, livenessScore: face.result.liveness,
+              };
+            } else {
+              result = { ...result, status: 'REVIEW', reason: 'BIOMETRY_PENDING' };
+            }
+          }
           const row = await tx.punch.create({
             data: {
               ...result, companyId: employee.companyId, employeeId: employee.id, branchId: branch.id,

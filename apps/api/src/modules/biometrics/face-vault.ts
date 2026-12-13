@@ -16,10 +16,19 @@ export class FaceVault {
     if (embeddings.length < 3 || embeddings.length > 5) throw new Error('Se requieren de tres a cinco descriptores faciales');
     const normalized = embeddings.map(normalizeEmbedding);
     if (normalized.some((item) => item === null)) throw new Error('Descriptor facial inválido');
+    return this.encrypt(aad(identity), Buffer.from(JSON.stringify(normalized), 'utf8'));
+  }
+
+  sealReference(identity: FaceIdentity, jpeg: Buffer) {
+    if (jpeg.length > 180_000 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error('Foto de referencia inválida');
+    return this.encrypt(Buffer.concat([Buffer.from('photo:'), aad(identity)]), jpeg);
+  }
+
+  private encrypt(context: Buffer, plaintext: Buffer) {
     const nonce = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.key, nonce);
-    cipher.setAAD(aad(identity));
-    const data = Buffer.concat([cipher.update(JSON.stringify(normalized), 'utf8'), cipher.final()]);
+    cipher.setAAD(context);
+    const data = Buffer.concat([cipher.update(plaintext), cipher.final()]);
     return Buffer.concat([Buffer.from([1]), nonce, cipher.getAuthTag(), data]);
   }
 

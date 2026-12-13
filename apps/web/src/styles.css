@@ -42,6 +42,7 @@ input, select { min-width: 0; max-width: 100%; min-height: 44px; padding: .65rem
 .segments button, .panel-nav button, .text-button { min-height: 44px; color: var(--muted); background: transparent; border: 0; border-radius: 7px; padding: .55rem .7rem; font: inherit; cursor: pointer; }
 .segments button[aria-pressed="true"], .panel-nav button[aria-current="page"] { background: #345248; color: var(--text); font-weight: 700; }
 .check-button { min-height: 56px; }
+.face-preview { display: block; width: 100%; max-width: 32rem; aspect-ratio: 4 / 3; object-fit: contain; background: #081715; border-radius: 8px; transform: scaleX(-1); }
 .text-button { text-decoration: underline; }
 .feedback { display: grid; gap: .35rem; border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem; overflow-wrap: anywhere; }
 .feedback.error { border-color: #a85750; }

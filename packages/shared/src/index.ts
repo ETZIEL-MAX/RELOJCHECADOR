@@ -3,6 +3,7 @@ export * from './auth.js';
 export * from './org.js';
 export * from './schedules.js';
 export * from './attendance.js';
+export * from './biometrics.js';
 export * from './payroll.js';
 export * from './payroll-export.js';
 export * from './fiscal.js';

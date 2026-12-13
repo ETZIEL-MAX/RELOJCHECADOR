@@ -215,6 +215,35 @@ enum PunchStatus {
   REVIEW
 }
 
+model FaceProfile {
+  id            String   @id @default(uuid()) @db.Uuid
+  employeeId    String   @unique @db.Uuid
+  companyId     String   @db.Uuid
+  model         String
+  sealed        Bytes
+  referencePhoto Bytes
+  noticeVersion String
+  enrolledAt    DateTime @default(now()) @db.Timestamptz
+  enrolledBy    String   @db.Uuid
+
+  @@index([companyId])
+  @@map("att_face_profiles")
+}
+
+model FaceChallenge {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  employeeId  String   @db.Uuid
+  profileId   String   @db.Uuid
+  subject     String
+  turn        String
+  expiresAt   DateTime @db.Timestamptz
+
+  @@index([expiresAt])
+  @@index([companyId, employeeId, subject])
+  @@map("att_face_challenges")
+}
+
 model Punch {
   id            String      @id @default(uuid()) @db.Uuid
   companyId     String      @db.Uuid
