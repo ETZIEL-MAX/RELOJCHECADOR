@@ -309,8 +309,36 @@ Como el navegador exige **HTTPS** para habilitar cámara y GPS, el acceso extern
 4. **VPN privada (Tailscale / WireGuard):** acceso cifrado sin exponer puertos públicos para equipos con la VPN activa.
 
 ### 3. Respaldos y mantenimiento
-- **Respaldo diario automatizado:** `compose.backup.yaml` cifra con age el `pg_dump` comprimido de PostgreSQL y lo guarda en un directorio externo configurado. Redis conserva las colas en su propio volumen. Verificar periódicamente la restauración en una base aislada.
-- **Secretos de servidor:** archivo `.env` exclusivo del servidor físico (`JWT_SECRET`, `BIOMETRIC_KEY`, `POSTGRES_PASSWORD`) fuera de Git y con rotación controlada.
+- **Respaldo diario automatizado:** `compose.backup.yaml` cifra con age la instantánea de la base de datos y la guarda en un directorio externo configurado. Verificar periódicamente la restauración en una base aislada.
+- **Secretos de servidor:** archivo `.env` exclusivo del servidor físico (`JWT_SECRET`, `BIOMETRIC_KEY`) fuera de Git y con rotación controlada.
+
+---
+
+## 9 ter. Continuidad ante cortes de luz o internet: cero pérdida de registros, token único por checada e interfaz muy simple
+
+Diseño para que **ninguna checada se pierda ni se duplique**, incluso si el servidor físico de la oficina se queda sin luz o sin internet durante horas o días (por ejemplo, todo un fin de semana o puente), y para que cualquier trabajador lo use sin confusión.
+
+### 1. Persistencia prolongada en el celular y tablet («cero pérdida de registros»)
+- **Escritura local primero (*Write-Ahead Local Queue* en `IndexedDB`):** en cuanto el empleado pulsa el botón de checar, el registro se guarda **primero en `IndexedDB`** del dispositivo antes de intentar hablar con el servidor, solicitando `navigator.storage.persist()` para que Android/iOS no limpie el almacenamiento local.
+- **Retención larga sin caducidad destructiva:** se elimina el borrado automático a las 24 h. La checada permanece guardada en el celular **todo el tiempo necesario (30+ días) hasta recibir confirmación explícita (`ACK` HTTP `200`/`201`) del servidor**. Si una checada tarda varios días en llegar, jamás se descarta sola: entra al servidor marcada en `REVIEW` para validación de RH.
+- **Arranque 100 % en frío con el servidor apagado:** el Service Worker precachea toda la PWA y el navegador conserva en caché local el último perfil válido del empleado o tablet (`user`, `capabilities`, `optionalModules` y catálogo de `clientSites`). Así el trabajador puede abrir el ícono de la app y checar aunque el servidor lleve días apagado.
+- **Detección real de servidor caído (no solo `navigator.onLine`):** si el empleado sí tiene datos 4G pero el servidor de la oficina no tiene luz o internet (timeout corto de red o error `502`/`503`/`504` de Cloudflare Tunnel), la app **no falla**: deja la checada asegurada en la cola local y programa su envío automático.
+- **Soporte también en tablets con batería y respaldo de emergencia:** las tablets vinculadas (`deviceToken`) también pueden encolar checadas locales con número de empleado + GPS (+ captura comprimida opcional). Además, si un celular se va a cambiar o reparar antes de que vuelva el servidor, incluye una opción discreta de **descargar respaldo `.json` firmado** de sus checadas pendientes.
+- **Durabilidad en el servidor físico:** SQLite opera con `WAL` + `PRAGMA synchronous = FULL` en producción para que un apagón brusco a mitad de segundo tampoco pierda ni corrompa ninguna checada ya confirmada.
+
+### 2. Token único por checada (idempotencia exacta sin duplicados)
+- **Token único generado en el origen (`punchToken` / `offlineId`):** cada intento de checada genera en el dispositivo un `UUID v4` criptográfico (`crypto.randomUUID()`) en el momento exacto del toque, válido tanto para envíos en línea como fuera de línea.
+- **Reintentos 100 % seguros (*at-least-once delivery* + *exactly-once storage*):** si la petición llegó al servidor pero la red se cortó antes de recibir la respuesta, o si el celular reintenta 10 veces al volver la luz, siempre viaja con **el mismo `offlineId`**.
+- **Candado único en base de datos:** índice `UNIQUE (companyId, employeeId, offlineId)` (y `UNIQUE (companyId, deviceId, offlineId)` para tablets). Cuando el servidor recibe un `offlineId` ya registrado, **no crea otra checada ni devuelve error**: responde con el mismo recibo original confirmado, y recién con ese `ACK` el celular limpia el pendiente de su cola.
+- **Sincronización sola en segundo plano y hora real en prenómina:** la cola intenta vaciarse sola al detectar red (`online`), al abrir o desbloquear la app (`visibilitychange` / `focus`), mediante *Background Sync* y con reintentos periódicos con *exponential backoff* (con *jitter* para no saturar el servidor cuando vuelve la luz y sincronizan todos a la vez). Cada registro conserva `offlineCapturedAt` (hora real del clic + delta monotónico anti-alteración de reloj) y `at` (hora de recepción); una vez aprobado por RH, el cálculo de incidencias y prenómina toma **`offlineCapturedAt`** para no marcar retardos falsos causados por el apagón.
+
+### 3. Interfaz gráfica ultra simple (cero fricción para el trabajador y RH)
+- **Una sola acción principal gigante en `/checador`:** pantalla limpia, con tipografía grande y alto contraste, centrada en **un único botón primario** con el movimiento que toca según su historial del día (*«Registrar Entrada»*, *«Salir a comer»*, *«Regresar de comer»*, *«Registrar Salida»*), dejando *«Cambiar tipo de registro»* como selector secundario plegado.
+- **Semáforo humano de 3 estados (sin jerga técnica ni alertas alarmistas):**
+  1. **Verde — «Listo, registrada en la empresa»:** confirmada por el servidor, con hora clara.
+  2. **Ámbar — «Guardada segura en tu celular · Se enviará sola»:** cuando no hay internet o el servidor no tiene luz. Muestra una barra tranquila (*«1 checada guardada en tu celular · No necesitas volver a checar»*) que bloquea toques repetidos accidentales por nerviosismo.
+  3. **Rojo — «Falta ubicación o estás fuera de zona»:** solo cuando el trabajador debe corregir algo en ese momento, explicado en una frase sencilla.
+- **Panel RH simplificado para después de un apagón:** tarjeta destacada *«Checadas recibidas tras reconexión»* que muestra hora real capturada, ubicación en mapa y botón de **Aprobar seleccionadas en 1 clic** cuando el GPS coincide con la sucursal o ruta.
 
 ---
 
@@ -395,7 +423,8 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [x] Purga de coordenadas exactas de checadas en periodos cerrados y auditados con más de 90 días
 - [x] Sesión web con cookie `HttpOnly` y revocación en el servidor al salir
 - [x] MFA obligatorio en producción para administración y RH, con TOTP y códigos de recuperación de un solo uso
-- [ ] Despliegue en servidor físico local (sección 9 bis): IP local fija, HTTPS vía Cloudflare Tunnel (o puertos + DDNS), UPS y respaldo diario automatizado (`pg_dump` fuera del equipo)
+- [ ] Despliegue en servidor físico local (sección 9 bis): IP local fija, HTTPS vía Cloudflare Tunnel (o puertos + DDNS), UPS y respaldo diario automatizado fuera del equipo
+- [ ] Continuidad total sin luz/internet e interfaz simple (sección 9 ter): cola local *write-ahead* en `IndexedDB` sin caducidad de 24 h (`storage.persist()`), arranque en frío de la PWA con servidor apagado, fallback ante `502`/`503`/timeout, token único `offlineId` en toda checada para idempotencia sin duplicados, hora real `offlineCapturedAt` en prenómina al aprobar RH, `PRAGMA synchronous = FULL` e interfaz de 1 botón gigante con semáforo claro
 - [ ] Seguridad avanzada (sección 6 bis): revocación real en `/auth/logout`, cookies `HttpOnly` + MFA (TOTP) para `ADMIN`/`HR`, autolimpieza en tablet (5 s), auditoría de descargas sensibles y purga programada de coordenadas GPS exactas (> 90 días)
 - [ ] Multiempresa completa con aislamiento por `companyId` en cada consulta + Row-Level Security (RLS) en PostgreSQL
 - [ ] (Opcional) Timbrado CFDI de nómina con un PAC
@@ -414,6 +443,7 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 4. **Salida de nómina seleccionable:** CONTPAQi Nóminas, Aspel NOI, o nómina completa calculada por nosotros sin timbrar (sección 8 bis). El objetivo es que RH no calcule nada a mano.
 5. **Privacidad y cero archivos basura en biometría/seguridad (sección 6 bis):** solo se guarda **1 foto de referencia cifrada (AES-256-GCM)** por empleado; las tomas extra de enrolamiento y las fotos de cada checada se procesan en memoria y se eliminan de inmediato (salvo retención temporal cifrada si una checada cae en `REVIEW`). Incluye consentimiento expreso LFPDPPP (`PrivacyConsent`), borrado automático al dar de baja, purga de coordenadas GPS exactas tras cierre, revocación real de sesión, MFA para `ADMIN`/`HR`, autolimpieza en tablets compartidas, auditoría de descargas y RLS en PostgreSQL.
 6. **Operación flexible opcional para dispositivos fijos/no fijos, vendedores en campo y comida (sección 6 ter):** en el panel se puede elegir qué dispositivos son **fijos (`FIXED`)** y cuáles **no fijos (`MOBILE`)**, asignar modalidad por empleado (`FIXED_BRANCH`, `MULTI_BRANCH` o `FIELD_SALES`), controlar checadas y exceso/omisión de **horario de comida (`BREAK_OUT`/`BREAK_IN`)** en `PayrollRuleSet`, y activar como módulos opcionales visitas a clientes con mapa del día, cola Offline PWA, detección de Fake GPS, horarios flexibles, comisiones/viáticos y alertas móviles para supervisores.
-7. **Servidor físico local fijo (sección 9 bis):** opción oficial de despliegue en servidor físico propio con `compose.production.yaml`, IP fija, UPS, respaldo diario automatizado de PostgreSQL y exposición segura por HTTPS (Cloudflare Tunnel para vendedores en campo sin abrir puertos, DDNS o certificado interno en red local).
+7. **Servidor físico local fijo (sección 9 bis):** opción oficial de despliegue en servidor físico propio con `compose.production.yaml`, IP fija, UPS, respaldo diario automatizado cifrado y exposición segura por HTTPS (Cloudflare Tunnel para vendedores en campo sin abrir puertos, DDNS o certificado interno en red local).
+8. **Cero pérdida de checadas ante apagones/falta de internet e interfaz muy simple (sección 9 ter):** cada checada se escribe primero en el celular/tablet con un **token único (`offlineId` UUID)** y se conserva localmente por tiempo prolongado (sin borrarse a las 24 h) hasta recibir confirmación del servidor, evitando tanto pérdidas como duplicados por reintentos. Funciona incluso abriendo la PWA en frío con el servidor apagado, usa la hora real capturada al aprobar RH en prenómina y simplifica la interfaz a un botón principal claro con semáforo de estado («Registrada», «Guardada en tu celular, se enviará sola», «Revisa ubicación»).
 
 Pendiente: cuántos empleados y sucursales se esperan, para saber cuándo separar `face-service`.
