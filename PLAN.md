@@ -306,7 +306,7 @@ Como el navegador exige **HTTPS** para habilitar cámara y GPS, el acceso extern
 4. **VPN privada (Tailscale / WireGuard):** acceso cifrado sin exponer puertos públicos para equipos con la VPN activa.
 
 ### 3. Respaldos y mantenimiento
-- **Respaldo diario automatizado:** `pg_dump` comprimido de PostgreSQL (volúmenes `postgres_data` y `redis_data`) guardado fuera del equipo (disco USB externo o nube cifrada) con verificación periódica de restauración.
+- **Respaldo diario automatizado:** `compose.backup.yaml` cifra con age el `pg_dump` comprimido de PostgreSQL y lo guarda en un directorio externo configurado. Redis conserva las colas en su propio volumen. Verificar periódicamente la restauración en una base aislada.
 - **Secretos de servidor:** archivo `.env` exclusivo del servidor físico (`JWT_SECRET`, `BIOMETRIC_KEY`, `POSTGRES_PASSWORD`) fuera de Git y con rotación controlada.
 
 ---
@@ -337,7 +337,7 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 
 **Fase 0. Base (1 semana)**
 - [x] Monorepo con pnpm, TypeScript, ESLint, Vitest
-- [ ] Docker Compose con Postgres (pgvector), Redis, api, worker y web
+- [x] Docker Compose con Postgres (pgvector), Redis, api, worker y web
 - [x] Prisma, migraciones y seed (1 empresa, 1 sucursal, 3 empleados y un horario)
 - [x] `auth` con JWT y roles
 
@@ -388,6 +388,8 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 
 **Fase 5. Producción**
 - [x] Empaquetado base (`Dockerfile`, `compose.production.yaml`, `deploy/Caddyfile` con HTTPS)
+- [x] Respaldo cifrado de PostgreSQL y restauración verificados localmente
+- [x] Purga de coordenadas exactas de checadas en periodos cerrados y auditados con más de 90 días
 - [ ] Despliegue en servidor físico local (sección 9 bis): IP local fija, HTTPS vía Cloudflare Tunnel (o puertos + DDNS), UPS y respaldo diario automatizado (`pg_dump` fuera del equipo)
 - [ ] Seguridad avanzada (sección 6 bis): revocación real en `/auth/logout`, cookies `HttpOnly` + MFA (TOTP) para `ADMIN`/`HR`, autolimpieza en tablet (5 s), auditoría de descargas sensibles y purga programada de coordenadas GPS exactas (> 90 días)
 - [ ] Multiempresa completa con aislamiento por `companyId` en cada consulta + Row-Level Security (RLS) en PostgreSQL

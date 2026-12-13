@@ -8,6 +8,8 @@ Desde **Empleados → Registro facial**, RH registra la versión del aviso acept
 
 En **Registrar checada**, concede acceso a la cámara y al GPS. Sigue el reto de movimiento que indica la pantalla. En tablet, introduce primero el número de empleado. El servidor aplica la geocerca de la sucursal y verifica las capturas mediante Human en WASM. Las fotos de la checada se procesan en memoria. Las coincidencias dudosas aparecen en la bandeja de RH con su resultado de verificación.
 
+Si RH activa **Cola sin conexión**, un empleado con el checador abierto puede guardar una checada con GPS mientras pierde la conexión. El navegador conserva los datos de la cola de esa cuenta en IndexedDB. Al reconectar, la API vuelve a aplicar la geocerca y envía la checada a revisión de RH. La cola admite hasta 24 horas y se registra tanto la hora del intento como la hora de recepción.
+
 En **Prenómina**, selecciona las fechas de una semana completa según la configuración de la empresa, o los días 1 a 15 o 16 al fin de mes para una quincena. Calcula la vista previa, resuelve checadas e incidencias pendientes y confirma el cierre. El Excel del cierre conserva las cifras, incidencias y reglas guardadas al cerrar. Si RH necesita corregir una incidencia del periodo, debe reabrirlo e indicar el motivo.
 
 En **Exportación**, selecciona CONTPAQi Nóminas o Aspel NOI, ajusta la hoja, el orden de columnas y las claves de los conceptos al catálogo de tu empresa. Usa una copia XLSX del archivo de ejemplo de tu instalación para validar los encabezados. Si el ejemplo original es XLS, guarda una copia como XLSX. Al activar el modo, el próximo cierre conserva la versión de la plantilla y habilita la descarga de movimientos. El cierre se bloquea si hay movimientos con conceptos sin mapear. Antes del primer uso, prueba la importación en la instalación de destino y comprueba las unidades, claves e importes. El cálculo interno completo sigue en desarrollo.
@@ -32,7 +34,36 @@ Para activar la biometría, genera `BIOMETRIC_KEY` con el comando de `.env.examp
 
 El seed crea la empresa y usuarios de demostración; usa `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` para entrar como administrador. También crea `rh@demo.mx` y `ana@demo.mx` con la misma contraseña inicial. El seed es idempotente y no actualiza contraseñas de usuarios existentes.
 
-Compose solo ejecuta las dependencias locales; la API, el worker y la web se ejecutan en el equipo. PostgreSQL y Redis se publican únicamente en localhost y sus datos se conservan en volúmenes al detener los contenedores con `docker compose down`. Si cambias las credenciales de PostgreSQL después de crear el volumen, debes actualizar también el usuario en la base de datos existente.
+El Compose de desarrollo ejecuta PostgreSQL y Redis en localhost. Sus volúmenes se conservan al detener los contenedores con `docker compose down`. Si cambias la contraseña después de crear el volumen, actualiza también la credencial del usuario dentro de PostgreSQL.
+
+## Servidor físico
+
+1. Reserva una IP local para el servidor. Configura el arranque automático del equipo y de Docker y conecta el equipo a un UPS.
+2. Crea un `.env` exclusivo para el servidor. Configura `RELOCHECADOR_SITE` con el dominio del sitio, `CORS_ORIGIN` con el origen HTTPS que usarán los empleados y genera `JWT_SECRET` y `BIOMETRIC_KEY`. En `DATABASE_URL` usa el host `postgres` y las credenciales de ese entorno.
+3. Ejecuta `docker compose -f compose.production.yaml up -d --build --wait`. Compose aplica las migraciones antes de arrancar la API. Caddy sirve la PWA y la API bajo el mismo origen. Verifica `/ready` y la pantalla `/checador` desde una tablet y un celular.
+
+Con un dominio público directo, apunta su DNS al servidor y configura el acceso a los puertos HTTP y HTTPS. Para acceso en red local con certificados internos, configura `tls internal` en el sitio Caddy e instala su CA en cada dispositivo autorizado. Con Cloudflare Tunnel ejecutado en el mismo host, puedes usar `HTTP_BIND=127.0.0.1:8088`, `HTTPS_BIND=127.0.0.1:8448` y un sitio Caddy como `http://asistencia.ejemplo.mx`. En el túnel, publica `asistencia.ejemplo.mx` y apunta el origen a `http://127.0.0.1:8088`. Para la PWA conserva `CORS_ORIGIN=https://asistencia.ejemplo.mx`. [Configurar Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/)
+
+### Respaldos de PostgreSQL
+
+Genera un par de claves con `age-keygen -o restauracion.agekey` en el equipo de recuperación. Entrega al servidor solo la clave pública `age1…` como `BACKUP_RECIPIENT`. Monta el disco de respaldo y crea un directorio en él. Define su ruta absoluta como `BACKUP_DIRECTORY`. Opcionalmente cambia `BACKUP_HOUR` (por defecto `3`) y `BACKUP_TIMEZONE` (por defecto `America/Mexico_City`).
+
+```sh
+docker compose -f compose.production.yaml -f compose.backup.yaml up -d --build
+docker compose -f compose.production.yaml -f compose.backup.yaml run --rm backup once
+```
+
+El servicio escribe un archivo `relochecador-AAAA-MM-DD.dump.age` diario. Conserva la identidad privada de age y un respaldo de `BIOMETRIC_KEY` fuera del servidor. Para ensayar una recuperación, crea una base vacía e independiente en PostgreSQL 16 con pgvector disponible y ejecuta en Bash desde el equipo de recuperación:
+
+```bash
+set -o pipefail
+age -d -i restauracion.agekey relochecador-AAAA-MM-DD.dump.age |
+  pg_restore --single-transaction --no-owner --no-privileges --dbname="$RESTORE_DATABASE_URL"
+```
+
+Verifica en esa base las migraciones, empleados y checadas. El archivo contiene la base de PostgreSQL. Redis tiene su propio volumen persistente para las colas. [Restauración con pg_restore](https://www.postgresql.org/docs/16/app-pgrestore.html)
+
+El worker purga las coordenadas y la precisión GPS de checadas con más de 90 días que pertenecen a periodos cerrados y auditados desde hace más de 90 días. Conserva el estado y la distancia registrada. Las checadas pendientes de revisión conservan sus datos hasta resolverse.
 
 ## Comprobaciones
 
