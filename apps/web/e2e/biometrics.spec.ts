@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openSetting } from './panel-navigation.js';
 
 const inside = { latitude: 19.43262, longitude: -99.13321, accuracy: 12 };
 const outside = { latitude: 19.45, longitude: -99.133209, accuracy: 15 };
@@ -69,7 +70,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
 
   await page.goto('/login');
   await login(page, 'rh@demo.mx');
-  await page.getByRole('button', { name: 'Empleados' }).click();
+  await openSetting(page, 'Empleados');
   expect((await context.cookies()).find(({ name }) => name === 'relo-session')).toMatchObject({ httpOnly: true, sameSite: 'Strict' });
   await page.getByLabel('Cola sin conexión (Offline PWA)').check();
   await page.getByRole('button', { name: 'Guardar opciones' }).click();
@@ -86,7 +87,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await expect(page.getByText('Rostro registrado.')).toBeVisible();
   await page.getByRole('button', { name: 'Cerrar registro facial' }).click();
 
-  await page.getByRole('button', { name: 'Tablets' }).click();
+  await openSetting(page, 'Tablets');
   await page.getByLabel('Nombre').fill('Kiosco biométrico');
   await page.getByRole('combobox', { name: /Sucursal/ }).selectOption({ label: 'Matriz' });
   await page.getByRole('button', { name: 'Registrar tablet' }).click();
@@ -134,19 +135,19 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.getByLabel('Token de la tablet').fill(deviceToken);
   await page.getByRole('button', { name: 'Vincular tablet' }).click();
   await page.getByLabel('Número de empleado').fill('0001');
-  await page.getByLabel('Tipo de checada').selectOption('OUT');
+  await page.getByRole('button', { name: 'Salida', exact: true }).click();
   await capturePunch(page);
   await expect(page.getByRole('status')).toContainText('Aprobada');
   await expect(page.getByLabel('Número de empleado')).toBeEmpty();
   await expect(page.getByRole('status')).toHaveCount(0, { timeout: 7000 });
-  await expect(page.getByLabel('Tipo de checada')).toHaveValue('IN');
+  await expect(page.getByRole('button', { name: 'Entrada', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByRole('button', { name: 'Desvincular tablet' }).click();
   await page.getByRole('button', { name: 'Celular' }).click();
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
   await page.goto('/login');
   await login(page, 'rh@demo.mx');
-  await page.getByRole('button', { name: 'Empleados' }).click();
+  await openSetting(page, 'Empleados');
   await ana.getByRole('button', { name: 'Registro facial' }).click();
   await page.getByRole('button', { name: 'Eliminar registro facial' }).click();
   await page.getByRole('button', { name: 'Confirmar eliminación' }).click();

@@ -28,17 +28,14 @@ export function App() {
 
 function Home() {
   return (
-    <main className="center">
-      <h1>RELOchecador</h1>
-      <p className="muted">Asistencia, incidencias y prenómina</p>
-      <nav className="stack">
-        <Link className="btn primary" to="/checador">
-          Checar
-        </Link>
-        <Link className="btn" to="/panel">
-          Panel RH
-        </Link>
-      </nav>
+    <main className="center entry-page">
+      <section className="card stack entry-card">
+        <h1>RELOchecador</h1>
+        <nav className="stack" aria-label="Elige qué quieres hacer">
+          <Link className="btn primary" to="/checador">Registrar mi entrada o salida</Link>
+          <Link className="btn" to="/panel">Abrir el panel de RH</Link>
+        </nav>
+      </section>
     </main>
   );
 }
@@ -58,6 +55,7 @@ function Login() {
   const [params] = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [challenge, setChallenge] = useState<MfaChallenge>();
@@ -89,8 +87,8 @@ function Login() {
     }
   }
 
-  if (recovery) return <main className="center">
-    <section className="card stack">
+  if (recovery) return <main className="center entry-page">
+    <section className="card stack entry-card">
       <h1>Códigos de recuperación</h1>
       <p>Guárdalos en un lugar seguro. Cada código permite un acceso cuando no tengas tu app autenticadora.</p>
       <ul className="recovery-codes">{recovery.recoveryCodes?.map((item) => <li key={item}><code>{item}</code></li>)}</ul>
@@ -98,8 +96,8 @@ function Login() {
     </section>
   </main>;
 
-  if (challenge) return <main className="center">
-    <form className="card stack" onSubmit={onSubmit}>
+  if (challenge) return <main className="center entry-page">
+    <form className="card stack entry-card" onSubmit={onSubmit}>
       <h1>{challenge.setup ? 'Configura la verificación en dos pasos' : 'Verificación en dos pasos'}</h1>
       {challenge.setup && <>
         <p>Escanea el QR con tu app autenticadora.</p>
@@ -119,23 +117,28 @@ function Login() {
   </main>;
 
   return (
-    <main className="center">
-      <form className="card stack" onSubmit={onSubmit}>
+    <main className="center entry-page">
+      <form className="card stack entry-card" onSubmit={onSubmit}>
+        <Link className="wordmark" to="/">RELOchecador</Link>
         <h1>Iniciar sesión</h1>
+        <p className="muted">Usa el correo y la contraseña que te dio tu empresa.</p>
         <label>
           Correo
           <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </label>
-        <label>
-          Contraseña
+        <div className="stack password-field">
+          <label>Contraseña
           <input
-            type="password"
+            type={showPassword ? 'text' : 'password'}
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
           />
-        </label>
+          </label>
+          <button type="button" className="text-button" aria-pressed={showPassword}
+            onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? 'Ocultar clave' : 'Mostrar clave'}</button>
+        </div>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn primary" disabled={busy}>
           {busy ? 'Entrando…' : 'Entrar'}

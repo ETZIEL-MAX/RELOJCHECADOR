@@ -6,6 +6,7 @@ import {
 import { api } from './api.js';
 import { Feedback, Table, useAction, useRows } from './PanelUi.js';
 import { MobileAccountForm } from './MobileAccountForm.js';
+import { currentLocation } from './location.js';
 import { FaceEnrollmentForm } from './FaceEnrollmentForm.js';
 
 const BranchMap = lazy(() => import('./BranchMap.js'));
@@ -112,17 +113,26 @@ function BranchForm({ token, current, cancel, save }: {
   token: string; current: BranchDto | null; cancel: () => void; save: (row: BranchDto) => void;
 }) {
   const action = useAction();
+  const location = useAction();
   const [lat, setLat] = useState(current ? String(current.lat) : '');
   const [lng, setLng] = useState(current ? String(current.lng) : '');
   const [radius, setRadius] = useState(String(current?.radiusMeters ?? 100));
   const [mapOpen, setMapOpen] = useState(false);
   const latitude = decimal(lat, -90, 90);
   const longitude = decimal(lng, -180, 180);
+  function useMyLocation() {
+    void location.run(async () => {
+      const point = await currentLocation('Permite el acceso a la ubicación para centrar la sucursal.');
+      setLat(String(point.latitude));
+      setLng(String(point.longitude));
+      location.setMessage('Ubicación lista. Revisa los datos y guarda la sucursal.');
+    });
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void action.run(async () => {
-      if (latitude === null || longitude === null) throw new Error('Introduce coordenadas válidas.');
+      if (latitude === null || longitude === null) throw new Error('Usa tu ubicación o marca la sucursal en el mapa.');
       const draft = CreateBranchSchema.parse({
         name: form.get('name'), lat: latitude, lng: longitude, radiusMeters: Number(radius),
         maxAccuracyMeters: Number(form.get('accuracy')),
@@ -135,21 +145,29 @@ function BranchForm({ token, current, cancel, save }: {
   }
   return <form className="stack inline-form" onSubmit={submit}>
     <h3>{current ? `Editar ${current.name}` : 'Nueva sucursal'}</h3>
-    <div className="form-grid">
-      <label>Nombre<input name="name" defaultValue={current?.name} required maxLength={120} /></label>
-      <label>Latitud<input type="number" inputMode="decimal" min={-90} max={90} step="any" required value={lat} onChange={(e) => setLat(e.target.value)} /></label>
-      <label>Longitud<input type="number" inputMode="decimal" min={-180} max={180} step="any" required value={lng} onChange={(e) => setLng(e.target.value)} /></label>
-      <label>Radio en metros<input type="number" min={10} max={5000} required value={radius} onChange={(e) => setRadius(e.target.value)} /></label>
-      <label>Precisión máxima en metros<input name="accuracy" type="number" min={10} max={1000} required defaultValue={current?.maxAccuracyMeters ?? 100} /></label>
+    <label>Nombre<input name="name" defaultValue={current?.name} required maxLength={120} /></label>
+    <p>Elige dónde podrá checar tu personal.</p>
+    <div className="toolbar">
+      <button type="button" className="btn" disabled={location.pending || action.pending} onClick={useMyLocation}>
+        {location.pending ? 'Buscando ubicación…' : 'Usar mi ubicación'}</button>
+      <button type="button" className="btn" aria-expanded={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
+        {mapOpen ? 'Ocultar mapa' : 'Elegir ubicación en el mapa'}</button>
     </div>
-    <div><button type="button" className="btn" aria-expanded={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
-      {mapOpen ? 'Ocultar mapa' : 'Elegir ubicación en el mapa'}
-    </button></div>
+    <Feedback error={location.error} message={location.message} />
     {mapOpen && <Suspense fallback={<p role="status">Cargando mapa…</p>}>
-      <p className="muted">Pulsa un punto del mapa para centrar la geocerca.</p>
+      <p className="muted">Toca el mapa para marcar la sucursal. El círculo muestra el área permitida.</p>
       <BranchMap lat={latitude} lng={longitude} radius={decimal(radius, 10, 5000) ?? 0}
         onPick={(nextLat, nextLng) => { setLat(String(nextLat)); setLng(String(nextLng)); }} />
     </Suspense>}
+    <details className="form-disclosure">
+      <summary>Coordenadas y distancia permitida</summary>
+      <div className="form-grid">
+        <label>Latitud<input type="number" inputMode="decimal" min={-90} max={90} step="any" value={lat} onChange={(e) => setLat(e.target.value)} /></label>
+        <label>Longitud<input type="number" inputMode="decimal" min={-180} max={180} step="any" value={lng} onChange={(e) => setLng(e.target.value)} /></label>
+        <label>Radio en metros<input type="number" min={10} max={5000} value={radius} onChange={(e) => setRadius(e.target.value)} /></label>
+        <label>Precisión máxima en metros<input name="accuracy" type="number" min={10} max={1000} defaultValue={current?.maxAccuracyMeters ?? 100} /></label>
+      </div>
+    </details>
     {current && <label className="check-label"><input type="checkbox" name="active" defaultChecked={current.active} />Sucursal activa</label>}
     <Feedback error={action.error} />
     <SaveBar busy={action.pending} cancel={cancel} />
@@ -181,7 +199,7 @@ export function Employees({ token }: { token: string }) {
     {account && <MobileAccountForm key={account.id} token={token} employee={account} close={() => selectAccount(undefined)} />}
     {face && <FaceEnrollmentForm key={face.id} token={token} employee={face} close={() => selectFace(undefined)} />}
     {employees?.length === 0 && <p className="muted">No hay empleados registrados.</p>}
-    {Boolean(employees?.length) && <Table columns={['Número', 'Nombre', 'Modalidad', 'Sucursal', 'Horario', 'Periodicidad', 'Estado', 'Acciones']}>
+    {Boolean(employees?.length) && <Table mobileCards columns={['Número', 'Nombre', 'Modalidad', 'Sucursal', 'Horario', 'Periodicidad', 'Estado', 'Acciones']}>
       {employees?.map((row) => <tr key={row.id}>
         <td>{row.number}</td><td>{row.name}</td>
         <td>{workModeLabels[row.workMode ?? 'FIXED_BRANCH']}</td>

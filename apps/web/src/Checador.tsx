@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router';
 import {
-  PunchTypeSchema,
   type ClientSiteDto,
   type CreatePunchRequest,
   type FaceChallenge,
@@ -13,6 +12,7 @@ import { useAuth } from './auth.js';
 import { FaceCapture } from './FaceCapture.js';
 import { useRows } from './PanelUi.js';
 import { listOfflinePunches, removeOfflinePunch, saveOfflinePunch } from './offline-punches.js';
+import { currentLocation } from './location.js';
 
 const deviceKey = 'relochecador.device';
 export const punchLabels: Record<PunchType, string> = {
@@ -40,22 +40,11 @@ const reasons: Record<string, string> = {
   FACE_MATCH_UNCERTAIN: 'La coincidencia facial requiere revisión de RH.',
 };
 export const punchReason = (reason: string | null) => reason ? reasons[reason] ?? 'Consulta el registro con RH.' : '';
+const usualPunches = ['IN', 'OUT'] as const;
+const mealPunches = ['BREAK_OUT', 'BREAK_IN'] as const;
+const visitPunches = ['VISIT_IN', 'VISIT_OUT'] as const;
 
-function locate(): Promise<GeolocationCoordinates> {
-  return new Promise((resolve, reject) => {
-    if (!window.isSecureContext || !navigator.geolocation) {
-      reject(new Error('La ubicación requiere HTTPS y un navegador compatible.'));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => resolve(coords),
-      (error) => reject(new Error(error.code === 1
-        ? 'Permite el acceso a la ubicación para registrar tu checada.'
-        : 'No se pudo obtener tu ubicación. Comprueba el GPS e inténtalo de nuevo.')),
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
-    );
-  });
-}
+const locate = () => currentLocation('Permite el acceso a la ubicación para registrar tu checada.');
 
 export function Checador() {
   const { user, token, loading, logout, logoutError, signingOut } = useAuth();
@@ -74,12 +63,14 @@ export function Checador() {
   const syncing = useRef(false);
   const [syncMessage, setSyncMessage] = useState('');
   const [result, setResult] = useState<PunchDto | null>(null);
+  const resultPanel = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [capture, setCapture] = useState<{ challenge: FaceChallenge; input: CreatePunchRequest; credentials: PunchCredentials }>();
   const locked = busy || Boolean(capture);
 
   const isVisit = type === 'VISIT_IN' || type === 'VISIT_OUT';
+  const showVisits = tablet || Boolean(options?.fieldVisits);
   const owner = !tablet && token && user?.role === 'EMPLOYEE' ? `${user.companyId}:${user.id}` : null;
   const canQueue = Boolean(owner && options?.offlineQueue);
 
@@ -152,10 +143,20 @@ export function Checador() {
     return () => window.clearTimeout(timer);
   }, [tablet, result, error]);
 
+  useEffect(() => {
+    if (result) resultPanel.current?.scrollIntoView({ block: 'nearest' });
+  }, [result]);
+
   function changeMode(next: boolean) {
     setTablet(next);
+    setType('IN');
     setError('');
     setResult(null);
+  }
+
+  function punchChoice(value: PunchType) {
+    return <button key={value} type="button" className="punch-choice" aria-pressed={type === value} disabled={busy}
+      onClick={() => setType(value)}>{punchLabels[value]}</button>;
   }
 
   function pair(event: FormEvent) {
@@ -246,14 +247,21 @@ export function Checador() {
       <div className="station-wrap">
         <Link className="wordmark" to="/">RELOchecador</Link>
         <section className="card station-card">
-          <h1>Registrar checada</h1>
-          <div className="segments" role="group" aria-label="Dispositivo">
-            <button type="button" aria-pressed={!tablet} disabled={locked} onClick={() => changeMode(false)}>Celular</button>
-            <button type="button" aria-pressed={tablet} disabled={locked} onClick={() => changeMode(true)}>Tablet de sucursal</button>
-          </div>
+          <header className="station-heading">
+            <h1>Registrar checada</h1>
+            {!tablet && user?.role === 'EMPLOYEE' && <p className="muted">{user.name}</p>}
+          </header>
+          {result && (
+            <div ref={resultPanel} role="status" className={`feedback status-${result.status.toLowerCase()}`}>
+              <strong>{punchStatuses[result.status]}</strong>
+              <span>{punchLabels[result.type]} · {new Date(result.at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</span>
+              {result.reason && <span>{punchReason(result.reason)}</span>}
+            </div>
+          )}
 
           {tablet && !deviceToken ? (
             <form className="stack" onSubmit={pair}>
+              <p>Si esta tablet es de la empresa, pega el código que te dio RH.</p>
               <label>Token de la tablet
                 <input type="password" autoComplete="off" required value={deviceDraft} onChange={(e) => setDeviceDraft(e.target.value)} />
               </label>
@@ -262,7 +270,7 @@ export function Checador() {
           ) : !tablet && loading ? <p role="status">Cargando sesión…</p>
             : !tablet && user?.role !== 'EMPLOYEE' ? (
               <div className="stack">
-                <p>Inicia sesión con tu cuenta de empleado.</p>
+                <p>Entra con el correo y la contraseña que te dio tu empresa.</p>
                 {user
                   ? <button className="btn" disabled={signingOut} onClick={logout}>Cerrar sesión de {user.name}</button>
                   : <Link className="btn primary" to="/login?destino=checador">Iniciar sesión</Link>}
@@ -271,17 +279,18 @@ export function Checador() {
               poses={['Mira de frente', capture.challenge.turn === 'LEFT' ? 'Gira el rostro hacia tu izquierda' : 'Gira el rostro hacia tu derecha', 'Vuelve a mirar de frente']}
               onComplete={(frames) => void finishCapture(frames)} onCancel={() => setCapture(undefined)} />
             : (
-              <form className="stack" onSubmit={register}>
-                {!tablet && <p className="muted">{user?.name}</p>}
+              <form className="stack punch-form" onSubmit={register}>
                 {tablet && <label>Número de empleado
                   <input maxLength={30} autoComplete="off" required disabled={busy} value={number} onChange={(e) => setNumber(e.target.value)} />
                 </label>}
-                <label>Tipo de checada
-                  <select value={type} disabled={busy} onChange={(e) => setType(PunchTypeSchema.parse(e.target.value))}>
-                    {Object.entries(punchLabels).filter(([value]) => tablet || options?.fieldVisits || !value.startsWith('VISIT_'))
-                      .map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-                  </select>
-                </label>
+                <fieldset className="punch-picker">
+                  <legend>¿Qué vas a registrar?</legend>
+                  <div className="punch-choices">{usualPunches.map(punchChoice)}</div>
+                  <details className="form-disclosure">
+                    <summary>Comida{showVisits ? ' y visitas' : ''}</summary>
+                    <div className="punch-choices">{[...mealPunches, ...(showVisits ? visitPunches : [])].map(punchChoice)}</div>
+                  </details>
+                </fieldset>
                 {isVisit && sites.filter((s) => s.active).length > 0 && (
                   <label>Cliente (opcional)
                     <select value={clientSiteId} disabled={busy} onChange={(e) => setClientSiteId(e.target.value)}>
@@ -295,12 +304,15 @@ export function Checador() {
                     <input maxLength={300} disabled={busy} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej. Entrega de cotización" />
                   </label>
                 )}
-                <button className="btn primary check-button" disabled={busy || !capabilities.value || (!online && !canQueue)}>
-                  {busy ? 'Verificando checada…' : !online && canQueue ? 'Guardar checada sin conexión'
-                    : capabilities.value?.faceRequired ? 'Checar con cámara y GPS' : 'Checar con GPS'}
-                </button>
+                <div className="punch-submit">
+                  <p>Vas a registrar <strong>{punchLabels[type].toLowerCase()}</strong>.</p>
+                  <button className="btn primary check-button" disabled={busy || !capabilities.value || (!online && !canQueue)}>
+                    {busy ? 'Verificando checada…' : !online && canQueue ? 'Guardar checada sin conexión'
+                      : capabilities.value?.faceRequired ? 'Checar con cámara y GPS' : 'Checar con GPS'}
+                  </button>
+                  {!busy && online && capabilities.value && <p className="muted">Si aparece un aviso, toca <strong>Permitir</strong> para usar {capabilities.value.faceRequired ? 'la cámara y la ubicación' : 'tu ubicación'}.</p>}
+                </div>
                 {!online && !canQueue && <p role="status">Hace falta conexión para registrar la checada.</p>}
-                <p className="muted"><small>Solo leemos tu ubicación al checar; nunca hay rastreo en segundo plano.</small></p>
                 {queuedCount > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void flushQueue()}>
                   Sincronizar pendientes ({queuedCount})
                 </button>}
@@ -316,13 +328,10 @@ export function Checador() {
           {(error || capabilities.error) && <p className="error feedback" role="alert">{error || capabilities.error}</p>}
           {syncMessage && <p className="feedback" role="status">{syncMessage}</p>}
           {logoutError && <p className="error feedback" role="alert">{logoutError}</p>}
-          {result && (
-            <div role="status" className={`feedback status-${result.status.toLowerCase()}`}>
-              <strong>{punchStatuses[result.status]}</strong>
-              <span>{punchLabels[result.type]} · {new Date(result.at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</span>
-              {result.reason && <span>{punchReason(result.reason)}</span>}
-            </div>
-          )}
+          {!capture && <footer className="station-footer">
+            <button type="button" className="text-button" disabled={locked}
+              onClick={() => changeMode(!tablet)}>{tablet ? 'Celular' : 'Tablet de sucursal'}</button>
+          </footer>}
         </section>
       </div>
     </main>

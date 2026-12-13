@@ -74,10 +74,13 @@ export function FaceCapture({ poses, onComplete, onCancel }: {
     }
   }
 
-  return <section className="stack" aria-label="Captura facial">
+  return <section className="stack face-capture" aria-label="Captura facial">
+    <div className="camera-guide" role="status">
+      <span>Foto {step + 1} de {poses.length}</span>
+      <strong>{poses[step]}</strong>
+    </div>
     <video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" />
     {!ready && !error && <p role="status">Abriendo cámara…</p>}
-    <p role="status">{poses[step]}</p>
     {error && <p className="error feedback" role="alert">{error}</p>}
     <div className="toolbar">
       <button type="button" className="btn primary" disabled={!ready} onClick={capture}>Capturar foto</button>

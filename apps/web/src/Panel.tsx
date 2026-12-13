@@ -17,8 +17,17 @@ import { FiscalOutputs } from './BankPayroll.js';
 const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 const displayTime = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short' });
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
-const sections = ['Checadas', 'Incidencias', 'Prenómina', 'Reglas', 'Exportación', 'Tablas fiscales', 'Sucursales', 'Empleados', 'Horarios', 'Tablets'] as const;
-type Section = (typeof sections)[number];
+const dailySections = ['Checadas', 'Incidencias', 'Prenómina'] as const;
+const settingsGroups = [
+  { title: 'Equipo y lugares de trabajo', sections: ['Empleados', 'Sucursales', 'Horarios', 'Tablets'] },
+  { title: 'Ajustes de nómina', sections: ['Reglas', 'Exportación', 'Tablas fiscales'] },
+] as const;
+type Section = (typeof dailySections)[number] | (typeof settingsGroups)[number]['sections'][number];
+const taskHelp: Record<(typeof dailySections)[number], string> = {
+  Checadas: 'Consulta las entradas y salidas del personal.',
+  Incidencias: 'Revisa faltas, retardos y otros registros que requieren tu atención.',
+  Prenómina: 'Revisa los importes antes de cerrar la nómina del periodo.',
+};
 const incidentLabels = {
   ABSENCE: 'Falta', LATE: 'Retardo', EARLY_LEAVE: 'Salida anticipada', MISSING_PUNCH: 'Omisión de checada',
   BREAK_EXCEEDED: 'Exceso de comida', MISSING_BREAK_PUNCH: 'Omisión de comida', OVERTIME: 'Horas extra',
@@ -27,6 +36,7 @@ const incidentLabels = {
 export function Panel() {
   const { token, user, logout, logoutError, signingOut } = useAuth();
   const [section, setSection] = useState<Section>('Checadas');
+  const [showSettings, setShowSettings] = useState(false);
   const [range, setRange] = useState(() => ({ start: today(), end: today() }));
   const [dateError, setDateError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -50,19 +60,29 @@ export function Panel() {
 
   const key = `${user.id}:${revision}`;
   const dateSection = section === 'Checadas' || section === 'Incidencias' || section === 'Prenómina';
+  const sectionButton = (item: Section) => (
+    <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => setSection(item)}>{item}</button>
+  );
   return (
-    <main className="page">
+    <main className="page panel-page">
       <header className="bar">
         <Link className="wordmark" to="/">RELOchecador</Link>
         <div className="toolbar"><span className="muted">{user.name}</span><button className="btn" disabled={signingOut} onClick={logout}>Salir</button></div>
       </header>
       {logoutError && <p className="error feedback" role="alert">{logoutError}</p>}
-      <div className="panel-title"><h1>Panel de asistencia</h1><Link to="/checador">Abrir checador</Link></div>
+      <div className="panel-title panel-heading"><h1>Panel de asistencia</h1><Link className="btn" to="/checador">Abrir checador</Link></div>
       <nav className="panel-nav" aria-label="Secciones del panel">
-        {sections.filter((item) => hr || item === 'Checadas' || item === 'Incidencias').map((item) => (
-          <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => setSection(item)}>{item}</button>
-        ))}
+        {dailySections.filter((item) => hr || item !== 'Prenómina').map(sectionButton)}
+        {hr && <button className="settings-toggle" type="button" aria-expanded={showSettings} aria-controls="panel-settings"
+          onClick={() => setShowSettings((open) => !open)}>Configuración</button>}
       </nav>
+      {hr && <nav id="panel-settings" className="panel-settings" hidden={!showSettings} aria-label="Configuración">
+        {settingsGroups.map((group) => <section className="stack" key={group.title}>
+          <h2>{group.title}</h2>
+          <div className="panel-nav">{group.sections.map(sectionButton)}</div>
+        </section>)}
+      </nav>}
+      {dateSection && <p className="task-help">{taskHelp[section]}</p>}
       {dateSection && (
         <form className="card toolbar period" onSubmit={applyRange}>
           <label>Desde<input name="start" type="date" defaultValue={range.start} required /></label>
@@ -118,7 +138,7 @@ function Punches({ token, range }: RangeProps) {
       )}
       {!data.value && !data.error ? <p role="status">Cargando checadas…</p> : null}
       {data.value?.length === 0 && <p className="muted">No hay checadas en el intervalo.</p>}
-      {Boolean(data.value?.length) && <Table columns={['Empleado', 'Fecha y hora', 'Tipo', 'Sucursal', 'Estado', 'Acciones']}>
+      {Boolean(data.value?.length) && <Table mobileCards columns={['Empleado', 'Fecha y hora', 'Tipo', 'Sucursal', 'Estado', 'Acciones']}>
         {data.value?.map((row) => <tr key={row.id}>
           <td>{row.employeeName ?? row.employeeNumber ?? row.employeeId}</td><td>{displayTime.format(new Date(row.at))}
             {row.offlineCapturedAt && <small>Capturada sin conexión {displayTime.format(new Date(row.offlineCapturedAt))}</small>}
@@ -164,7 +184,7 @@ function Incidents({ token, range, hr }: RangeProps & { hr: boolean }) {
     </form>}
     {!data.value && !data.error && <p role="status">Cargando incidencias…</p>}
     {data.value?.length === 0 && <p className="muted">No hay incidencias en el intervalo.</p>}
-    {Boolean(data.value?.length) && <Table columns={['Empleado', 'Fecha', 'Incidencia', 'Minutos', 'Estado', 'Acciones']}>
+    {Boolean(data.value?.length) && <Table mobileCards columns={['Empleado', 'Fecha', 'Incidencia', 'Minutos', 'Estado', 'Acciones']}>
       {data.value?.map((row) => <tr key={row.id}>
         <td>{row.employeeName ?? row.employeeNumber ?? row.employeeId}</td><td>{row.date}</td>
         <td>{incidentLabels[row.kind]}</td><td>{row.minutes}</td>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Children, cloneElement, isValidElement, useEffect, useState, type ReactNode } from 'react';
 
 export function useAction() {
   const [pending, setPending] = useState(false);
@@ -44,8 +44,18 @@ export function useRows<T>(load: (signal: AbortSignal) => Promise<T>) {
   return { value, setValue, error, reload: () => setRevision((previous) => previous + 1) };
 }
 
-export function Table({ columns, children }: { columns: string[]; children: ReactNode }) {
-  return <div className="table-scroll" tabIndex={0} role="region" aria-label="Tabla de resultados">
-    <table><thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead><tbody>{children}</tbody></table>
+export function Table({ columns, children, mobileCards = false }: { columns: string[]; children: ReactNode; mobileCards?: boolean }) {
+  const rows = mobileCards ? Children.map(children, (row) => {
+    if (!isValidElement<{ children: ReactNode; role?: string }>(row) || row.type !== 'tr') return row;
+    return cloneElement(row, { role: 'row' }, Children.map(row.props.children, (cell, index) => {
+      if (!isValidElement<{ children: ReactNode; role?: string }>(cell) || cell.type !== 'td') return cell;
+      return cloneElement(cell, { role: 'cell' }, <span className="cell-label" aria-hidden="true">{columns[index]}</span>,
+        <div className="cell-value">{cell.props.children}</div>);
+    }));
+  }) : children;
+  return <div className={mobileCards ? 'table-scroll table-cards' : 'table-scroll'} tabIndex={0} role="region" aria-label="Tabla de resultados">
+    <table role="table"><thead role="rowgroup"><tr role="row">{columns.map((column) => <th role="columnheader" key={column} scope="col">{column}</th>)}</tr></thead>
+      <tbody role="rowgroup">{rows}</tbody>
+    </table>
   </div>;
 }

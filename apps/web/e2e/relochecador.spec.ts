@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openSetting } from './panel-navigation.js';
 
 // Coordenadas semilla de la sucursal Matriz en createInMemoryPlatformDeps / seed.ts
 const MATRIZ_INSIDE = { latitude: 19.43262, longitude: -99.13321, accuracy: 12 };
@@ -6,6 +7,39 @@ const MATRIZ_OUTSIDE = { latitude: 19.45, longitude: -99.133209, accuracy: 15 };
 
 test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () => {
   test.skip(process.env.E2E_BIOMETRICS === '1' || process.env.E2E_MFA === '1', 'Flujos base del entorno de desarrollo');
+
+  test('en celular se distinguen las acciones principales y el panel se lee sin desplazar de lado', async ({ page, context }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation(MATRIZ_INSIDE);
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Registrar mi entrada o salida' }).click();
+    await page.getByRole('link', { name: 'Iniciar sesión' }).click();
+    await page.getByLabel('Correo').fill('ana@demo.mx');
+    await page.getByLabel('Contraseña').fill('Admin#2026');
+    await page.getByRole('button', { name: 'Mostrar clave' }).click();
+    await expect(page.getByLabel('Contraseña')).toHaveAttribute('type', 'text');
+    await page.getByRole('button', { name: 'Ocultar clave' }).click();
+    await page.getByRole('button', { name: 'Entrar' }).click();
+    const exit = page.getByRole('button', { name: 'Salida', exact: true });
+    await exit.click();
+    await expect(exit).toHaveAttribute('aria-pressed', 'true');
+    expect((await exit.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await expect(page.getByText('Vas a registrar salida.')).toBeVisible();
+    await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+
+    await page.goto('/login');
+    await page.getByLabel('Correo').fill('rh@demo.mx');
+    await page.getByLabel('Contraseña').fill('Admin#2026');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+    await expect(page.getByRole('heading', { name: 'Panel de asistencia' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Empleados', exact: true })).toHaveCount(0);
+    await openSetting(page, 'Empleados');
+    const row = page.getByRole('row').filter({ hasText: 'Ana' });
+    await expect(row.getByText('Sucursal', { exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Acceso móvil' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  });
   test('RH crea sucursal con mapa de geocerca, da de alta un empleado, emite acceso móvil y el empleado activa su cuenta y checa', async ({
     page,
     context,
@@ -21,11 +55,14 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await expect(page.getByRole('heading', { name: 'Panel de asistencia' })).toBeVisible();
 
     // 1. Crear sucursal con geocerca y verificar render del mapa Leaflet
-    await page.getByRole('button', { name: 'Sucursales' }).click();
+    await openSetting(page, 'Sucursales');
     await page.getByRole('button', { name: 'Nueva sucursal' }).click();
     await page.getByLabel('Nombre').fill('Sucursal Reforma');
-    await page.getByLabel('Latitud').fill('19.427025');
-    await page.getByLabel('Longitud').fill('-99.167665');
+    await page.getByRole('button', { name: 'Usar mi ubicación' }).click();
+    await expect(page.getByText('Ubicación lista.', { exact: false })).toBeVisible();
+    await page.getByText('Coordenadas y distancia permitida', { exact: true }).click();
+    await expect(page.getByLabel('Latitud')).toHaveValue('19.427025');
+    await expect(page.getByLabel('Longitud')).toHaveValue('-99.167665');
     await page.getByLabel('Radio en metros').fill('120');
     await page.getByLabel('Precisión máxima en metros').fill('80');
     await page.getByRole('button', { name: 'Elegir ubicación en el mapa' }).click();
@@ -35,7 +72,7 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await expect(page.getByRole('cell', { name: 'Sucursal Reforma' })).toBeVisible();
 
     // 2. Dar de alta un empleado asignado a Sucursal Reforma y horario Oficina
-    await page.getByRole('button', { name: 'Empleados' }).click();
+    await openSetting(page, 'Empleados');
     await page.getByRole('button', { name: 'Nuevo empleado' }).click();
     await page.getByLabel('Número de empleado').fill('0050');
     await page.getByLabel('Nombre completo').fill('Carlos Vega');
@@ -104,7 +141,7 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByLabel('Contraseña').fill('Admin#2026');
     await page.getByRole('button', { name: 'Entrar' }).click();
 
-    await page.getByRole('button', { name: 'Tablets' }).click();
+    await openSetting(page, 'Tablets');
     await page.getByLabel('Nombre').fill('Kiosco Recepción');
     await page.getByRole('combobox', { name: /Sucursal/ }).selectOption({ label: 'Matriz' });
     await page.getByRole('button', { name: 'Registrar tablet' }).click();
@@ -183,7 +220,7 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByRole('button', { name: 'Entrar' }).click();
 
     // 1. Crear empleado con modalidad Vendedor en campo
-    await page.getByRole('button', { name: 'Empleados' }).click();
+    await openSetting(page, 'Empleados');
     await page.getByRole('button', { name: 'Nuevo empleado' }).click();
     await page.getByLabel('Número de empleado').fill('0088');
     await page.getByLabel('Nombre completo').fill('Laura Ventas');
@@ -195,7 +232,7 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await expect(page.getByRole('row').filter({ hasText: 'Laura Ventas' })).toContainText('Vendedor en campo');
 
     // 2. Registrar dispositivo No fijo (ruta)
-    await page.getByRole('button', { name: 'Tablets' }).click();
+    await openSetting(page, 'Tablets');
     await page.getByLabel('Nombre').fill('Tablet Ruta Sur');
     await page.getByLabel('Modalidad').selectOption('MOBILE');
     await page.getByRole('button', { name: 'Registrar tablet' }).click();
@@ -209,12 +246,13 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByRole('button', { name: 'Vincular tablet' }).click();
 
     await page.getByLabel('Número de empleado').fill('0088');
-    await page.getByLabel('Tipo de checada').selectOption('IN');
+    await page.getByRole('button', { name: 'Entrada', exact: true }).click();
     await page.getByRole('button', { name: 'Checar con GPS' }).click();
     await expect(page.getByRole('status')).toContainText('En revisión');
 
     await page.getByLabel('Número de empleado').fill('0088');
-    await page.getByLabel('Tipo de checada').selectOption('BREAK_OUT');
+    await page.getByText('Comida y visitas', { exact: true }).click();
+    await page.getByRole('button', { name: 'Inicio de comida / descanso' }).click();
     await page.getByRole('button', { name: 'Checar con GPS' }).click();
     await expect(page.getByRole('status')).toContainText('Inicio de comida');
   });
