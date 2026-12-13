@@ -3,7 +3,7 @@ import { useAuth } from './auth.js';
 import { Feedback, useAction } from './PanelUi.js';
 
 export function PasswordPage() {
-  const { user, loading, changePassword, logout } = useAuth();
+  const { user, loading, changePassword, logout, logoutError, signingOut } = useAuth();
   const navigate = useNavigate();
   const action = useAction();
   if (loading) return <main className="center" role="status">Cargando sesión…</main>;
@@ -29,7 +29,8 @@ export function PasswordPage() {
       <label>Confirma la nueva contraseña<input name="confirm" type="password" autoComplete="new-password" required minLength={12} maxLength={200} /></label>
       <Feedback error={action.error} />
       <button className="btn primary" disabled={action.pending}>{action.pending ? 'Guardando…' : 'Guardar contraseña'}</button>
-      <button className="text-button" type="button" disabled={action.pending} onClick={logout}>Cerrar sesión</button>
+      <button className="text-button" type="button" disabled={action.pending || signingOut} onClick={logout}>Cerrar sesión</button>
+      {logoutError && <p className="error feedback" role="alert">{logoutError}</p>}
     </form>
   </div></main>;
 }

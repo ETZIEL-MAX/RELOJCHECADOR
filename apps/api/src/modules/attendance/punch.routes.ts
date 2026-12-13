@@ -117,6 +117,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     preHandler: reviewers, schema: { querystring: rangeSchema },
   }, async (req, reply) => {
     const workbook = await buildPunchesWorkbook({ ...req.query, ...await list(req.user.companyId, req.query) });
+    await db.auditLog.create({
+      data: { companyId: req.user.companyId, actorId: req.user.sub, ip: req.ip, action: 'punch.report_downloaded',
+        entity: 'Punch', data: req.query },
+    });
     return reply.header('Cache-Control', 'no-store')
       .header('Content-Disposition', `attachment; filename="checadas_${req.query.start}_${req.query.end}.xlsx"`)
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(workbook);

@@ -34,6 +34,7 @@ const maintenanceWorker = new Worker(
   QUEUES.maintenance,
   async (job) => {
     if (job.name === 'incidents-daily') {
+      await prisma.revokedSession.deleteMany({ where: { expiresAt: { lte: new Date() } } });
       await refreshDailyIncidents(prisma, new Date(job.opts.prevMillis ?? job.timestamp),
         (companyId, err) => log.warn({ companyId, err }, 'incidencias aplazadas'));
       return;

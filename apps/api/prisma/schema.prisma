@@ -60,6 +60,14 @@ model Device {
   @@map("auth_devices")
 }
 
+model RevokedSession {
+  tokenHash String   @id
+  expiresAt DateTime @db.Timestamptz
+
+  @@index([expiresAt])
+  @@map("auth_revoked_sessions")
+}
+
 // ───────────── org ─────────────
 
 enum PayFrequency {

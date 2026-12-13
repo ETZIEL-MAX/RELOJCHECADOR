@@ -4,6 +4,7 @@ import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { toPublic, type AuthService } from './auth.service.js';
 import type { AuthUser } from './user.repository.js';
+import { randomUUID } from 'node:crypto';
 
 const ErrorSchema = z.object({ statusCode: z.number(), error: z.string(), message: z.string() });
 
@@ -14,7 +15,7 @@ export interface AuthRoutesOptions {
 export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (app, { service }) => {
   async function session(reply: FastifyReply, account: AuthUser) {
     const { id: sub, role, companyId, credentialVersion } = account;
-    const accessToken = await reply.jwtSign({ sub, role, companyId, cv: credentialVersion ?? 0 });
+    const accessToken = await reply.jwtSign({ sub, role, companyId, cv: credentialVersion ?? 0, jti: randomUUID() });
     reply.header('Cache-Control', 'no-store');
     return { accessToken, user: toPublic(account) };
   }
@@ -61,5 +62,11 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (app, 
     const user = await service.changePassword(req.user.sub, req.user.cv ?? 0, req.body.currentPassword, req.body.newPassword);
     if (!user) return reply.code(403).send({ statusCode: 403, error: 'Forbidden', message: 'No se pudo cambiar la contraseña. Verifica la contraseña actual.' });
     return session(reply, user);
+  });
+
+  app.post('/logout', { preHandler: app.authenticateCredential }, async (req, reply) => {
+    if (!req.sessionKey) throw app.httpErrors.unauthorized('No autenticado');
+    await app.revokeSession(req.sessionKey);
+    return reply.header('Cache-Control', 'no-store').code(204).send();
   });
 };

@@ -133,3 +133,14 @@ describe('requireRole', () => {
     expect((await get('emp@demo.mx')).statusCode).toBe(403);
   });
 });
+
+it('revoca el token de la sesión que sale y conserva otra sesión de la misma cuenta', async () => {
+  const first = (await login('rh@demo.mx')).json().accessToken;
+  const second = (await login('rh@demo.mx')).json().accessToken;
+  expect(first).not.toEqual(second);
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+  const logout = await app.inject({ method: 'POST', url: '/api/v1/auth/logout', headers: bearer(first) });
+  expect(logout.statusCode).toBe(204);
+  expect((await app.inject({ url: '/api/v1/auth/me', headers: bearer(first) })).statusCode).toBe(401);
+  expect((await app.inject({ url: '/api/v1/auth/me', headers: bearer(second) })).statusCode).toBe(200);
+});

@@ -42,7 +42,7 @@ function locate(): Promise<GeolocationCoordinates> {
 }
 
 export function Checador() {
-  const { user, token, loading, logout } = useAuth();
+  const { user, token, loading, logout, logoutError, signingOut } = useAuth();
   const capabilities = useRows((signal) => api.punchCapabilities(signal));
   const [deviceToken, setDeviceToken] = useState(() => sessionStorage.getItem(deviceKey) ?? '');
   const [tablet, setTablet] = useState(() => Boolean(sessionStorage.getItem(deviceKey)));
@@ -166,7 +166,7 @@ export function Checador() {
               <div className="stack">
                 <p>Inicia sesión con tu cuenta de empleado.</p>
                 {user
-                  ? <button className="btn" onClick={logout}>Cerrar sesión de {user.name}</button>
+                  ? <button className="btn" disabled={signingOut} onClick={logout}>Cerrar sesión de {user.name}</button>
                   : <Link className="btn primary" to="/login?destino=checador">Iniciar sesión</Link>}
               </div>
             ) : capture ? <FaceCapture key={capture.challenge.id}
@@ -191,11 +191,12 @@ export function Checador() {
                   ? <button type="button" className="text-button" disabled={busy} onClick={unpair}>Desvincular tablet</button>
                   : <div className="toolbar">
                     {!busy && <Link to="/contrasena">Cambiar contraseña</Link>}
-                    <button type="button" className="text-button" disabled={busy} onClick={() => { logout(); setResult(null); }}>Cerrar sesión</button>
+                    <button type="button" className="text-button" disabled={busy || signingOut} onClick={() => { void logout(); setResult(null); }}>Cerrar sesión</button>
                   </div>}
               </form>
             )}
           {(error || capabilities.error) && <p className="error feedback" role="alert">{error || capabilities.error}</p>}
+          {logoutError && <p className="error feedback" role="alert">{logoutError}</p>}
           {result && (
             <div role="status" className={`feedback status-${result.status.toLowerCase()}`}>
               <strong>{punchStatuses[result.status]}</strong>

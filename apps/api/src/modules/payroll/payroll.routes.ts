@@ -10,7 +10,7 @@ import {
   type FiscalEmployeeInput,
 } from '@relochecador/shared';
 import { calculateFiscalLine, FISCAL_REFERENCE_2026 } from '@relochecador/payroll-engine';
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -489,11 +489,22 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(workbook);
   }
 
+  async function auditDownload(req: FastifyRequest, format: string, periodId?: string, data?: Prisma.InputJsonObject) {
+    await db.auditLog.create({
+      data: {
+        companyId: req.user.companyId, actorId: req.user.sub, ip: req.ip, action: 'payroll.report_downloaded',
+        entity: 'PayPeriod', entityId: periodId ?? null, data: { format, ...data },
+      },
+    });
+  }
+
   app.get('/payroll/periods/:id/prenomina.xlsx', { preHandler: hr, schema: { params: periodId } }, async (req, reply) => {
     const row = await db.payPeriod.findFirst({ where: { id: req.params.id, companyId: req.user.companyId, status: 'CLOSED' } });
     if (!row?.snapshot) throw app.httpErrors.notFound('Cierre no encontrado');
     const { preview, companyName, incidents } = PayrollPeriodSnapshotSchema.parse(row.snapshot);
-    return download(reply, await buildPrenominaWorkbook({ ...preview, companyName, incidents }), preview);
+    const workbook = await buildPrenominaWorkbook({ ...preview, companyName, incidents });
+    await auditDownload(req, 'prenomina', req.params.id);
+    return download(reply, workbook, preview);
   });
 
   app.get('/payroll/periods/:id/movimientos.xlsx', { preHandler: hr, schema: { params: periodId } }, async (req, reply) => {
@@ -504,6 +515,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
     const { start, end } = snapshot.preview;
     const target = snapshot.exportTemplate.target.toLowerCase();
     const workbook = await buildExternalPayrollWorkbook(snapshot);
+    await auditDownload(req, 'movimientos', req.params.id, { target });
     return reply.header('Cache-Control', 'no-store')
       .header('Content-Disposition', `attachment; filename="movimientos_${target}_${start}_${end}.xlsx"`)
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(workbook);
@@ -521,6 +533,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
     const { companyName, preview, fiscal } = await closedFiscalSnapshot(req.params.id, req.user.companyId);
     const { start, end } = preview;
     const workbook = await buildFiscalWorkbook({ companyName, start, end, fiscal: fiscal.result });
+    await auditDownload(req, 'nomina', req.params.id);
     return reply.header('Cache-Control', 'no-store')
       .header('Content-Disposition', `attachment; filename="nomina_${start}_${end}.xlsx"`)
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(workbook);
@@ -531,6 +544,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
     if (!accounting) throw app.httpErrors.notFound('El cierre no tiene una plantilla contable');
     const { start, end } = preview;
     const workbook = await buildAccountingWorkbook({ companyName, start, end, fiscal: fiscal.result, layout: accounting });
+    await auditDownload(req, 'poliza', req.params.id);
     return reply.header('Cache-Control', 'no-store')
       .header('Content-Disposition', `attachment; filename="poliza_${start}_${end}.xlsx"`)
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(workbook);
@@ -557,6 +571,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
     const line = fiscal.result.lines.find((employee) => employee.employeeId === req.params.employeeId);
     if (!line) throw app.httpErrors.notFound('Recibo no encontrado');
     const pdf = await buildPayslipPdf({ companyName, range: preview, paymentDate: fiscal.result.paymentDate, line });
+    await auditDownload(req, 'recibo', req.params.id, { employeeId: req.params.employeeId });
     const number = line.employeeNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
     return reply.header('Cache-Control', 'no-store')
       .header('Content-Disposition', `attachment; filename="recibo_${number}_${preview.end}.pdf"`)
@@ -577,7 +592,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
     }
     await db.auditLog.create({
       data: {
-        companyId, actorId, action: 'payroll.bank_export_downloaded', entity: 'PayPeriod', entityId: req.params.id,
+        companyId, actorId, ip: req.ip, action: 'payroll.bank_export_downloaded', entity: 'PayPeriod', entityId: req.params.id,
         data: { count: req.body.destinations.length, bankLayoutVersion: bankLayout.version },
       },
     });
@@ -591,6 +606,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
       { isolationLevel: 'RepeatableRead' });
     const incidents = reportIncidents(result, req.user.companyId);
     const workbook = await buildPrenominaWorkbook({ ...result.preview, companyName: result.companyName, incidents });
+    await auditDownload(req, 'prenomina', undefined, req.query);
     return download(reply, workbook, req.query);
   });
 };

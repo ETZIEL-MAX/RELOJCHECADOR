@@ -25,7 +25,7 @@ const incidentLabels = {
 } as const;
 
 export function Panel() {
-  const { token, user, logout } = useAuth();
+  const { token, user, logout, logoutError, signingOut } = useAuth();
   const [section, setSection] = useState<Section>('Checadas');
   const [range, setRange] = useState(() => ({ start: today(), end: today() }));
   const [dateError, setDateError] = useState('');
@@ -54,8 +54,9 @@ export function Panel() {
     <main className="page">
       <header className="bar">
         <Link className="wordmark" to="/">RELOchecador</Link>
-        <div className="toolbar"><span className="muted">{user.name}</span><button className="btn" onClick={logout}>Salir</button></div>
+        <div className="toolbar"><span className="muted">{user.name}</span><button className="btn" disabled={signingOut} onClick={logout}>Salir</button></div>
       </header>
+      {logoutError && <p className="error feedback" role="alert">{logoutError}</p>}
       <div className="panel-title"><h1>Panel de asistencia</h1><Link to="/checador">Abrir checador</Link></div>
       <nav className="panel-nav" aria-label="Secciones del panel">
         {sections.filter((item) => hr || item === 'Checadas' || item === 'Incidencias').map((item) => (

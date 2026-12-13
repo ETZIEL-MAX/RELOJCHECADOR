@@ -53,6 +53,7 @@ export const api = {
   login: (email: string, password: string) =>
     request<LoginResponse>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   me: (token: string) => request<PublicUser>('/auth/me', { token }),
+  logout: (token: string) => send('/auth/logout', { method: 'POST', token }),
   changePassword: (token: string, currentPassword: string, newPassword: string) =>
     request<LoginResponse>('/auth/password', json('POST', { currentPassword, newPassword }, token)),
   punch: (input: CreatePunchRequest, credentials: PunchCredentials) =>

@@ -84,6 +84,7 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
   type ChallengeFilter = Partial<Omit<Challenge, 'expiresAt'>> & { expiresAt?: { gt?: Date; lte?: Date } };
   const profiles = new Map<string, Profile>();
   const challenges = new Map<string, Challenge>();
+  const revokedSessions = new Map<string, { tokenHash: string; expiresAt: Date }>();
   const ownerMatches = (row: FaceOwner, where: FaceOwner) => row.companyId === where.companyId && row.employeeId === where.employeeId;
   function challengeMatches(row: Challenge, filter: ChallengeFilter): boolean {
     const { expiresAt, ...fields } = filter;
@@ -108,6 +109,10 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
       (!employee || row.lines.some(({ employeeId }) => typeof employee === 'string' ? employeeId === employee : employee.in.includes(employeeId)));
   }
   const client = {
+    revokedSession: {
+      findUnique: async ({ where }: { where: { tokenHash: string } }) => revokedSessions.get(where.tokenHash) ?? null,
+      upsert: async ({ create }: { create: { tokenHash: string; expiresAt: Date } }) => revokedSessions.set(create.tokenHash, create),
+    },
     company: {
       findUnique: async ({ where }: { where: Lookup }) => where.id === companyId
         ? { id: companyId, name: 'Empresa demo', timezone: 'America/Mexico_City', settings }

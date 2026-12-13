@@ -1,16 +1,22 @@
 import fp from 'fastify-plugin';
 import fastifyJwt from '@fastify/jwt';
+import { createHash } from 'node:crypto';
 import type { FastifyReply, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import { hasRole, type Role } from '@relochecador/shared';
 import type { UserRepository } from '../modules/auth/user.repository.js';
 import { credentialIsUsable } from '../modules/auth/auth.service.js';
+import type { PrismaClient } from '../db.js';
 
 export interface JwtUser {
   sub: string;
   role: Role;
   companyId: string;
   cv?: number;
+  jti?: string;
+  exp?: number;
 }
+
+type SessionKey = { tokenHash: string; expiresAt: Date };
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {
@@ -20,10 +26,14 @@ declare module '@fastify/jwt' {
 }
 
 declare module 'fastify' {
+  interface FastifyRequest {
+    sessionKey: SessionKey | null;
+  }
   interface FastifyInstance {
     authenticate: preHandlerAsyncHookHandler;
     authenticateCredential: preHandlerAsyncHookHandler;
     requireRole: (...roles: Role[]) => preHandlerAsyncHookHandler;
+    revokeSession: (session: SessionKey) => Promise<void>;
   }
 }
 
@@ -31,6 +41,7 @@ export interface AuthPluginOptions {
   secret: string;
   expiresIn: string;
   users: UserRepository;
+  db?: PrismaClient | undefined;
 }
 
 /** Registra JWT y decora `authenticate` y `requireRole` para proteger rutas. */
@@ -41,13 +52,30 @@ export default fp<AuthPluginOptions>(
       sign: { expiresIn: opts.expiresIn, algorithm: 'HS256' },
       verify: { algorithms: ['HS256'] },
     });
+    const memory = new Map<string, Date>();
+    app.decorateRequest('sessionKey', null);
+    app.decorate('revokeSession', async (session: SessionKey) => {
+      if (opts.db) {
+        await opts.db.revokedSession.upsert({ where: { tokenHash: session.tokenHash }, create: session, update: {} });
+      } else {
+        for (const [key, expiry] of memory) if (expiry.getTime() <= Date.now()) memory.delete(key);
+        memory.set(session.tokenHash, session.expiresAt);
+      }
+    });
 
     const verify = (allowTemporary: boolean) => async (req: FastifyRequest, reply: FastifyReply) => {
       const unauthorized = () => reply.code(401).send({ statusCode: 401, error: 'Unauthorized', message: 'No autenticado' });
       try { await req.jwtVerify(); } catch { return unauthorized(); }
-      const user = await opts.users.findById(req.user.sub);
-      if (!user || !credentialIsUsable(user) || user.companyId !== req.user.companyId ||
+      const token = req.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
+      if (!token || !req.user.exp || !Number.isFinite(req.user.exp)) return unauthorized();
+      const tokenHash = createHash('sha256').update(token).digest('hex');
+      const [user, revoked] = await Promise.all([
+        opts.users.findById(req.user.sub),
+        opts.db ? opts.db.revokedSession.findUnique({ where: { tokenHash }, select: { tokenHash: true } }) : memory.get(tokenHash),
+      ]);
+      if (revoked || !user || !credentialIsUsable(user) || user.companyId !== req.user.companyId ||
           user.role !== req.user.role || (user.credentialVersion ?? 0) !== (req.user.cv ?? 0)) return unauthorized();
+      req.sessionKey = { tokenHash, expiresAt: new Date(req.user.exp * 1000) };
       if (!allowTemporary && user.temporaryPasswordExpiresAt) {
         return reply.code(403).send({ statusCode: 403, error: 'Forbidden', message: 'Cambia tu contraseña temporal primero' });
       }
