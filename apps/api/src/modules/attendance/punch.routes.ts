@@ -155,8 +155,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       const clientSiteName = row.clientSiteId ? siteMap.get(row.clientSiteId) : undefined;
       return [{
         ...row,
-        lat: row.lat.toNumber(),
-        lng: row.lng.toNumber(),
+        lat: row.lat?.toNumber() ?? null,
+        lng: row.lng?.toNumber() ?? null,
         at: row.at.toISOString(),
         offlineCapturedAt: row.offlineCapturedAt?.toISOString() ?? null,
         ...(employee && { employeeName: employee.name, employeeNumber: employee.number }),
@@ -215,8 +215,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         ...row,
         at: row.at.toISOString(),
         offlineCapturedAt: row.offlineCapturedAt?.toISOString() ?? null,
-        lat: row.lat.toNumber(),
-        lng: row.lng.toNumber(),
+        lat: row.lat?.toNumber() ?? null,
+        lng: row.lng?.toNumber() ?? null,
       };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
@@ -296,7 +296,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
             targetSite: gpsCtx.targetSite,
             fakeGpsHeuristics: gpsCtx.fakeGpsHeuristics,
             lat, lng, accuracy, type, now,
-            recentPunches: history.map((p) => ({ ...p, lat: p.lat.toNumber(), lng: p.lng.toNumber() })),
+            recentPunches: history.flatMap(({ lat, lng, accuracy, ...p }) => lat !== null && lng !== null
+              ? [{ ...p, lat: lat.toNumber(), lng: lng.toNumber(), ...(accuracy !== null && { accuracy }) }] : []),
           });
           let result = { ...gps, faceScore: null as number | null, livenessScore: null as number | null };
           if (gps.status !== 'REJECTED') {
@@ -347,8 +348,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           });
           return {
             ...row,
-            lat: row.lat.toNumber(),
-            lng: row.lng.toNumber(),
+            lat: row.lat?.toNumber() ?? null,
+            lng: row.lng?.toNumber() ?? null,
             at: row.at.toISOString(),
             offlineCapturedAt: row.offlineCapturedAt?.toISOString() ?? null,
             employeeNumber: employee.number,

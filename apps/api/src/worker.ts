@@ -3,6 +3,7 @@ import { Redis } from 'ioredis';
 import pino from 'pino';
 import { loadConfig } from './config.js';
 import { createPrisma } from './db.js';
+import { purgeClosedPeriodLocations } from './modules/attendance/location-retention.js';
 import { refreshDailyIncidents } from './modules/payroll/attendance-calculation.js';
 import { dispatchOutbox } from './outbox/dispatcher.js';
 import { PrismaOutboxStore } from './outbox/prisma-store.js';
@@ -29,14 +30,27 @@ await maintenance.upsertJobScheduler('incidents-daily', { pattern: '0 30 * * * *
   name: 'incidents-daily',
   opts: { attempts: 4, backoff: { type: 'exponential', delay: 60_000 }, removeOnComplete: 48, removeOnFail: 168 },
 });
+await maintenance.upsertJobScheduler('privacy-retention', { pattern: '0 0 9 * * *', tz: 'UTC' }, {
+  name: 'privacy-retention',
+  opts: { attempts: 4, backoff: { type: 'exponential', delay: 60_000 }, removeOnComplete: 30, removeOnFail: 90 },
+});
 
 const maintenanceWorker = new Worker(
   QUEUES.maintenance,
   async (job) => {
     if (job.name === 'incidents-daily') {
-      await prisma.revokedSession.deleteMany({ where: { expiresAt: { lte: new Date() } } });
       await refreshDailyIncidents(prisma, new Date(job.opts.prevMillis ?? job.timestamp),
         (companyId, err) => log.warn({ companyId, err }, 'incidencias aplazadas'));
+      return;
+    }
+    if (job.name === 'privacy-retention') {
+      const now = new Date();
+      const [locations, sessions, challenges] = await Promise.all([
+        purgeClosedPeriodLocations(prisma, now),
+        prisma.revokedSession.deleteMany({ where: { expiresAt: { lte: now } } }),
+        prisma.faceChallenge.deleteMany({ where: { expiresAt: { lte: now } } }),
+      ]);
+      log.info({ locations, sessions: sessions.count, challenges: challenges.count }, 'retención aplicada');
       return;
     }
     if (job.name !== 'outbox-sweep') return;

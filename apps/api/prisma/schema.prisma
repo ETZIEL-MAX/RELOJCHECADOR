@@ -297,9 +297,9 @@ model Punch {
   offlineCapturedAt DateTime?   @db.Timestamptz
   type              PunchType
   at                DateTime    @default(now()) @db.Timestamptz
-  lat               Decimal     @db.Decimal(9, 6)
-  lng               Decimal     @db.Decimal(9, 6)
-  accuracy          Float
+  lat               Decimal?    @db.Decimal(9, 6)
+  lng               Decimal?    @db.Decimal(9, 6)
+  accuracy          Float?
   distanceM         Float?
   faceScore     Float?
   livenessScore Float?
