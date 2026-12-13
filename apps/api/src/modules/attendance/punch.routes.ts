@@ -8,7 +8,7 @@ import {
 } from '@relochecador/shared';
 import type { FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { z } from 'zod';
 import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -251,7 +251,11 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     schema: { body: CreatePunchRequestSchema, response: { 201: PunchSchema } },
     preHandler: authenticatePunch,
   }, async (req, reply) => {
-    const { type, lat, lng, accuracy, employeeNumber, clientSiteId, note, offlineCapturedAt, offlineId, faceProof } = req.body;
+    const { type, lat, lng, accuracy, employeeNumber, clientSiteId, note, offlineCapturedAt, faceProof } = req.body;
+    const offlineId = req.body.offlineId ?? (offlineCapturedAt
+      ? createHash('sha256').update(JSON.stringify([offlineCapturedAt, type, lat, lng, accuracy, clientSiteId, note]))
+        .digest('hex').slice(0, 32).replace(/^(\w{8})(\w{4})(\w{4})(\w{4})(\w{12})$/, '$1-$2-$3-$4-$5')
+      : undefined);
     const isVisit = type === 'VISIT_IN' || type === 'VISIT_OUT';
     if (!isVisit && (clientSiteId || note)) throw app.httpErrors.badRequest('El cliente y la nota requieren una checada de visita');
     const location = { type, lat, lng, accuracy };
