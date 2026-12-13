@@ -1,0 +1,39 @@
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { normalizeEmbedding } from './face-policy.js';
+
+type FaceIdentity = { companyId: string; employeeId: string; model: string };
+const aad = (identity: FaceIdentity) => Buffer.from(JSON.stringify([identity.companyId, identity.employeeId, identity.model]));
+
+export class FaceVault {
+  private readonly key: Buffer;
+
+  constructor(key: Buffer) {
+    if (key.length !== 32) throw new Error('La clave de biometría debe tener 32 bytes');
+    this.key = Buffer.from(key);
+  }
+
+  seal(identity: FaceIdentity, embeddings: number[][]) {
+    if (embeddings.length < 3 || embeddings.length > 5) throw new Error('Se requieren de tres a cinco descriptores faciales');
+    const normalized = embeddings.map(normalizeEmbedding);
+    if (normalized.some((item) => item === null)) throw new Error('Descriptor facial inválido');
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.key, nonce);
+    cipher.setAAD(aad(identity));
+    const data = Buffer.concat([cipher.update(JSON.stringify(normalized), 'utf8'), cipher.final()]);
+    return Buffer.concat([Buffer.from([1]), nonce, cipher.getAuthTag(), data]);
+  }
+
+  open(identity: FaceIdentity, payload: Uint8Array): number[][] {
+    if (payload.byteLength < 30 || payload.byteLength > 150_000 || payload[0] !== 1) throw new Error('Plantilla facial inválida');
+    const decipher = createDecipheriv('aes-256-gcm', this.key, payload.subarray(1, 13));
+    decipher.setAAD(aad(identity));
+    decipher.setAuthTag(payload.subarray(13, 29));
+    const value: unknown = JSON.parse(Buffer.concat([decipher.update(payload.subarray(29)), decipher.final()]).toString('utf8'));
+    if (!Array.isArray(value) || value.length < 3 || value.length > 5) throw new Error('Plantilla facial inválida');
+    return value.map((item) => {
+      const normalized = Array.isArray(item) && normalizeEmbedding(item);
+      if (!normalized) throw new Error('Plantilla facial inválida');
+      return normalized;
+    });
+  }
+}

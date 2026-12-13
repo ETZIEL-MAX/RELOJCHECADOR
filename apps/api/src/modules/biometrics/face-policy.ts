@@ -1,0 +1,58 @@
+export const faceModel = 'human-3.3.6/faceres';
+
+export type FaceSample = {
+  embedding: number[];
+  yaw: number;
+  live: number;
+  real: number;
+};
+
+export type FaceTurn = 'LEFT' | 'RIGHT';
+export type FaceDecision =
+  | { status: 'OK'; reason: null; score: number; liveness: number }
+  | { status: 'REJECTED'; reason: 'FACE_LIVENESS_FAILED' | 'FACE_MISMATCH'; score: number | null; liveness: number }
+  | { status: 'REVIEW'; reason: 'FACE_MATCH_UNCERTAIN'; score: number; liveness: number };
+
+export const defaultFacePolicy = {
+  liveMin: .55, realMin: .6, matchMin: .6, reviewMin: .48,
+  continuityMin: .55, frontalRadians: .16, turnRadians: .24,
+};
+
+type FacePolicy = typeof defaultFacePolicy;
+
+export function normalizeEmbedding(values: number[]) {
+  if (values.length !== 1024 || values.some((value) => !Number.isFinite(value))) return null;
+  const norm = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0));
+  return norm > 0 && Number.isFinite(norm) ? values.map((value) => value / norm) : null;
+}
+
+function similarity(a: number[], b: number[]) {
+  return Math.max(-1, Math.min(1, a.reduce((sum, value, index) => sum + value * b[index]!, 0)));
+}
+
+export function verifyFace(
+  frames: [FaceSample, FaceSample, FaceSample], templates: number[][], turn: FaceTurn, policy: FacePolicy = defaultFacePolicy,
+): FaceDecision {
+  const [start, challenge, end] = frames;
+  const liveness = Math.min(...frames.flatMap(({ live, real }) => [live, real]).map((value) =>
+    Number.isFinite(value) && value >= 0 && value <= 1 ? value : 0));
+  const failed = { status: 'REJECTED', reason: 'FACE_LIVENESS_FAILED', score: null, liveness } as const;
+  if (frames.some(({ live, real, yaw }) => ![live, real, yaw].every(Number.isFinite) ||
+      live < policy.liveMin || live > 1 || real < policy.realMin || real > 1)) return failed;
+  const direction = turn === 'LEFT' ? -1 : 1;
+  if (Math.abs(start.yaw) > policy.frontalRadians || Math.abs(end.yaw) > policy.frontalRadians ||
+      challenge.yaw * direction < policy.turnRadians) return failed;
+  const first = normalizeEmbedding(start.embedding);
+  const turned = normalizeEmbedding(challenge.embedding);
+  const last = normalizeEmbedding(end.embedding);
+  if (!first || !turned || !last ||
+      Math.min(similarity(first, turned), similarity(turned, last), similarity(first, last)) < policy.continuityMin) return failed;
+  const normalized = templates.flatMap((item) => {
+    const template = normalizeEmbedding(item);
+    return template ? [template] : [];
+  });
+  const score = Math.min(...[first, last].map((face) => Math.max(-1, ...normalized.map((template) => similarity(face, template)))));
+  if (score >= policy.matchMin) return { status: 'OK', reason: null, score, liveness };
+  if (score >= policy.reviewMin) return { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN', score, liveness };
+  return { status: 'REJECTED', reason: 'FACE_MISMATCH', score, liveness };
+}
