@@ -34,7 +34,7 @@ export function FaceEnrollmentForm({ token, employee, close }: { token: string; 
         setNoticeVersion(String(fields.get('noticeVersion')).trim());
         setCapturing(true);
       }}>
-        <label>Versión del aviso de privacidad<input name="noticeVersion" required maxLength={80} /></label>
+        <label>Versión del aviso de privacidad<input name="noticeVersion" defaultValue={noticeVersion} required maxLength={80} /></label>
         <label className="check-label"><input type="checkbox" required />Confirmo que el empleado aceptó el aviso y autorizó la captura biométrica.</label>
         <div><button className="btn primary" disabled={action.pending}>Iniciar captura facial</button></div>
       </form>}

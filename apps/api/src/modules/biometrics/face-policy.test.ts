@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { identifyFace1toN, verifyFace, type FaceSample } from './face-policy.js';
+import { assessEnrollment } from './face-policy.js';
 
 function descriptor(match = 1) {
   return [match, Math.sqrt(1 - match ** 2), ...Array<number>(1022).fill(0)];
@@ -8,6 +9,24 @@ function descriptor(match = 1) {
 function frame(yaw: number, options: Partial<FaceSample> = {}): FaceSample {
   return { embedding: descriptor(), yaw, live: .9, real: .92, ...options };
 }
+
+describe('registro facial', () => {
+  it('acepta las tres poses y selecciona la foto frontal', () => {
+    expect(assessEnrollment([frame(-.35), frame(0), frame(.35)]))
+      .toEqual({ descriptors: [descriptor(), descriptor(), descriptor()], frontIndex: 1 });
+  });
+
+  it('identifica la foto o pose que debe repetirse', () => {
+    expect(assessEnrollment([frame(0), null, frame(.35)]))
+      .toEqual({ reason: 'UNREADABLE', photo: 2 });
+    expect(assessEnrollment([frame(0), frame(-.35, { real: .47 }), frame(.35)]))
+      .toEqual({ reason: 'LIVENESS', photo: 2 });
+    expect(assessEnrollment([frame(0), frame(-.35), frame(.35, { embedding: descriptor(0) })]))
+      .toEqual({ reason: 'DIFFERENT', photo: 3 });
+    expect(assessEnrollment([frame(-.35), frame(.35), frame(.35)])).toEqual({ reason: 'FRONT' });
+    expect(assessEnrollment([frame(0), frame(-.35), frame(-.35)])).toEqual({ reason: 'TURNS' });
+  });
+});
 
 describe('política de verificación facial', () => {
   it('acepta la identidad registrada con las tres poses de la prueba de vida', () => {

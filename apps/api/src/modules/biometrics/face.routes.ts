@@ -3,7 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import { defaultFacePolicy, enrollmentDescriptors, faceModel } from './face-policy.js';
+import { assessEnrollment, faceModel } from './face-policy.js';
 import type { FaceVault } from './face-vault.js';
 import type { FaceAnalyzer } from './human-analyzer.js';
 
@@ -48,11 +48,20 @@ export const faceRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: 
     } catch {
       throw app.httpErrors.serviceUnavailable('No se pudo iniciar el análisis facial. Intenta de nuevo');
     }
-    const embeddings = enrollmentDescriptors(samples);
-    if (!embeddings) throw app.httpErrors.badRequest('Captura a la misma persona de frente y con un giro hacia cada lado, con buena iluminación');
+    const assessment = assessEnrollment(samples);
+    if ('reason' in assessment) {
+      switch (assessment.reason) {
+        case 'UNREADABLE': throw app.httpErrors.badRequest(`No se pudo leer el rostro en la foto ${assessment.photo}. Acércate a la cámara y deja un solo rostro en pantalla.`);
+        case 'LIVENESS': throw app.httpErrors.badRequest(`No se pudo verificar la presencia en la foto ${assessment.photo}. Ponte frente a una luz y evita reflejos o luz detrás de ti.`);
+        case 'DIFFERENT': throw app.httpErrors.badRequest(`El rostro de la foto ${assessment.photo} no coincide con las anteriores. Mantén tu cara visible en las tres fotos.`);
+        case 'FRONT': throw app.httpErrors.badRequest('Falta una foto de frente. Mira directo a la cámara y mantén la cabeza recta.');
+        case 'TURNS': throw app.httpErrors.badRequest('Falta uno de los giros. En las dos últimas fotos, gira la cabeza un poco hacia lados opuestos, sin quedar de perfil.');
+        default: throw app.httpErrors.badRequest('Completa las tres fotos para registrar el rostro.');
+      }
+    }
     const identity = { companyId, employeeId, model: faceModel };
-    const sealed = biometrics.vault.seal(identity, embeddings);
-    const reference = photos[samples.findIndex((sample) => sample && Math.abs(sample.yaw) <= defaultFacePolicy.frontalRadians)]!;
+    const sealed = biometrics.vault.seal(identity, assessment.descriptors);
+    const reference = photos[assessment.frontIndex]!;
     const referencePhoto = biometrics.vault.sealReference(identity, reference);
     try {
       const enrolled = await db.$transaction(async (tx) => {

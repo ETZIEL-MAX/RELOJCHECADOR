@@ -21,6 +21,7 @@ function registerModels(human: Human, directory: string, baseUrl: string) {
     return { load: async () => {
       const model = JSON.parse(await readFile(resolve(directory, `${name}.json`), 'utf8')) as {
         modelTopology: object; weightsManifest: { paths: string[]; weights: WeightSpecs }[];
+        signature?: Record<string, unknown>;
       };
       const shards = await Promise.all(model.weightsManifest.flatMap(({ paths }) => paths.map((path) => {
         if (!/^[a-z0-9_.-]+\.bin$/i.test(path)) throw new Error('Ruta de pesos del modelo inválida');
@@ -28,6 +29,8 @@ function registerModels(human: Human, directory: string, baseUrl: string) {
       })));
       return {
         modelTopology: model.modelTopology,
+        // FaceRes declares its embedding as an intermediate output in the graph signature.
+        ...(model.signature && { signature: model.signature }),
         weightSpecs: model.weightsManifest.flatMap(({ weights }) => weights),
         weightData: Uint8Array.from(Buffer.concat(shards)).buffer,
       };
@@ -96,8 +99,8 @@ export class HumanFaceAnalyzer implements FaceAnalyzer {
           const { face } = await human.detect(tensor);
           const match = face.length === 1 ? face[0] : undefined;
           const embedding = match?.embedding && normalizeEmbedding(match.embedding);
-          result.push(embedding && match?.rotation && match.live !== undefined && match.real !== undefined
-            ? { embedding, yaw: match.rotation.angle.yaw, live: match.live, real: match.real } : null);
+          result.push(embedding && match?.rotation
+            ? { embedding, yaw: match.rotation.angle.yaw, live: match.live ?? 0, real: match.real ?? 0 } : null);
         } finally {
           tensor.dispose();
         }

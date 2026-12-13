@@ -30,21 +30,32 @@ function similarity(a: number[], b: number[]) {
   return Math.max(-1, Math.min(1, a.reduce((sum, value, index) => sum + value * b[index]!, 0)));
 }
 
-export function enrollmentDescriptors(frames: (FaceSample | null)[], policy: FacePolicy = defaultFacePolicy) {
-  if (frames.length < 3 || frames.length > 5) return null;
+export function assessEnrollment(frames: (FaceSample | null)[], policy: FacePolicy = defaultFacePolicy) {
+  if (frames.length < 3 || frames.length > 5) return { reason: 'INCOMPLETE' } as const;
   const descriptors: number[][] = [];
-  const poses = new Set<string>();
-  for (const frame of frames) {
-    if (!frame || ![frame.yaw, frame.live, frame.real].every(Number.isFinite) ||
-        frame.live < policy.liveMin || frame.live > 1 || frame.real < policy.realMin || frame.real > 1) return null;
+  let frontIndex = -1;
+  let left = false;
+  let right = false;
+  for (const [index, frame] of frames.entries()) {
+    const photo = index + 1;
+    if (!frame || !Number.isFinite(frame.yaw)) return { reason: 'UNREADABLE', photo } as const;
     const vector = normalizeEmbedding(frame.embedding);
-    if (!vector || descriptors.some((other) => similarity(other, vector) < policy.continuityMin)) return null;
+    if (!vector) return { reason: 'UNREADABLE', photo } as const;
+    if (![frame.live, frame.real].every(Number.isFinite) ||
+        frame.live < policy.liveMin || frame.live > 1 || frame.real < policy.realMin || frame.real > 1) {
+      return { reason: 'LIVENESS', photo } as const;
+    }
+    if (descriptors.some((other) => similarity(other, vector) < policy.continuityMin)) {
+      return { reason: 'DIFFERENT', photo } as const;
+    }
     descriptors.push(vector);
-    if (Math.abs(frame.yaw) <= policy.frontalRadians) poses.add('FRONT');
-    if (frame.yaw <= -policy.turnRadians) poses.add('LEFT');
-    if (frame.yaw >= policy.turnRadians) poses.add('RIGHT');
+    if (frontIndex === -1 && Math.abs(frame.yaw) <= policy.frontalRadians) frontIndex = index;
+    if (frame.yaw <= -policy.turnRadians) left = true;
+    if (frame.yaw >= policy.turnRadians) right = true;
   }
-  return poses.size === 3 ? descriptors : null;
+  if (frontIndex === -1) return { reason: 'FRONT' } as const;
+  if (!left || !right) return { reason: 'TURNS' } as const;
+  return { descriptors, frontIndex };
 }
 
 export function verifyFace(
