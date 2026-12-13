@@ -21,7 +21,7 @@ const sections = ['Checadas', 'Incidencias', 'Prenómina', 'Reglas', 'Exportaci�
 type Section = (typeof sections)[number];
 const incidentLabels = {
   ABSENCE: 'Falta', LATE: 'Retardo', EARLY_LEAVE: 'Salida anticipada', MISSING_PUNCH: 'Omisión de checada',
-  OVERTIME: 'Horas extra',
+  BREAK_EXCEEDED: 'Exceso de comida', MISSING_BREAK_PUNCH: 'Omisión de comida', OVERTIME: 'Horas extra',
 } as const;
 
 export function Panel() {
@@ -121,7 +121,7 @@ function Punches({ token, range }: RangeProps) {
       {Boolean(data.value?.length) && <Table columns={['Empleado', 'Fecha y hora', 'Tipo', 'Sucursal', 'Estado', 'Acciones']}>
         {data.value?.map((row) => <tr key={row.id}>
           <td>{row.employeeName ?? row.employeeNumber ?? row.employeeId}</td><td>{displayTime.format(new Date(row.at))}</td>
-          <td>{punchLabels[row.type]}</td><td>{row.branchName ?? '—'}</td>
+          <td>{punchLabels[row.type]}{row.clientSiteName ? ` · ${row.clientSiteName}` : ''}{row.note && <small>{row.note}</small>}</td><td>{row.branchName ?? '—'}</td>
           <td><span className={`badge status-${row.status.toLowerCase()}`}>{punchStatuses[row.status]}</span>
             {row.reason && <small>{punchReason(row.reason)}</small>}</td>
           <td>{row.status === 'REVIEW' && <button className="btn" disabled={action.pending} onClick={() => select(row)}>Revisar</button>}</td>
@@ -305,6 +305,7 @@ function RulesForm({ token, rule, save }: { token: string; rule: PayrollRuleSetD
     ['lateFromMin', 'Retardo a partir del minuto', 1, 180, 1],
     ['severeLateMin', 'Falta si supera los minutos', 1, 360, 1],
     ['latesPerAbsence', 'Retardos por falta', 1, 20, 1],
+    ['breakToleranceMin', 'Tolerancia de comida (min)', 0, 120, 1],
     ['overtimeDoubleHours', 'Horas extra dobles', 0, 48, 'any'],
     ['holidayMultiplier', 'Multiplicador festivo', 1, 5, 'any'],
   ] as const;
@@ -315,8 +316,10 @@ function RulesForm({ token, rule, save }: { token: string; rule: PayrollRuleSetD
       const values = PayrollRuleSetInputSchema.parse({
         ...Object.fromEntries(numeric.map(([key]) => [key, Number(form.get(key))])),
         earlyLeaveMode: form.get('earlyLeaveMode'),
+        breakExceededMode: form.get('breakExceededMode'),
         absenceDeductsSeventhDay: form.has('absenceDeductsSeventhDay'),
         missingPunchIsAbsence: form.has('missingPunchIsAbsence'),
+        requireBreakPunches: form.has('requireBreakPunches'),
       });
       if (values.lateFromMin <= values.toleranceMin || values.severeLateMin < values.lateFromMin) {
         throw new Error('El retardo debe superar la tolerancia y el límite de falta debe cubrir el retardo.');
@@ -331,9 +334,13 @@ function RulesForm({ token, rule, save }: { token: string; rule: PayrollRuleSetD
       <label>Salida anticipada<select name="earlyLeaveMode" defaultValue={defaults.earlyLeaveMode}>
         <option value="PROPORTIONAL">Descuento proporcional</option><option value="INCIDENT_ONLY">Solo incidencia</option><option value="NONE">Sin descuento</option>
       </select></label>
+      <label>Exceso de comida<select name="breakExceededMode" defaultValue={defaults.breakExceededMode}>
+        <option value="PROPORTIONAL">Descuento proporcional</option><option value="INCIDENT_ONLY">Solo incidencia</option><option value="NONE">Sin descuento</option>
+      </select></label>
     </div>
     <label className="check-label"><input type="checkbox" name="absenceDeductsSeventhDay" defaultChecked={defaults.absenceDeductsSeventhDay} />Descontar séptimo día proporcional por faltas</label>
     <label className="check-label"><input type="checkbox" name="missingPunchIsAbsence" defaultChecked={defaults.missingPunchIsAbsence} />Contar omisión de checada como falta</label>
+    <label className="check-label"><input type="checkbox" name="requireBreakPunches" defaultChecked={defaults.requireBreakPunches} />Exigir checada de salida y regreso de comida</label>
     <Feedback error={action.error} />
     <div><button className="btn primary" disabled={action.pending}>Guardar nueva versión</button></div>
   </form>;
@@ -344,11 +351,12 @@ function Devices({ token }: { token: string }) {
   const action = useAction();
   const [credential, setCredential] = useState('');
   const [confirming, setConfirming] = useState<Device>();
+  const [locationMode, setLocationMode] = useState<'FIXED' | 'MOBILE'>('FIXED');
   function update(value: [BranchDto[], Device[]] | undefined, device: Device) {
     return value ? [value[0], [...value[1].filter((item) => item.id !== device.id), device]] satisfies [BranchDto[], Device[]] : value;
   }
   return <section className="card workspace">
-    <h2>Tablets de sucursal</h2>
+    <h2>Tablets y dispositivos</h2>
     <Feedback error={action.error || data.error} message={action.message} />
     {!data.value && !data.error && <p role="status">Cargando tablets…</p>}
     {data.value && <form className="toolbar inline-form" onSubmit={(event) => {
@@ -356,17 +364,24 @@ function Devices({ token }: { token: string }) {
       const element = event.currentTarget;
       const form = new FormData(element);
       void action.run(async () => {
-        const result = await api.createDevice(token, String(form.get('name')), String(form.get('branch')));
+        const mode = form.get('locationMode') === 'MOBILE' ? 'MOBILE' : 'FIXED';
+        const branchValue = mode === 'FIXED' ? String(form.get('branch') || '') : null;
+        const result = await api.createDevice(token, String(form.get('name')), mode, branchValue || null);
         data.setValue((value) => update(value, result.device));
         setCredential(result.token);
         element.reset();
+        setLocationMode('FIXED');
       });
     }}>
       <label>Nombre<input name="name" required maxLength={120} /></label>
-      <label>Sucursal<select name="branch" required defaultValue=""><option value="">Seleccionar</option>
-        {data.value[0].filter((branch) => branch.active).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+      <label>Modalidad<select name="locationMode" value={locationMode} onChange={(e) => setLocationMode(e.target.value === 'MOBILE' ? 'MOBILE' : 'FIXED')}>
+        <option value="FIXED">Fijo en sucursal</option>
+        <option value="MOBILE">No fijo (ruta)</option>
       </select></label>
-      <button className="btn primary" disabled={action.pending || !data.value[0].some((branch) => branch.active)}>Registrar tablet</button>
+      {locationMode === 'FIXED' && <label>Sucursal<select name="branch" required defaultValue=""><option value="">Seleccionar</option>
+        {data.value[0].filter((branch) => branch.active).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+      </select></label>}
+      <button className="btn primary" disabled={action.pending || (locationMode === 'FIXED' && !data.value[0].some((branch) => branch.active))}>Registrar tablet</button>
     </form>}
     {credential && <div className="stack feedback" role="status">
       <label>Copia el token para vincular la tablet<input value={credential} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
@@ -383,9 +398,10 @@ function Devices({ token }: { token: string }) {
       <button className="btn" disabled={action.pending} onClick={() => setConfirming(undefined)}>Cancelar</button>
     </div>}
     {data.value?.[1].length === 0 && <p className="muted">No hay tablets registradas.</p>}
-    {data.value && data.value[1].length > 0 && <Table columns={['Tablet', 'Sucursal', 'Última checada', 'Estado', 'Acciones']}>
+    {data.value && data.value[1].length > 0 && <Table columns={['Dispositivo', 'Modalidad', 'Sucursal', 'Última checada', 'Estado', 'Acciones']}>
       {data.value[1].map((device) => <tr key={device.id}><td>{device.name}</td>
-        <td>{data.value?.[0].find((branch) => branch.id === device.branchId)?.name ?? '—'}</td>
+        <td>{device.locationMode === 'MOBILE' ? 'No fijo (ruta)' : 'Fijo'}</td>
+        <td>{device.branchId ? (data.value?.[0].find((branch) => branch.id === device.branchId)?.name ?? '—') : 'Sin sede fija'}</td>
         <td>{device.lastSeenAt ? displayTime.format(new Date(device.lastSeenAt)) : '—'}</td><td>{device.active ? 'Activa' : 'Revocada'}</td>
         <td>{device.active && <button className="btn" disabled={action.pending} onClick={() => setConfirming(device)}>Revocar</button>}</td>
       </tr>)}

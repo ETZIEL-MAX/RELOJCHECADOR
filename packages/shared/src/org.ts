@@ -6,12 +6,30 @@ export type PayFrequency = z.infer<typeof PayFrequencySchema>;
 export const PayrollOutputModeSchema = z.enum(['CONTPAQI', 'NOI', 'INTERNAL']);
 export type PayrollOutputMode = z.infer<typeof PayrollOutputModeSchema>;
 
+export const WORK_MODES = ['FIXED_BRANCH', 'MULTI_BRANCH', 'FIELD_SALES'] as const;
+export const WorkModeSchema = z.enum(WORK_MODES);
+export type WorkMode = z.infer<typeof WorkModeSchema>;
+
+export const OptionalModulesSchema = z.object({
+  fieldVisits: z.boolean().default(false),
+  offlineQueue: z.boolean().default(false),
+  fakeGpsHeuristics: z.boolean().default(true),
+  flexibleSchedules: z.boolean().default(false),
+});
+export type OptionalModulesDto = z.infer<typeof OptionalModulesSchema>;
+
 export const CompanySettingsSchema = z.object({
   companyId: z.string(),
   defaultPayFrequency: PayFrequencySchema,
   weekStartsOn: z.number().int().min(0).max(6),
   payrollOutputMode: PayrollOutputModeSchema,
   state: z.string().nullable(),
+  optionalModules: OptionalModulesSchema.default({
+    fieldVisits: false,
+    offlineQueue: false,
+    fakeGpsHeuristics: true,
+    flexibleSchedules: false,
+  }),
 });
 export type CompanySettingsDto = z.infer<typeof CompanySettingsSchema>;
 
@@ -20,8 +38,33 @@ export const UpdateCompanySettingsSchema = z.object({
   weekStartsOn: z.number().int().min(0).max(6).optional(),
   payrollOutputMode: PayrollOutputModeSchema.optional(),
   state: z.string().trim().max(60).nullable().optional(),
+  optionalModules: OptionalModulesSchema.partial().optional(),
 });
 export type UpdateCompanySettingsInput = z.infer<typeof UpdateCompanySettingsSchema>;
+
+export const ClientSiteSchema = z.object({
+  id: z.string(),
+  companyId: z.string(),
+  name: z.string(),
+  lat: z.number().nullable(),
+  lng: z.number().nullable(),
+  radiusMeters: z.number().int(),
+  active: z.boolean(),
+});
+export type ClientSiteDto = z.infer<typeof ClientSiteSchema>;
+
+export const CreateClientSiteSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
+  radiusMeters: z.number().int().min(10).max(5000).default(150),
+});
+export type CreateClientSiteInput = z.infer<typeof CreateClientSiteSchema>;
+
+export const UpdateClientSiteSchema = CreateClientSiteSchema.partial().extend({
+  active: z.boolean().optional(),
+});
+export type UpdateClientSiteInput = z.infer<typeof UpdateClientSiteSchema>;
 
 export const BranchSchema = z.object({
   id: z.string(),
@@ -59,6 +102,8 @@ export const EmployeeSchema = z.object({
   companyId: z.string(),
   branchId: z.string(),
   departmentId: z.string().nullable(),
+  workMode: WorkModeSchema.default('FIXED_BRANCH'),
+  allowedBranchIds: z.array(z.string()).default([]),
   number: z.string(),
   name: z.string(),
   dailySalary: z.number(),
@@ -76,6 +121,8 @@ export const CreateEmployeeSchema = z.object({
   departmentId: z.string().nullable().optional(),
   scheduleId: z.string().nullable().optional(),
   payFrequency: PayFrequencySchema.nullable().optional(),
+  workMode: WorkModeSchema.default('FIXED_BRANCH'),
+  allowedBranchIds: z.array(z.string().min(1)).default([]),
 });
 export type CreateEmployeeInput = z.infer<typeof CreateEmployeeSchema>;
 

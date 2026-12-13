@@ -8,6 +8,8 @@ export const ScheduleDaySchema = z.object({
   inTime: z.string().regex(HHMM).nullable(),
   outTime: z.string().regex(HHMM).nullable(),
   breakMin: z.number().int().min(0).max(480).default(0),
+  flexWindowMin: z.number().int().min(0).max(240).default(0),
+  minWorkMin: z.number().int().min(60).max(960).nullable().optional(),
   isRestDay: z.boolean().default(false),
 });
 export type ScheduleDayDto = z.infer<typeof ScheduleDaySchema>;

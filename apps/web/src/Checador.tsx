@@ -1,20 +1,36 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router';
-import { PunchTypeSchema, type CreatePunchRequest, type FaceChallenge, type PunchDto, type PunchType } from '@relochecador/shared';
+import {
+  PunchTypeSchema,
+  type ClientSiteDto,
+  type CreatePunchRequest,
+  type FaceChallenge,
+  type PunchDto,
+  type PunchType,
+} from '@relochecador/shared';
 import { api, ApiError, type PunchCredentials } from './api.js';
 import { useAuth } from './auth.js';
 import { FaceCapture } from './FaceCapture.js';
 import { useRows } from './PanelUi.js';
 
 const deviceKey = 'relochecador.device';
+const offlineQueueKey = 'relochecador.offlineQueue';
 export const punchLabels: Record<PunchType, string> = {
-  IN: 'Entrada', OUT: 'Salida', BREAK_OUT: 'Inicio de descanso', BREAK_IN: 'Fin de descanso',
+  IN: 'Entrada',
+  OUT: 'Salida',
+  BREAK_OUT: 'Inicio de comida / descanso',
+  BREAK_IN: 'Fin de comida / descanso',
+  VISIT_IN: 'Inicio de visita',
+  VISIT_OUT: 'Fin de visita',
 };
 export const punchStatuses = { OK: 'Aprobada', REVIEW: 'En revisión', REJECTED: 'Rechazada' } as const;
 const reasons: Record<string, string> = {
   BIOMETRY_PENDING: 'RH debe confirmar la checada.',
   LOW_GPS_ACCURACY: 'La ubicación no tiene suficiente precisión. Intenta desde un área despejada.',
   OUTSIDE_GEOFENCE: 'Estás fuera del área permitida de tu sucursal.',
+  OUTSIDE_CLIENT_GEOFENCE: 'Estás fuera del área del cliente seleccionado.',
+  SUSPICIOUS_GPS: 'La señal GPS requiere revisión de RH.',
+  OFFLINE_SYNC: 'Registrada sin conexión y sincronizada para revisión.',
   DUPLICATE_PUNCH: 'Ya se registró una checada reciente de este tipo.',
   IMPOSSIBLE_JUMP: 'La ubicación no coincide con tu registro reciente.',
   INVALID_LOCATION: 'El dispositivo devolvió una ubicación inválida.',
@@ -24,6 +40,20 @@ const reasons: Record<string, string> = {
   FACE_MATCH_UNCERTAIN: 'La coincidencia facial requiere revisión de RH.',
 };
 export const punchReason = (reason: string | null) => reason ? reasons[reason] ?? 'Consulta el registro con RH.' : '';
+
+function readQueue(): CreatePunchRequest[] {
+  try {
+    const raw = localStorage.getItem(offlineQueueKey);
+    return raw ? (JSON.parse(raw) as CreatePunchRequest[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeQueue(items: CreatePunchRequest[]) {
+  if (items.length === 0) localStorage.removeItem(offlineQueueKey);
+  else localStorage.setItem(offlineQueueKey, JSON.stringify(items));
+}
 
 function locate(): Promise<GeolocationCoordinates> {
   return new Promise((resolve, reject) => {
@@ -49,11 +79,51 @@ export function Checador() {
   const [deviceDraft, setDeviceDraft] = useState('');
   const [number, setNumber] = useState('');
   const [type, setType] = useState<PunchType>('IN');
+  const [clientSiteId, setClientSiteId] = useState('');
+  const [note, setNote] = useState('');
+  const [sites, setSites] = useState<ClientSiteDto[]>([]);
+  const [queuedCount, setQueuedCount] = useState(() => readQueue().length);
+  const [syncMessage, setSyncMessage] = useState('');
   const [result, setResult] = useState<PunchDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [capture, setCapture] = useState<{ challenge: FaceChallenge; input: CreatePunchRequest; credentials: PunchCredentials }>();
   const locked = busy || Boolean(capture);
+
+  const isVisit = type === 'VISIT_IN' || type === 'VISIT_OUT';
+
+  useEffect(() => {
+    if (tablet || !token || user?.role !== 'EMPLOYEE') return;
+    const ctrl = new AbortController();
+    api.clientSites(token, ctrl.signal).then(setSites).catch(() => undefined);
+    return () => ctrl.abort();
+  }, [tablet, token, user?.role]);
+
+  const flushQueue = useCallback(async () => {
+    const credentials = tablet && deviceToken ? { deviceToken } : !tablet && token && user?.role === 'EMPLOYEE' ? { token } : null;
+    if (!credentials) return;
+    const items = readQueue();
+    if (items.length === 0) return;
+    const remaining: CreatePunchRequest[] = [];
+    let sent = 0;
+    for (const item of items) {
+      try {
+        await api.punch(item, credentials);
+        sent += 1;
+      } catch (err) {
+        if (!(err instanceof ApiError)) remaining.push(item);
+      }
+    }
+    writeQueue(remaining);
+    setQueuedCount(remaining.length);
+    if (sent > 0) setSyncMessage(`Se sincronizaron ${sent} checada(s) guardadas sin conexión.`);
+  }, [tablet, deviceToken, token, user?.role]);
+
+  useEffect(() => {
+    const onOnline = () => void flushQueue();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [flushQueue]);
 
   useEffect(() => {
     if (!tablet || (!result && !error)) return;
@@ -103,8 +173,14 @@ export function Checador() {
       const employeeNumber = number.trim();
       if (tablet && !employeeNumber) throw new Error('Indica el número de empleado.');
       const { latitude, longitude, accuracy } = await locate();
-      const input = {
-        type, lat: latitude, lng: longitude, accuracy, ...(tablet && { employeeNumber }),
+      const input: CreatePunchRequest = {
+        type,
+        lat: latitude,
+        lng: longitude,
+        accuracy,
+        ...(tablet && { employeeNumber }),
+        ...(isVisit && clientSiteId && { clientSiteId }),
+        ...(isVisit && note.trim() && { note: note.trim() }),
       };
       if (capabilities.value.faceRequired) {
         const challenge = await api.punchChallenge(credentials, tablet ? employeeNumber : undefined);
@@ -121,9 +197,22 @@ export function Checador() {
   }
 
   async function submitPunch(input: CreatePunchRequest, credentials: PunchCredentials) {
-    const punch = await api.punch(input, credentials);
-    setResult(punch);
-    if ('deviceToken' in credentials && punch.status !== 'REJECTED') setNumber('');
+    try {
+      const punch = await api.punch(input, credentials);
+      setResult(punch);
+      setSyncMessage('');
+      if ('deviceToken' in credentials && punch.status !== 'REJECTED') setNumber('');
+      if (isVisit) setNote('');
+    } catch (err) {
+      if (!(err instanceof ApiError) && !capabilities.value?.faceRequired) {
+        const next = [...readQueue(), { ...input, offlineCapturedAt: new Date().toISOString() }];
+        writeQueue(next);
+        setQueuedCount(next.length);
+        setSyncMessage('Sin conexión: checada guardada localmente para enviarse al reconectar.');
+        return;
+      }
+      throw err;
+    }
   }
 
   async function finishCapture(frames: [string, string, string]) {
@@ -183,9 +272,26 @@ export function Checador() {
                     {Object.entries(punchLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
                   </select>
                 </label>
+                {isVisit && sites.filter((s) => s.active).length > 0 && (
+                  <label>Cliente (opcional)
+                    <select value={clientSiteId} disabled={busy} onChange={(e) => setClientSiteId(e.target.value)}>
+                      <option value="">Visita libre / sin catálogo</option>
+                      {sites.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                  </label>
+                )}
+                {isVisit && (
+                  <label>Nota de visita (opcional)
+                    <input maxLength={300} disabled={busy} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej. Entrega de cotización" />
+                  </label>
+                )}
                 <button className="btn primary check-button" disabled={busy || !capabilities.value}>
                   {busy ? 'Verificando checada…' : capabilities.value?.faceRequired ? 'Checar con cámara y GPS' : 'Checar con GPS'}
                 </button>
+                <p className="muted"><small>Solo leemos tu ubicación al checar; nunca hay rastreo en segundo plano.</small></p>
+                {queuedCount > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void flushQueue()}>
+                  Sincronizar pendientes ({queuedCount})
+                </button>}
                 {capabilities.error && <button type="button" className="btn" onClick={capabilities.reload}>Reintentar conexión</button>}
                 {tablet
                   ? <button type="button" className="text-button" disabled={busy} onClick={unpair}>Desvincular tablet</button>
@@ -196,6 +302,7 @@ export function Checador() {
               </form>
             )}
           {(error || capabilities.error) && <p className="error feedback" role="alert">{error || capabilities.error}</p>}
+          {syncMessage && <p className="feedback" role="status">{syncMessage}</p>}
           {logoutError && <p className="error feedback" role="alert">{logoutError}</p>}
           {result && (
             <div role="status" className={`feedback status-${result.status.toLowerCase()}`}>

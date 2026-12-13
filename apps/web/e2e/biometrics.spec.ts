@@ -84,7 +84,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
 
   await page.getByRole('button', { name: 'Tablets' }).click();
   await page.getByLabel('Nombre').fill('Kiosco biométrico');
-  await page.getByLabel('Sucursal').selectOption({ label: 'Matriz' });
+  await page.getByRole('combobox', { name: /Sucursal/ }).selectOption({ label: 'Matriz' });
   await page.getByRole('button', { name: 'Registrar tablet' }).click();
   const deviceToken = await page.getByLabel('Copia el token para vincular la tablet').inputValue();
   await page.getByRole('button', { name: 'Salir' }).click();

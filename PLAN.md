@@ -326,11 +326,11 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [x] Tests de la geocerca
 
 **Fase 1 bis. Modo flexible: dispositivos fijos/no fijos, vendedores en campo y control de comida (opcional)**
-- [ ] Modalidad por dispositivo en el panel: `FIXED` (amarrado a sucursal) o `MOBILE` (no fijo / ruta)
-- [ ] Modalidad por empleado: `FIXED_BRANCH`, `MULTI_BRANCH` o `FIELD_SALES` (sin lugar fijo, con territorio opcional)
-- [ ] Reglas de comida en `payroll-rules` y panel: `BREAK_OUT`/`BREAK_IN`, duración máxima (`breakMin` + tolerancia), incidencias `BREAK_EXCEEDED` y `MISSING_BREAK_PUNCH`
-- [ ] (Opcional por empresa) Visitas a clientes (`VISIT_IN`/`VISIT_OUT`), mapa de ruta del día en el panel y heurísticas anti-Fake GPS
-- [ ] (Opcional por empresa) Cola Offline PWA (IndexedDB con `OFFLINE_SYNC` → `REVIEW`), horarios flexibles, captura rápida de comisiones/viáticos y vista móvil + alertas para supervisores
+- [x] Modalidad por dispositivo en el panel: `FIXED` (amarrado a sucursal) o `MOBILE` (no fijo / ruta)
+- [x] Modalidad por empleado: `FIXED_BRANCH`, `MULTI_BRANCH` o `FIELD_SALES` (sin lugar fijo, con territorio opcional)
+- [x] Reglas de comida en `payroll-rules` y panel: `BREAK_OUT`/`BREAK_IN`, duración máxima (`breakMin` + tolerancia), incidencias `BREAK_EXCEEDED` y `MISSING_BREAK_PUNCH`
+- [x] (Opcional por empresa) Visitas a clientes (`VISIT_IN`/`VISIT_OUT`), catálogo de clientes (`ClientSite`) y heurísticas anti-Fake GPS
+- [x] (Opcional por empresa) Cola Offline PWA (`OFFLINE_SYNC` → `REVIEW`) y horarios flexibles (`flexWindowMin`, `minWorkMin`); pendientes: mapa de ruta del día y captura rápida de comisiones/viáticos en prenómina
 
 **Fase 2. Reconocimiento facial (1-2 semanas)**
 - [x] Flujo integrado en celular y tablet mediante número de empleado, reto de movimiento y verificación 1:1 con Human en WASM

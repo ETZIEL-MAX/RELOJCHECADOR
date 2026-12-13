@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { AccountingLayout, BankLayout, CompanySettingsDto, ExportTemplate, FiscalTable, PayFrequency } from '@relochecador/shared';
+import type {
+  AccountingLayout,
+  BankLayout,
+  CompanySettingsDto,
+  ExportTemplate,
+  FiscalTable,
+  PayFrequency,
+  WorkMode,
+} from '@relochecador/shared';
 import { DEFAULT_PAYROLL_RULES } from '@relochecador/payroll-rules';
 import type { DayScheduleInput } from '@relochecador/payroll-rules';
 import type { AppDeps } from '../app.js';
@@ -22,13 +30,16 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
   const branches = [branch];
   const employees: Array<{
     id: string; number: string; name: string; companyId: string; branchId: string; active: boolean;
+    workMode: WorkMode; allowedBranchIds: string[];
     branch: typeof branch; scheduleId: string | null; dailySalary: Prisma.Decimal; payFrequency: PayFrequency | null;
     hiredAt: Date | null; departmentId: string | null;
   }> = [{
     id: employeeId, number: '0001', name: 'Ana', companyId, branchId, active: true, branch, scheduleId,
+    workMode: 'FIXED_BRANCH', allowedBranchIds: [],
     dailySalary: new Prisma.Decimal(450), payFrequency: null, hiredAt: null, departmentId: null,
   }, {
     id: randomUUID(), number: '0002', name: 'Luis', companyId, branchId, active: true, branch, scheduleId,
+    workMode: 'FIXED_BRANCH', allowedBranchIds: [],
     dailySalary: new Prisma.Decimal(430), payFrequency: null, hiredAt: null, departmentId: null,
   }];
   const hr = {
@@ -64,10 +75,20 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
     id: string;
     tokenHash: string;
     companyId: string;
-    branchId: string;
+    locationMode: 'FIXED' | 'MOBILE';
+    branchId: string | null;
     name: string;
     active: boolean;
     lastSeenAt: Date | null;
+  }> = [];
+  const clientSites: Array<{
+    id: string;
+    companyId: string;
+    name: string;
+    lat: Prisma.Decimal | null;
+    lng: Prisma.Decimal | null;
+    radiusMeters: number;
+    active: boolean;
   }> = [];
   type PunchWhere = {
     companyId: string; employeeId?: string; status?: { not?: string; in?: string[] };
@@ -77,7 +98,7 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
     companyId: string; employeeId: string; at: Date; status: string; lat: number; lng: number; reason: string | null;
   };
   const punches: Array<Omit<TestPunch, 'lat' | 'lng'> & { id: string; lat: Prisma.Decimal; lng: Prisma.Decimal }> = [];
-  type Lookup = { id?: string; companyId?: string; active?: boolean; number?: string; branchId?: string };
+  type Lookup = { id?: string | { in: string[] }; companyId?: string; active?: boolean; number?: string; branchId?: string };
   type FaceOwner = { companyId: string; employeeId: string };
   type Profile = FaceOwner & { id: string; model: string; sealed: Uint8Array; referencePhoto: Uint8Array; noticeVersion: string; enrolledAt: Date };
   type Challenge = FaceOwner & { id: string; subject: string; profileId: string; turn: string; expiresAt: Date };
@@ -119,9 +140,18 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
         : null,
     },
     companySettings: {
+      findUnique: async ({ where }: { where: Lookup }) => (where.companyId === companyId ? settings : null),
       upsert: async ({ create }: { create: Pick<CompanySettingsDto, 'companyId'> & Partial<CompanySettingsDto> }) => {
         if (create.companyId !== companyId) throw new Prisma.PrismaClientKnownRequestError('Empresa no encontrada', { code: 'P2003', clientVersion: 'test' });
-        settings = { weekStartsOn: 1, payrollOutputMode: 'INTERNAL', state: null, defaultPayFrequency: 'WEEKLY', ...settings, ...create };
+        settings = {
+          weekStartsOn: 1,
+          payrollOutputMode: 'INTERNAL',
+          state: null,
+          defaultPayFrequency: 'WEEKLY',
+          optionalModules: { fieldVisits: false, offlineQueue: false, fakeGpsHeuristics: true, flexibleSchedules: false },
+          ...settings,
+          ...create,
+        };
         return settings;
       },
     },
@@ -234,9 +264,22 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
       },
     },
     branch: {
-      findMany: async ({ where }: { where: Lookup }) => branches.filter((item) => item.companyId === where.companyId),
+      findMany: async ({ where }: { where: Lookup }) =>
+        branches.filter((item) => {
+          const ids = typeof where.id === 'object' && 'in' in where.id ? where.id.in : null;
+          return item.companyId === where.companyId &&
+            (where.active === undefined || item.active === where.active) &&
+            (!ids || ids.includes(item.id));
+        }),
       findFirst: async ({ where }: { where: Lookup }) =>
         branches.find((item) => item.companyId === where.companyId && item.id === where.id && item.active),
+      count: async ({ where }: { where: Lookup }) => {
+        const ids = typeof where.id === 'object' && 'in' in where.id ? where.id.in : null;
+        return branches.filter((item) =>
+          item.companyId === where.companyId &&
+          (where.active === undefined || item.active === where.active) &&
+          (!ids || ids.includes(item.id))).length;
+      },
       create: async ({ data }: { data: Omit<typeof branch, 'id' | 'active' | 'lat' | 'lng'> & { lat: number; lng: number } }) => {
         const item = { ...data, active: true, id: randomUUID(), lat: new Prisma.Decimal(data.lat), lng: new Prisma.Decimal(data.lng) };
         branches.push(item);
@@ -247,6 +290,38 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
         if (!item) throw new Prisma.PrismaClientKnownRequestError('Sucursal no encontrada', { code: 'P2025', clientVersion: 'test' });
         const { lat, lng, ...rest } = data;
         return Object.assign(item, rest, ...(lat !== undefined ? [{ lat: new Prisma.Decimal(lat) }] : []), ...(lng !== undefined ? [{ lng: new Prisma.Decimal(lng) }] : []));
+      },
+    },
+    clientSite: {
+      findMany: async ({ where }: { where: Lookup }) => clientSites.filter((item) => item.companyId === where.companyId),
+      findFirst: async ({ where }: { where: Lookup }) =>
+        clientSites.find((item) => item.companyId === where.companyId && item.id === where.id && (where.active === undefined || item.active === where.active)),
+      create: async ({ data }: { data: { companyId: string; name: string; lat?: number | null; lng?: number | null; radiusMeters?: number } }) => {
+        if (clientSites.some((s) => s.companyId === data.companyId && s.name === data.name)) {
+          throw new Prisma.PrismaClientKnownRequestError('Cliente duplicado', { code: 'P2002', clientVersion: 'test' });
+        }
+        const item = {
+          id: randomUUID(),
+          companyId: data.companyId,
+          name: data.name,
+          lat: data.lat !== undefined && data.lat !== null ? new Prisma.Decimal(data.lat) : null,
+          lng: data.lng !== undefined && data.lng !== null ? new Prisma.Decimal(data.lng) : null,
+          radiusMeters: data.radiusMeters ?? 150,
+          active: true,
+        };
+        clientSites.push(item);
+        return item;
+      },
+      update: async ({ where, data }: { where: Lookup; data: Partial<{ name: string; lat: number | null; lng: number | null; radiusMeters: number; active: boolean }> }) => {
+        const item = clientSites.find((row) => row.companyId === where.companyId && row.id === where.id);
+        if (!item) throw new Prisma.PrismaClientKnownRequestError('Cliente no encontrado', { code: 'P2025', clientVersion: 'test' });
+        const { lat, lng, ...rest } = data;
+        return Object.assign(
+          item,
+          rest,
+          ...(lat !== undefined ? [{ lat: lat !== null ? new Prisma.Decimal(lat) : null }] : []),
+          ...(lng !== undefined ? [{ lng: lng !== null ? new Prisma.Decimal(lng) : null }] : []),
+        );
       },
     },
     department: {
@@ -281,8 +356,8 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
         employees.filter((item) => item.companyId === where.companyId && (where.active === undefined || item.active === where.active)),
       findFirst: async ({ where }: { where: Lookup }) =>
         employees.find((item) => item.companyId === where.companyId && item.active &&
-          (where.id ? item.id === where.id : item.branchId === where.branchId && item.number === where.number)),
-      create: async ({ data }: { data: { companyId: string; branchId: string; number: string; name: string; dailySalary: number; scheduleId?: string | null; departmentId?: string | null; payFrequency?: PayFrequency | null } }) => {
+          (where.id ? item.id === where.id : (!where.branchId || item.branchId === where.branchId) && item.number === where.number)),
+      create: async ({ data }: { data: { companyId: string; branchId: string; number: string; name: string; dailySalary: number; scheduleId?: string | null; departmentId?: string | null; payFrequency?: PayFrequency | null; workMode?: WorkMode; allowedBranchIds?: string[] } }) => {
         if (employees.some((item) => item.companyId === data.companyId && item.number === data.number)) {
           throw new Prisma.PrismaClientKnownRequestError('Empleado duplicado', { code: 'P2002', clientVersion: 'test' });
         }
@@ -291,6 +366,8 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
           id: randomUUID(),
           companyId: data.companyId,
           branchId: data.branchId,
+          workMode: data.workMode ?? ('FIXED_BRANCH' as const),
+          allowedBranchIds: data.allowedBranchIds ?? [],
           number: data.number,
           name: data.name,
           active: true,

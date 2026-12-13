@@ -286,3 +286,120 @@ describe('calculateEmployeePrenomina (cierre semanal/quincenal)', () => {
     expect(res.holidayExtraPay).toBeCloseTo(1000, 2);
   });
 });
+
+describe('Control de comida (BREAK_OUT / BREAK_IN) y horario flexible', () => {
+  it('no genera incidencia cuando la comida está dentro de breakMin + tolerancia', () => {
+    const rules: PayrollRulesConfig = {
+      ...DEFAULT_PAYROLL_RULES,
+      requireBreakPunches: true,
+      breakToleranceMin: 10,
+      breakExceededMode: 'PROPORTIONAL',
+    };
+    const res = evaluateDayAttendance({
+      date: '2026-12-07',
+      schedule: workDay,
+      isHoliday: false,
+      punches: [
+        punch('IN', '09:00'),
+        punch('BREAK_OUT', '14:00'),
+        punch('BREAK_IN', '15:08'), // 68 min (límite 60 + 10)
+        punch('OUT', '18:00'),
+      ],
+      rules,
+    });
+    expect(res.incidents).toEqual([]);
+  });
+
+  it('genera BREAK_EXCEEDED cuando excede tolerancia y descuenta proporcional si aplica', () => {
+    const rules: PayrollRulesConfig = {
+      ...DEFAULT_PAYROLL_RULES,
+      requireBreakPunches: true,
+      breakToleranceMin: 10,
+      breakExceededMode: 'PROPORTIONAL',
+    };
+    const dayRes = evaluateDayAttendance({
+      date: '2026-12-07',
+      schedule: workDay,
+      isHoliday: false,
+      punches: [
+        punch('IN', '09:00'),
+        punch('BREAK_OUT', '14:00'),
+        punch('BREAK_IN', '15:30'), // 90 min (excede 30 min)
+        punch('OUT', '18:00'),
+      ],
+      rules,
+    });
+    expect(dayRes.incidents).toContainEqual({ date: '2026-12-07', kind: 'BREAK_EXCEEDED', minutes: 30 });
+
+    const scheduleByWeekday: Record<number, DayScheduleInput> = {
+      0: restDay,
+      1: workDay,
+      2: restDay,
+      3: restDay,
+      4: restDay,
+      5: restDay,
+      6: restDay,
+    };
+    const pre = calculateEmployeePrenomina({
+      dailySalary: 800, // 100/h -> 30 min = $50
+      frequency: 'WEEKLY',
+      dates: ['2026-12-07'],
+      scheduleByWeekday,
+      holidays: [],
+      punches: [
+        punch('IN', '09:00'),
+        punch('BREAK_OUT', '14:00'),
+        punch('BREAK_IN', '15:30'),
+        punch('OUT', '18:00'),
+      ],
+      justifiedKeys: new Set(),
+      rules,
+    });
+    expect(pre.breakExceededMinutes).toBe(30);
+    expect(pre.breakDeduction).toBeCloseTo(50, 2);
+    expect(pre.netVariablePay).toBeCloseTo(750, 2);
+  });
+
+  it('genera MISSING_BREAK_PUNCH cuando falta regreso o salida a comer con requireBreakPunches activo', () => {
+    const rules: PayrollRulesConfig = {
+      ...DEFAULT_PAYROLL_RULES,
+      requireBreakPunches: true,
+    };
+    const res = evaluateDayAttendance({
+      date: '2026-12-07',
+      schedule: workDay,
+      isHoliday: false,
+      punches: [punch('IN', '09:00'), punch('BREAK_OUT', '14:00'), punch('OUT', '18:00')],
+      rules,
+    });
+    expect(res.incidents).toContainEqual({ date: '2026-12-07', kind: 'MISSING_BREAK_PUNCH', minutes: 0 });
+  });
+
+  it('respeta ventana flexible de entrada y jornada mínima neta en horario flexible', () => {
+    const flexDay: DayScheduleInput = {
+      ...workDay,
+      flexWindowMin: 60,
+      minWorkMin: 480, // 8 horas netas (sin contar 60 min de comida)
+    };
+    // Llega 09:45 (dentro de ventana +60m) y sale 18:45 (9h estancia - 60m comida = 480m)
+    const ok = evaluateDayAttendance({
+      date: '2026-12-07',
+      schedule: flexDay,
+      isHoliday: false,
+      punches: [punch('IN', '09:45'), punch('OUT', '18:45')],
+      rules: DEFAULT_PAYROLL_RULES,
+    });
+    expect(ok.code).toBe('A');
+    expect(ok.incidents).toEqual([]);
+
+    // Llega 09:45 pero sale 18:00 (solo 435m netos -> faltan 45m)
+    const early = evaluateDayAttendance({
+      date: '2026-12-07',
+      schedule: flexDay,
+      isHoliday: false,
+      punches: [punch('IN', '09:45'), punch('OUT', '18:00')],
+      rules: DEFAULT_PAYROLL_RULES,
+    });
+    expect(early.incidents).toContainEqual({ date: '2026-12-07', kind: 'EARLY_LEAVE', minutes: 45 });
+  });
+});

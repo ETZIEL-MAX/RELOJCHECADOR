@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  CreateBranchSchema, CreateEmployeeSchema, CreateScheduleSchema, PayFrequencySchema,
-  type BranchDto, type EmployeeDto, type ScheduleDto, type ScheduleDayDto, type HolidayDto,
+  CreateBranchSchema, CreateClientSiteSchema, CreateEmployeeSchema, CreateScheduleSchema, PayFrequencySchema, WorkModeSchema,
+  type BranchDto, type ClientSiteDto, type EmployeeDto, type ScheduleDto, type ScheduleDayDto, type HolidayDto, type WorkMode,
 } from '@relochecador/shared';
 import { api } from './api.js';
 import { Feedback, Table, useAction, useRows } from './PanelUi.js';
@@ -12,6 +12,11 @@ const BranchMap = lazy(() => import('./BranchMap.js'));
 const week = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const weekdays = [1, 2, 3, 4, 5, 6, 0];
 const payLabels = { WEEKLY: 'Semanal', BIWEEKLY: 'Quincenal' } as const;
+const workModeLabels: Record<WorkMode, string> = {
+  FIXED_BRANCH: 'Sucursal fija',
+  MULTI_BRANCH: 'Multisucursal',
+  FIELD_SALES: 'Vendedor en campo',
+};
 
 function upsert<T extends { id: string }>(rows: T[] | undefined, row: T): T[] {
   const list = rows ?? [];
@@ -34,7 +39,7 @@ function Heading({ title, action }: { title: string; action?: ReactNode }) {
 export function Branches({ token }: { token: string }) {
   const data = useRows((signal) => api.branches(token, signal));
   const [editing, edit] = useState<BranchDto | null>();
-  return <section className="card workspace">
+  return <div className="workspace"><section className="card workspace">
     <Heading title="Sucursales" action={<button className="btn primary" disabled={editing !== undefined} onClick={() => edit(null)}>Nueva sucursal</button>} />
     <Feedback error={data.error} />
     {!data.value && !data.error && <p role="status">Cargando sucursales…</p>}
@@ -46,6 +51,53 @@ export function Branches({ token }: { token: string }) {
         <td>{row.name}</td><td>{row.lat.toFixed(6)}, {row.lng.toFixed(6)}</td>
         <td>{row.radiusMeters} m</td><td>{row.maxAccuracyMeters} m</td><td>{row.active ? 'Activa' : 'Inactiva'}</td>
         <td><button className="btn" disabled={editing !== undefined} onClick={() => edit(row)}>Editar sucursal</button></td>
+      </tr>)}
+    </Table>}
+  </section>
+  <ClientSites token={token} />
+  </div>;
+}
+
+function ClientSites({ token }: { token: string }) {
+  const data = useRows((signal) => api.clientSites(token, signal));
+  const action = useAction();
+  const [open, setOpen] = useState(false);
+  return <section className="card workspace">
+    <Heading title="Clientes / puntos de visita" action={<button className="btn" disabled={open} onClick={() => setOpen(true)}>Nuevo cliente</button>} />
+    <Feedback error={action.error || data.error} message={action.message} />
+    {open && <form className="stack inline-form" onSubmit={(event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      void action.run(async () => {
+        const latStr = String(form.get('lat') ?? '').trim();
+        const lngStr = String(form.get('lng') ?? '').trim();
+        const input = CreateClientSiteSchema.parse({
+          name: form.get('name'),
+          lat: latStr ? Number(latStr) : null,
+          lng: lngStr ? Number(lngStr) : null,
+          radiusMeters: Number(form.get('radius') || 150),
+        });
+        const created = await api.createClientSite(token, input);
+        data.setValue((rows) => upsert(rows, created));
+        setOpen(false);
+        action.setMessage('Cliente registrado.');
+      });
+    }}>
+      <div className="form-grid">
+        <label>Nombre del cliente<input name="name" required maxLength={120} /></label>
+        <label>Latitud (opcional)<input name="lat" type="number" min={-90} max={90} step="any" /></label>
+        <label>Longitud (opcional)<input name="lng" type="number" min={-180} max={180} step="any" /></label>
+        <label>Radio (m)<input name="radius" type="number" min={10} max={5000} defaultValue={150} /></label>
+      </div>
+      <SaveBar busy={action.pending} cancel={() => setOpen(false)} />
+    </form>}
+    {data.value?.length === 0 && <p className="muted">No hay clientes registrados (opcional para visitas en campo).</p>}
+    {Boolean(data.value?.length) && <Table columns={['Cliente', 'Coordenadas', 'Radio', 'Estado']}>
+      {data.value?.map((row: ClientSiteDto) => <tr key={row.id}>
+        <td>{row.name}</td>
+        <td>{row.lat !== null && row.lng !== null ? `${row.lat.toFixed(6)}, ${row.lng.toFixed(6)}` : 'Sin geocerca fija'}</td>
+        <td>{row.radiusMeters} m</td>
+        <td>{row.active ? 'Activo' : 'Inactivo'}</td>
       </tr>)}
     </Table>}
   </section>;
@@ -129,9 +181,11 @@ export function Employees({ token }: { token: string }) {
     {account && <MobileAccountForm key={account.id} token={token} employee={account} close={() => selectAccount(undefined)} />}
     {face && <FaceEnrollmentForm key={face.id} token={token} employee={face} close={() => selectFace(undefined)} />}
     {employees?.length === 0 && <p className="muted">No hay empleados registrados.</p>}
-    {Boolean(employees?.length) && <Table columns={['Número', 'Nombre', 'Sucursal', 'Horario', 'Periodicidad', 'Estado', 'Acciones']}>
+    {Boolean(employees?.length) && <Table columns={['Número', 'Nombre', 'Modalidad', 'Sucursal', 'Horario', 'Periodicidad', 'Estado', 'Acciones']}>
       {employees?.map((row) => <tr key={row.id}>
-        <td>{row.number}</td><td>{row.name}</td><td>{branches?.find(({ id }) => id === row.branchId)?.name ?? '—'}</td>
+        <td>{row.number}</td><td>{row.name}</td>
+        <td>{workModeLabels[row.workMode ?? 'FIXED_BRANCH']}</td>
+        <td>{branches?.find(({ id }) => id === row.branchId)?.name ?? '—'}</td>
         <td>{schedules?.find(({ id }) => id === row.scheduleId)?.name ?? 'Sin asignar'}</td>
         <td>{row.payFrequency ? payLabels[row.payFrequency] : 'Predeterminada'}</td><td>{row.active ? 'Activo' : 'Inactivo'}</td>
         <td><div className="toolbar">
@@ -147,23 +201,47 @@ export function Employees({ token }: { token: string }) {
 function CompanyFrequency({ token }: { token: string }) {
   const data = useRows((signal) => api.companySettings(token, signal));
   const action = useAction();
+  const modules = data.value?.optionalModules;
   return <section className="card workspace">
-    <h2>Periodicidad de la empresa</h2>
-    {!data.value && !data.error && <p role="status">Cargando periodicidad…</p>}
-    {data.value && <form className="toolbar inline-form" onSubmit={(event) => {
-      event.preventDefault();
-      const form = new FormData(event.currentTarget);
-      void action.run(async () => {
-        const frequency = PayFrequencySchema.parse(form.get('frequency'));
-        data.setValue(await api.saveCompanyFrequency(token, frequency));
-        action.setMessage('Periodicidad guardada.');
-      });
-    }}>
-      <label>Predeterminada para empleados<select name="frequency" defaultValue={data.value.defaultPayFrequency}>
-        {Object.entries(payLabels).map(([value, name]) => <option value={value} key={value}>{name}</option>)}
-      </select></label>
-      <button className="btn" disabled={action.pending}>Guardar periodicidad</button>
-    </form>}
+    <h2>Configuración de empresa y opciones de campo</h2>
+    {!data.value && !data.error && <p role="status">Cargando configuración…</p>}
+    {data.value && <div className="stack">
+      <form className="toolbar inline-form" onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        void action.run(async () => {
+          const frequency = PayFrequencySchema.parse(form.get('frequency'));
+          data.setValue(await api.saveCompanyFrequency(token, frequency));
+          action.setMessage('Periodicidad guardada.');
+        });
+      }}>
+        <label>Periodicidad predeterminada<select name="frequency" defaultValue={data.value.defaultPayFrequency}>
+          {Object.entries(payLabels).map(([value, name]) => <option value={value} key={value}>{name}</option>)}
+        </select></label>
+        <button className="btn" disabled={action.pending}>Guardar periodicidad</button>
+      </form>
+      <form className="stack inline-form" onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        void action.run(async () => {
+          data.setValue(await api.saveOptionalModules(token, {
+            fieldVisits: form.has('fieldVisits'),
+            offlineQueue: form.has('offlineQueue'),
+            fakeGpsHeuristics: form.has('fakeGpsHeuristics'),
+            flexibleSchedules: form.has('flexibleSchedules'),
+          }));
+          action.setMessage('Opciones de campo guardadas.');
+        });
+      }}>
+        <div className="form-grid">
+          <label className="check-label"><input type="checkbox" name="fieldVisits" defaultChecked={modules?.fieldVisits} />Visitas a clientes (vendedores)</label>
+          <label className="check-label"><input type="checkbox" name="offlineQueue" defaultChecked={modules?.offlineQueue} />Cola sin conexión (Offline PWA)</label>
+          <label className="check-label"><input type="checkbox" name="fakeGpsHeuristics" defaultChecked={modules?.fakeGpsHeuristics ?? true} />Detección anti-Fake GPS</label>
+          <label className="check-label"><input type="checkbox" name="flexibleSchedules" defaultChecked={modules?.flexibleSchedules} />Horarios flexibles</label>
+        </div>
+        <div><button className="btn" disabled={action.pending}>Guardar opciones</button></div>
+      </form>
+    </div>}
     <Feedback error={action.error || data.error} message={action.message} />
   </section>;
 }
@@ -173,13 +251,19 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
   cancel: () => void; save: (row: EmployeeDto) => void;
 }) {
   const action = useAction();
+  const [workMode, setWorkMode] = useState<WorkMode>(current?.workMode ?? 'FIXED_BRANCH');
   return <form className="stack inline-form" onSubmit={(event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void action.run(async () => {
+      const mode = WorkModeSchema.parse(form.get('workMode'));
+      const allowedBranchIds = mode === 'MULTI_BRANCH'
+        ? form.getAll('allowedBranchIds').map(String).filter(Boolean)
+        : [];
       const values = CreateEmployeeSchema.parse({
         number: form.get('number'), name: form.get('name'), dailySalary: Number(form.get('salary')),
         branchId: form.get('branch'), scheduleId: form.get('schedule') || null, payFrequency: form.get('frequency') || null,
+        workMode: mode, allowedBranchIds,
       });
       const { branchId, ...changes } = values;
       const row = current ? await api.updateEmployee(token, current.id, {
@@ -193,7 +277,10 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
       <label>Número de empleado<input name="number" maxLength={30} required defaultValue={current?.number} /></label>
       <label>Nombre completo<input name="name" maxLength={120} required defaultValue={current?.name} /></label>
       <label>Salario diario (MXN)<input name="salary" type="number" min=".01" max="9999999999.99" step=".01" required defaultValue={current?.dailySalary} /></label>
-      <label>Sucursal<select name="branch" required defaultValue={current?.branchId ?? ''}>
+      <label>Modalidad<select name="workMode" value={workMode} onChange={(e) => setWorkMode(WorkModeSchema.parse(e.target.value))}>
+        {Object.entries(workModeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+      </select></label>
+      <label>Sucursal base<select name="branch" required defaultValue={current?.branchId ?? ''}>
         <option value="">Seleccionar</option>
         {branches.filter((branch) => branch.active || branch.id === current?.branchId).map((branch) => <option value={branch.id} key={branch.id}>
           {branch.name}{branch.active ? '' : ' (inactiva)'}
@@ -208,6 +295,17 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
         {Object.entries(payLabels).map(([value, name]) => <option value={value} key={value}>{name}</option>)}
       </select></label>
     </div>
+    {workMode === 'MULTI_BRANCH' && <div className="stack">
+      <span className="muted">Sucursales adicionales permitidas</span>
+      <div className="toolbar">
+        {branches.filter((b) => b.active).map((b) => (
+          <label className="check-label" key={b.id}>
+            <input type="checkbox" name="allowedBranchIds" value={b.id} defaultChecked={current?.allowedBranchIds?.includes(b.id)} />
+            {b.name}
+          </label>
+        ))}
+      </div>
+    </div>}
     {current && <label className="check-label"><input type="checkbox" name="active" defaultChecked={current.active} />Empleado activo</label>}
     <Feedback error={action.error} />
     <SaveBar busy={action.pending} cancel={cancel} />
@@ -216,7 +314,15 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
 
 function defaultDay(weekday: number): ScheduleDayDto {
   const isRestDay = weekday === 0 || weekday === 6;
-  return { weekday, isRestDay, inTime: isRestDay ? null : '09:00', outTime: isRestDay ? null : '18:00', breakMin: isRestDay ? 0 : 60 };
+  return {
+    weekday,
+    isRestDay,
+    inTime: isRestDay ? null : '09:00',
+    outTime: isRestDay ? null : '18:00',
+    breakMin: isRestDay ? 0 : 60,
+    flexWindowMin: 0,
+    minWorkMin: null,
+  };
 }
 
 export function Schedules({ token }: { token: string }) {
@@ -254,9 +360,15 @@ function ScheduleForm({ token, current, cancel, save }: {
     void action.run(async () => {
       const days = weekdays.map((weekday) => {
         const isRestDay = rest.has(weekday);
+        const minWorkRaw = String(form.get(`minWork${weekday}`) ?? '').trim();
         return {
-          weekday, isRestDay, inTime: isRestDay ? null : form.get(`in${weekday}`),
-          outTime: isRestDay ? null : form.get(`out${weekday}`), breakMin: isRestDay ? 0 : Number(form.get(`break${weekday}`)),
+          weekday,
+          isRestDay,
+          inTime: isRestDay ? null : form.get(`in${weekday}`),
+          outTime: isRestDay ? null : form.get(`out${weekday}`),
+          breakMin: isRestDay ? 0 : Number(form.get(`break${weekday}`)),
+          flexWindowMin: isRestDay ? 0 : Number(form.get(`flex${weekday}`) || 0),
+          minWorkMin: isRestDay || !minWorkRaw ? null : Number(minWorkRaw),
         };
       });
       const input = CreateScheduleSchema.parse({ name: form.get('name'), days });
@@ -284,6 +396,10 @@ function ScheduleForm({ token, current, cancel, save }: {
           <label>Salida<input name={`out${weekday}`} type="time" defaultValue={day.outTime ?? '18:00'} disabled={isRest} required={!isRest} /></label>
           <label>Descanso en minutos<input name={`break${weekday}`} type="number" min={0} max={480} defaultValue={day.isRestDay ? 60 : day.breakMin}
             disabled={isRest} required={!isRest} /></label>
+          <label>Ventana flexible (min)<input name={`flex${weekday}`} type="number" min={0} max={240} defaultValue={day.isRestDay ? 0 : day.flexWindowMin ?? 0}
+            disabled={isRest} /></label>
+          <label>Jornada mínima (min)<input name={`minWork${weekday}`} type="number" min={60} max={960} defaultValue={day.isRestDay ? '' : day.minWorkMin ?? ''}
+            disabled={isRest} /></label>
         </div>
       </fieldset>;
     })}

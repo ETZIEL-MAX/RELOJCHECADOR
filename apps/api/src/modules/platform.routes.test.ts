@@ -628,4 +628,95 @@ describe('Flujo integral: org → schedules → devices → punches → incident
     });
     expect(revoked.statusCode).toBe(204);
   });
+
+  it('soporta dispositivos MOBILE, vendedores FIELD_SALES, visitas a clientes y reglas de comida', async () => {
+    const hrToken = await tokenFor('rh@demo.mx');
+    const auth = { authorization: `Bearer ${hrToken}` };
+
+    const settingsRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/company/settings',
+      headers: auth,
+      payload: { optionalModules: { fieldVisits: true, offlineQueue: true, flexibleSchedules: true } },
+    });
+    expect(settingsRes.statusCode).toBe(200);
+    expect(settingsRes.json().optionalModules).toMatchObject({ fieldVisits: true, offlineQueue: true, flexibleSchedules: true });
+
+    const branches = (await app.inject({ method: 'GET', url: '/api/v1/branches', headers: auth })).json();
+    const schedules = (await app.inject({ method: 'GET', url: '/api/v1/schedules', headers: auth })).json();
+
+    const seller = await app.inject({
+      method: 'POST',
+      url: '/api/v1/employees',
+      headers: auth,
+      payload: {
+        number: '0077',
+        name: 'Vendedor Ruta',
+        dailySalary: 500,
+        branchId: branches[0].id,
+        scheduleId: schedules[0].id,
+        workMode: 'FIELD_SALES',
+      },
+    });
+    expect(seller.statusCode).toBe(201);
+    expect(seller.json().workMode).toBe('FIELD_SALES');
+
+    const siteRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/client-sites',
+      headers: auth,
+      payload: { name: 'Cliente Sur', lat: 19.3, lng: -99.18, radiusMeters: 150 },
+    });
+    expect(siteRes.statusCode).toBe(201);
+    const siteId = siteRes.json().id as string;
+
+    // Dispositivo MOBILE sin sucursal fija
+    const mobileDev = await app.inject({
+      method: 'POST',
+      url: '/api/v1/devices',
+      headers: auth,
+      payload: { name: 'Tablet Ruta', locationMode: 'MOBILE' },
+    });
+    expect(mobileDev.statusCode).toBe(201);
+    expect(mobileDev.json().device.locationMode).toBe('MOBILE');
+    expect(mobileDev.json().device.branchId).toBeNull();
+    const mobileToken = mobileDev.json().token as string;
+
+    // Checada lejos de Matriz -> permitida por FIELD_SALES + dispositivo MOBILE
+    const farPunch = await app.inject({
+      method: 'POST',
+      url: '/api/v1/punches',
+      headers: { 'x-device-token': mobileToken },
+      payload: { type: 'IN', employeeNumber: '0077', lat: 19.3, lng: -99.18, accuracy: 15 },
+    });
+    expect(farPunch.statusCode).toBe(201);
+    expect(farPunch.json().status).toBe('REVIEW');
+
+    // Visita fuera del radio del cliente -> REJECTED
+    const badVisit = await app.inject({
+      method: 'POST',
+      url: '/api/v1/punches',
+      headers: { 'x-device-token': mobileToken },
+      payload: {
+        type: 'VISIT_IN',
+        employeeNumber: '0077',
+        clientSiteId: siteId,
+        lat: 19.32,
+        lng: -99.18,
+        accuracy: 15,
+      },
+    });
+    expect(badVisit.statusCode).toBe(201);
+    expect(badVisit.json()).toMatchObject({ status: 'REJECTED', reason: 'OUTSIDE_CLIENT_GEOFENCE' });
+
+    // Reglas de comida
+    const rulesRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/payroll/rules',
+      headers: auth,
+      payload: { requireBreakPunches: true, breakToleranceMin: 15, breakExceededMode: 'PROPORTIONAL' },
+    });
+    expect(rulesRes.statusCode).toBe(200);
+    expect(rulesRes.json()).toMatchObject({ requireBreakPunches: true, breakToleranceMin: 15, breakExceededMode: 'PROPORTIONAL' });
+  });
 });

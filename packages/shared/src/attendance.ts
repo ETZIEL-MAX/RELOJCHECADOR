@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { FaceProofSchema } from './biometrics.js';
 
-export const PUNCH_TYPES = ['IN', 'OUT', 'BREAK_IN', 'BREAK_OUT'] as const;
+export const PUNCH_TYPES = ['IN', 'OUT', 'BREAK_IN', 'BREAK_OUT', 'VISIT_IN', 'VISIT_OUT'] as const;
 export const PunchTypeSchema = z.enum(PUNCH_TYPES);
 export type PunchType = z.infer<typeof PunchTypeSchema>;
 
@@ -16,6 +16,9 @@ export const CreatePunchRequestSchema = z.object({
   accuracy: z.number().nonnegative(),
   /** Requerido en modo tablet/kiosco (header x-device-token) o cuando RH simula/registra. */
   employeeNumber: z.string().trim().min(1).max(30).optional(),
+  clientSiteId: z.string().min(1).optional(),
+  note: z.string().trim().max(300).optional(),
+  offlineCapturedAt: z.iso.datetime().optional(),
   faceProof: FaceProofSchema.optional(),
 });
 export type CreatePunchRequest = z.infer<typeof CreatePunchRequestSchema>;
@@ -28,12 +31,16 @@ export const PunchSchema = z.object({
   employeeName: z.string().optional(),
   branchId: z.string(),
   branchName: z.string().optional(),
+  clientSiteId: z.string().nullable().optional(),
+  clientSiteName: z.string().optional(),
+  note: z.string().nullable().optional(),
+  offlineCapturedAt: z.string().nullable().optional(),
   type: PunchTypeSchema,
   at: z.string(),
   lat: z.number(),
   lng: z.number(),
   accuracy: z.number(),
-  distanceM: z.number(),
+  distanceM: z.number().nullable(),
   status: PunchStatusSchema,
   reason: z.string().nullable(),
   deviceId: z.string().nullable(),

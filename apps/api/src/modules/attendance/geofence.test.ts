@@ -116,4 +116,99 @@ describe('evaluatePunchGeofence', () => {
     expect(res.status).toBe('REJECTED');
     expect(res.reason).toBe('IMPOSSIBLE_JUMP');
   });
+
+  it('FIELD_SALES permite checar lejos de la sucursal fija y mantiene anti-saltos', () => {
+    const ok = evaluatePunchGeofence({
+      branch,
+      workMode: 'FIELD_SALES',
+      lat: 19.52,
+      lng: -99.2,
+      accuracy: 22,
+      type: 'IN',
+      now,
+      recentPunches: [],
+    });
+    expect(ok.status).toBe('OK');
+    expect(ok.reason).toBeNull();
+  });
+
+  it('MULTI_BRANCH acepta si está dentro de cualquiera de sus sucursales permitidas', () => {
+    const northBranch = { lat: 19.5, lng: -99.13, radiusMeters: 150, maxAccuracyMeters: 100 };
+    const ok = evaluatePunchGeofence({
+      branch,
+      allowedBranches: [branch, northBranch],
+      workMode: 'MULTI_BRANCH',
+      lat: 19.5005,
+      lng: -99.13,
+      accuracy: 15,
+      type: 'IN',
+      now,
+      recentPunches: [],
+    });
+    expect(ok.status).toBe('OK');
+
+    const outside = evaluatePunchGeofence({
+      branch,
+      allowedBranches: [branch, northBranch],
+      workMode: 'MULTI_BRANCH',
+      lat: 19.65,
+      lng: -99.13,
+      accuracy: 15,
+      type: 'IN',
+      now,
+      recentPunches: [],
+    });
+    expect(outside).toMatchObject({ status: 'REJECTED', reason: 'OUTSIDE_GEOFENCE' });
+  });
+
+  it('fakeGpsHeuristics marca REVIEW (SUSPICIOUS_GPS) si accuracy es 0 o coordenadas idénticas previas', () => {
+    const zeroAcc = evaluatePunchGeofence({
+      branch,
+      workMode: 'FIELD_SALES',
+      fakeGpsHeuristics: true,
+      lat: 19.52,
+      lng: -99.2,
+      accuracy: 0,
+      type: 'IN',
+      now,
+      recentPunches: [],
+    });
+    expect(zeroAcc).toMatchObject({ status: 'REVIEW', reason: 'SUSPICIOUS_GPS' });
+
+    const exactRepeat = evaluatePunchGeofence({
+      branch,
+      workMode: 'FIELD_SALES',
+      fakeGpsHeuristics: true,
+      lat: 19.52,
+      lng: -99.2,
+      accuracy: 14,
+      type: 'OUT',
+      now,
+      recentPunches: [
+        {
+          type: 'IN',
+          status: 'OK',
+          at: new Date('2026-12-12T10:00:00.000Z'),
+          lat: 19.52,
+          lng: -99.2,
+        },
+      ],
+    });
+    expect(exactRepeat).toMatchObject({ status: 'REVIEW', reason: 'SUSPICIOUS_GPS' });
+  });
+
+  it('VISIT_IN contra un cliente con geocerca rechaza si está fuera del radio del cliente', () => {
+    const res = evaluatePunchGeofence({
+      branch,
+      workMode: 'FIELD_SALES',
+      targetSite: { lat: 19.55, lng: -99.18, radiusMeters: 150 },
+      lat: 19.56,
+      lng: -99.18,
+      accuracy: 15,
+      type: 'VISIT_IN',
+      now,
+      recentPunches: [],
+    });
+    expect(res).toMatchObject({ status: 'REJECTED', reason: 'OUTSIDE_CLIENT_GEOFENCE' });
+  });
 });

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   CreateBranchSchema,
+  CreateClientSiteSchema,
+  CreateDeviceSchema,
   CreateEmployeeSchema,
   CreatePunchRequestSchema,
   CreateScheduleSchema,
+  OptionalModulesSchema,
   PayrollRuleSetInputSchema,
 } from './index.js';
 
@@ -87,8 +90,67 @@ describe('PayrollRuleSetInputSchema', () => {
       absenceDeductsSeventhDay: true,
       missingPunchIsAbsence: false,
       earlyLeaveMode: 'PROPORTIONAL',
+      requireBreakPunches: false,
+      breakToleranceMin: 10,
+      breakExceededMode: 'INCIDENT_ONLY',
       overtimeDoubleHours: 9,
       holidayMultiplier: 3,
     });
+  });
+});
+
+describe('Fase 1 bis: dispositivos fijos/móviles, vendedores en campo y visitas', () => {
+  it('permite dispositivo MOBILE sin sucursal y exige branchId en FIXED', () => {
+    expect(CreateDeviceSchema.safeParse({ name: 'Tablet Ruta 1', locationMode: 'MOBILE' }).success).toBe(true);
+    expect(CreateDeviceSchema.safeParse({ name: 'Tablet Entrada', locationMode: 'FIXED' }).success).toBe(false);
+    expect(
+      CreateDeviceSchema.parse({ name: 'Tablet Entrada', branchId: 'b1' }),
+    ).toMatchObject({ locationMode: 'FIXED', branchId: 'b1' });
+  });
+
+  it('soporta workMode y allowedBranchIds en empleados', () => {
+    const fixed = CreateEmployeeSchema.parse({
+      number: '0011',
+      name: 'Ana',
+      dailySalary: 400,
+      branchId: 'b1',
+    });
+    expect(fixed.workMode).toBe('FIXED_BRANCH');
+    expect(fixed.allowedBranchIds).toEqual([]);
+
+    const sales = CreateEmployeeSchema.parse({
+      number: '0012',
+      name: 'Luis Ventas',
+      dailySalary: 450,
+      branchId: 'b1',
+      workMode: 'FIELD_SALES',
+    });
+    expect(sales.workMode).toBe('FIELD_SALES');
+  });
+
+  it('valida OptionalModulesSchema y CreateClientSiteSchema', () => {
+    expect(OptionalModulesSchema.parse({})).toEqual({
+      fieldVisits: false,
+      offlineQueue: false,
+      fakeGpsHeuristics: true,
+      flexibleSchedules: false,
+    });
+
+    const site = CreateClientSiteSchema.parse({ name: 'Abarrotes Don Pepe', lat: 19.43, lng: -99.13 });
+    expect(site.radiusMeters).toBe(150);
+  });
+
+  it('acepta VISIT_IN/VISIT_OUT con clientSiteId, nota y offlineCapturedAt', () => {
+    const p = CreatePunchRequestSchema.parse({
+      type: 'VISIT_IN',
+      lat: 19.43,
+      lng: -99.13,
+      accuracy: 20,
+      clientSiteId: 'site-1',
+      note: 'Levantamiento de pedido',
+      offlineCapturedAt: '2026-12-13T10:15:00.000Z',
+    });
+    expect(p.type).toBe('VISIT_IN');
+    expect(p.note).toBe('Levantamiento de pedido');
   });
 });

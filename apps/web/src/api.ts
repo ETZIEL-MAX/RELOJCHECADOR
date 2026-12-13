@@ -8,12 +8,14 @@ import type {
   BankDestination, BankLayoutInput, BankLayout,
   AccountingLayout, AccountingLayoutInput,
   FaceChallenge, FaceEnrollment, FaceEnrollmentStatus,
+  ClientSiteDto, CreateClientSiteInput, UpdateClientSiteInput, OptionalModulesDto, DeviceLocationMode,
 } from '@relochecador/shared';
 
 export interface Device {
   id: string;
   name: string;
-  branchId: string;
+  locationMode: DeviceLocationMode;
+  branchId: string | null;
   active: boolean;
   lastSeenAt: string | null;
 }
@@ -116,6 +118,12 @@ export const api = {
     request<CompanySettingsDto>('/company/settings', json('PATCH', { defaultPayFrequency }, token)),
   saveCompanyPayrollMode: (token: string, payrollOutputMode: NonNullable<UpdateCompanySettingsInput['payrollOutputMode']>) =>
     request<CompanySettingsDto>('/company/settings', json('PATCH', { payrollOutputMode }, token)),
+  saveOptionalModules: (token: string, optionalModules: Partial<OptionalModulesDto>) =>
+    request<CompanySettingsDto>('/company/settings', json('PATCH', { optionalModules }, token)),
+  clientSites: (token: string, signal?: AbortSignal) => request<ClientSiteDto[]>('/client-sites', { token, signal }),
+  createClientSite: (token: string, input: CreateClientSiteInput) => request<ClientSiteDto>('/client-sites', json('POST', input, token)),
+  updateClientSite: (token: string, id: string, input: UpdateClientSiteInput) =>
+    request<ClientSiteDto>(`/client-sites/${encodeURIComponent(id)}`, json('PATCH', input, token)),
   exportTemplate: (token: string, target: ExternalPayrollTarget, signal?: AbortSignal) =>
     request<ExportTemplate | null>(`/payroll/export-templates/${target}`, { token, signal }),
   saveExportTemplate: (token: string, target: ExternalPayrollTarget, config: ExportTemplateInput, sample: string) =>
@@ -140,8 +148,8 @@ export const api = {
     request<HolidayDto>(`/holidays/${encodeURIComponent(date)}`, json('PUT', { name }, token)),
   deleteHoliday: (token: string, date: string) => send(`/holidays/${encodeURIComponent(date)}`, { token, method: 'DELETE' }),
   devices: (token: string, signal?: AbortSignal) => request<Device[]>('/devices', { token, signal }),
-  createDevice: (token: string, name: string, branchId: string) =>
-    request<{ token: string; device: Device }>('/devices', json('POST', { name, branchId }, token)),
+  createDevice: (token: string, name: string, locationMode: DeviceLocationMode, branchId: string | null) =>
+    request<{ token: string; device: Device }>('/devices', json('POST', { name, locationMode, ...(branchId ? { branchId } : {}) }, token)),
   revokeDevice: (token: string, id: string) =>
     send(`/devices/${encodeURIComponent(id)}`, { token, method: 'DELETE' }),
   download: (token: string, report: 'checadas' | 'prenomina', range: PeriodRangeQuery) =>

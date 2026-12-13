@@ -6,6 +6,7 @@ const line: EmployeePayrollSummary = {
   employeeId: 'employee', employeeNumber: '0001', employeeName: 'Prueba', dailySalary: 400, frequency: 'WEEKLY',
   totalDays: 7, paidDays: 6, absences: 1, lates: 0, absencesFromLates: 0, effectiveAbsences: 1,
   seventhDayDeductionDays: 0, absenceDeduction: 400, earlyLeaveMinutes: 0, earlyLeaveDeduction: 0,
+  breakExceededMinutes: 0, breakDeduction: 0,
   overtimeDoubleHours: 4, overtimeTripleHours: 0, overtimePay: 400,
   holidayWorkedDays: 0, holidayExtraPay: 0, basePay: 2800, netVariablePay: 2800, dayCodes: {},
 };

@@ -40,8 +40,8 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByLabel('Número de empleado').fill('0050');
     await page.getByLabel('Nombre completo').fill('Carlos Vega');
     await page.getByLabel('Salario diario (MXN)').fill('650');
-    await page.getByLabel('Sucursal').selectOption({ label: 'Sucursal Reforma' });
-    await page.getByLabel('Horario').selectOption({ label: 'Oficina' });
+    await page.getByRole('combobox', { name: /Sucursal base/ }).selectOption({ label: 'Sucursal Reforma' });
+    await page.getByRole('combobox', { name: /Horario/ }).selectOption({ label: 'Oficina' });
     await page.getByRole('button', { name: 'Guardar', exact: true }).click();
 
     const employeeRow = page.getByRole('row').filter({ hasText: 'Carlos Vega' });
@@ -106,7 +106,7 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
 
     await page.getByRole('button', { name: 'Tablets' }).click();
     await page.getByLabel('Nombre').fill('Kiosco Recepción');
-    await page.getByLabel('Sucursal').selectOption({ label: 'Matriz' });
+    await page.getByRole('combobox', { name: /Sucursal/ }).selectOption({ label: 'Matriz' });
     await page.getByRole('button', { name: 'Registrar tablet' }).click();
 
     const deviceToken = await page.getByLabel('Copia el token para vincular la tablet').inputValue();
@@ -168,5 +168,54 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByRole('button', { name: 'Calcular vista previa' }).click();
     await expect(page.getByText(/Reglas · versión/)).toBeVisible();
     await expect(page.getByRole('cell', { name: /0001 · Ana/ })).toBeVisible();
+  });
+
+  test('Dispositivo no fijo (ruta), vendedor en campo y checada de comida lejos de sucursal', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 19.35, longitude: -99.18, accuracy: 15 });
+
+    await page.goto('/login');
+    await page.getByLabel('Correo').fill('rh@demo.mx');
+    await page.getByLabel('Contraseña').fill('Admin#2026');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+
+    // 1. Crear empleado con modalidad Vendedor en campo
+    await page.getByRole('button', { name: 'Empleados' }).click();
+    await page.getByRole('button', { name: 'Nuevo empleado' }).click();
+    await page.getByLabel('Número de empleado').fill('0088');
+    await page.getByLabel('Nombre completo').fill('Laura Ventas');
+    await page.getByLabel('Salario diario (MXN)').fill('520');
+    await page.getByLabel('Modalidad').selectOption('FIELD_SALES');
+    await page.getByRole('combobox', { name: /Sucursal base/ }).selectOption({ label: 'Matriz' });
+    await page.getByRole('combobox', { name: /Horario/ }).selectOption({ label: 'Oficina' });
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Laura Ventas' })).toContainText('Vendedor en campo');
+
+    // 2. Registrar dispositivo No fijo (ruta)
+    await page.getByRole('button', { name: 'Tablets' }).click();
+    await page.getByLabel('Nombre').fill('Tablet Ruta Sur');
+    await page.getByLabel('Modalidad').selectOption('MOBILE');
+    await page.getByRole('button', { name: 'Registrar tablet' }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Tablet Ruta Sur' })).toContainText('No fijo (ruta)');
+    const mobileToken = await page.getByLabel('Copia el token para vincular la tablet').inputValue();
+
+    // 3. Vincular dispositivo no fijo y checar Entrada + Inicio de comida lejos de Matriz
+    await page.getByRole('link', { name: 'Abrir checador' }).click();
+    await page.getByRole('button', { name: 'Tablet de sucursal' }).click();
+    await page.getByLabel('Token de la tablet').fill(mobileToken);
+    await page.getByRole('button', { name: 'Vincular tablet' }).click();
+
+    await page.getByLabel('Número de empleado').fill('0088');
+    await page.getByLabel('Tipo de checada').selectOption('IN');
+    await page.getByRole('button', { name: 'Checar con GPS' }).click();
+    await expect(page.getByRole('status')).toContainText('En revisión');
+
+    await page.getByLabel('Número de empleado').fill('0088');
+    await page.getByLabel('Tipo de checada').selectOption('BREAK_OUT');
+    await page.getByRole('button', { name: 'Checar con GPS' }).click();
+    await expect(page.getByRole('status')).toContainText('Inicio de comida');
   });
 });

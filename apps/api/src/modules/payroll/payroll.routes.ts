@@ -33,6 +33,9 @@ const ruleChanges = z.object({
   absenceDeductsSeventhDay: ruleFields.absenceDeductsSeventhDay.removeDefault().optional(),
   missingPunchIsAbsence: ruleFields.missingPunchIsAbsence.removeDefault().optional(),
   earlyLeaveMode: ruleFields.earlyLeaveMode.removeDefault().optional(),
+  requireBreakPunches: ruleFields.requireBreakPunches.removeDefault().optional(),
+  breakToleranceMin: ruleFields.breakToleranceMin.removeDefault().optional(),
+  breakExceededMode: ruleFields.breakExceededMode.removeDefault().optional(),
   overtimeDoubleHours: ruleFields.overtimeDoubleHours.removeDefault().optional(),
   holidayMultiplier: ruleFields.holidayMultiplier.removeDefault().optional(),
 }).refine((changes) => Object.keys(changes).length > 0);
@@ -74,13 +77,13 @@ function periodDto(row: {
 
 function lineData({
   employeeId, dailySalary, paidDays, absences, lates, absencesFromLates, absenceDeduction, earlyLeaveMinutes,
-  earlyLeaveDeduction, overtimeDoubleHours, overtimeTripleHours, overtimePay, holidayWorkedDays, holidayExtraPay,
-  netVariablePay,
+  earlyLeaveDeduction, breakExceededMinutes, breakDeduction, overtimeDoubleHours, overtimeTripleHours, overtimePay,
+  holidayWorkedDays, holidayExtraPay, netVariablePay,
 }: PayrollPeriodSnapshot['preview']['lines'][number]) {
   return {
     employeeId, dailySalary, paidDays, absences, lates, absencesFromLates, absenceDeduction, earlyLeaveMinutes,
-    earlyLeaveDeduction, overtimeDoubleHours, overtimeTripleHours, overtimePay, holidayWorkedDays, holidayExtraPay,
-    netVariablePay,
+    earlyLeaveDeduction, breakExceededMinutes, breakDeduction, overtimeDoubleHours, overtimeTripleHours, overtimePay,
+    holidayWorkedDays, holidayExtraPay, netVariablePay,
   };
 }
 

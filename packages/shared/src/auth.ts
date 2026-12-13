@@ -45,10 +45,15 @@ export const IssuedMobileAccountSchema = MobileAccountSchema.extend({
 });
 export type IssuedMobileAccount = z.infer<typeof IssuedMobileAccountSchema>;
 
+export const DEVICE_LOCATION_MODES = ['FIXED', 'MOBILE'] as const;
+export const DeviceLocationModeSchema = z.enum(DEVICE_LOCATION_MODES);
+export type DeviceLocationMode = z.infer<typeof DeviceLocationModeSchema>;
+
 export const DeviceSchema = z.object({
   id: z.string(),
   companyId: z.string(),
-  branchId: z.string(),
+  locationMode: DeviceLocationModeSchema.default('FIXED'),
+  branchId: z.string().nullable(),
   name: z.string(),
   active: z.boolean(),
   lastSeenAt: z.string().nullable(),
@@ -56,10 +61,16 @@ export const DeviceSchema = z.object({
 });
 export type DeviceDto = z.infer<typeof DeviceSchema>;
 
-export const CreateDeviceSchema = z.object({
-  branchId: z.string().min(1),
-  name: z.string().trim().min(1).max(120),
-});
+export const CreateDeviceSchema = z
+  .object({
+    locationMode: DeviceLocationModeSchema.default('FIXED'),
+    branchId: z.string().min(1).nullable().optional(),
+    name: z.string().trim().min(1).max(120),
+  })
+  .refine((d) => d.locationMode === 'MOBILE' || Boolean(d.branchId), {
+    message: 'Un dispositivo fijo requiere sucursal',
+    path: ['branchId'],
+  });
 export type CreateDeviceInput = z.infer<typeof CreateDeviceSchema>;
 
 export const UpdateDeviceSchema = z.object({

@@ -70,6 +70,8 @@ describe('Reportes Excel (exceljs)', () => {
           absenceDeduction: 0,
           earlyLeaveMinutes: 0,
           earlyLeaveDeduction: 0,
+          breakExceededMinutes: 0,
+          breakDeduction: 0,
           overtimeDoubleHours: 2,
           overtimeTripleHours: 0,
           overtimePay: 250,

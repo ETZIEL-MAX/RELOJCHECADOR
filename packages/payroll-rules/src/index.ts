@@ -8,6 +8,9 @@ export interface PayrollRulesConfig {
   absenceDeductsSeventhDay: boolean;
   missingPunchIsAbsence: boolean;
   earlyLeaveMode: EarlyLeaveMode;
+  requireBreakPunches: boolean;
+  breakToleranceMin: number;
+  breakExceededMode: EarlyLeaveMode;
   overtimeDoubleHours: number;
   holidayMultiplier: number;
 }
@@ -20,6 +23,9 @@ export const DEFAULT_PAYROLL_RULES: PayrollRulesConfig = {
   absenceDeductsSeventhDay: true,
   missingPunchIsAbsence: false,
   earlyLeaveMode: 'PROPORTIONAL',
+  requireBreakPunches: false,
+  breakToleranceMin: 10,
+  breakExceededMode: 'INCIDENT_ONLY',
   overtimeDoubleHours: 9,
   holidayMultiplier: 3,
 };
@@ -29,6 +35,8 @@ export interface DayScheduleInput {
   inTime: string | null;
   outTime: string | null;
   breakMin: number;
+  flexWindowMin?: number;
+  minWorkMin?: number | null;
   isRestDay: boolean;
 }
 
@@ -64,6 +72,39 @@ function round2(n: number): number {
 
 function round4(n: number): number {
   return Math.round(n * 10000) / 10000;
+}
+
+function evaluateBreak(
+  date: string,
+  schedule: DayScheduleInput,
+  punches: readonly DayPunchInput[],
+  rules: PayrollRulesConfig,
+): { incidents: GeneratedIncident[]; actualBreakMin: number } {
+  const breakOuts = punches.filter((p) => p.type === 'BREAK_OUT').map((p) => parseMinutes(p.localTime));
+  const breakIns = punches.filter((p) => p.type === 'BREAK_IN').map((p) => parseMinutes(p.localTime));
+  const firstBreakOut = breakOuts.length > 0 ? Math.min(...breakOuts) : null;
+  const lastBreakIn = breakIns.length > 0 ? Math.max(...breakIns) : null;
+
+  if (firstBreakOut !== null && lastBreakIn !== null && lastBreakIn >= firstBreakOut) {
+    const duration = lastBreakIn - firstBreakOut;
+    const allowed = schedule.breakMin + (rules.breakToleranceMin ?? 10);
+    if (duration > allowed) {
+      return {
+        incidents: [{ date, kind: 'BREAK_EXCEEDED', minutes: duration - schedule.breakMin }],
+        actualBreakMin: duration,
+      };
+    }
+    return { incidents: [], actualBreakMin: duration };
+  }
+
+  if (rules.requireBreakPunches && schedule.breakMin > 0) {
+    return {
+      incidents: [{ date, kind: 'MISSING_BREAK_PUNCH', minutes: 0 }],
+      actualBreakMin: schedule.breakMin,
+    };
+  }
+
+  return { incidents: [], actualBreakMin: schedule.breakMin };
 }
 
 /**
@@ -130,7 +171,9 @@ export function evaluateDayAttendance(input: {
 
   const expectedIn = parseMinutes(schedule.inTime);
   const expectedOut = parseMinutes(schedule.outTime);
-  const lateMin = firstIn - expectedIn;
+  const flexWindow = schedule.flexWindowMin ?? 0;
+  const effectiveExpectedIn = expectedIn + flexWindow;
+  const lateMin = firstIn - effectiveExpectedIn;
   const incidents: GeneratedIncident[] = [];
 
   if (lateMin > rules.severeLateMin) {
@@ -138,20 +181,33 @@ export function evaluateDayAttendance(input: {
       date,
       code: 'F',
       holidayWorked: false,
-      incidents: [{ date, kind: 'ABSENCE', minutes: lateMin }],
+      incidents: [{ date, kind: 'ABSENCE', minutes: firstIn - expectedIn }],
     };
   }
 
   let code: AttendanceCode = 'A';
-  if (lateMin >= rules.lateFromMin && lateMin > rules.toleranceMin) {
+  if (lateMin > 0 && lateMin >= rules.lateFromMin && lateMin > rules.toleranceMin) {
     code = 'R';
     incidents.push({ date, kind: 'LATE', minutes: lateMin });
   }
 
-  if (lastOut < expectedOut) {
-    incidents.push({ date, kind: 'EARLY_LEAVE', minutes: expectedOut - lastOut });
-  } else if (lastOut > expectedOut) {
-    incidents.push({ date, kind: 'OVERTIME', minutes: lastOut - expectedOut });
+  const breakEval = evaluateBreak(date, schedule, punches, rules);
+  incidents.push(...breakEval.incidents);
+
+  if (flexWindow > 0 || (schedule.minWorkMin ?? 0) > 0) {
+    const requiredWork = schedule.minWorkMin ?? Math.max(0, expectedOut - expectedIn - schedule.breakMin);
+    const workedNet = Math.max(0, lastOut - firstIn - breakEval.actualBreakMin);
+    if (workedNet < requiredWork) {
+      incidents.push({ date, kind: 'EARLY_LEAVE', minutes: requiredWork - workedNet });
+    } else if (workedNet > requiredWork) {
+      incidents.push({ date, kind: 'OVERTIME', minutes: workedNet - requiredWork });
+    }
+  } else {
+    if (lastOut < expectedOut) {
+      incidents.push({ date, kind: 'EARLY_LEAVE', minutes: expectedOut - lastOut });
+    } else if (lastOut > expectedOut) {
+      incidents.push({ date, kind: 'OVERTIME', minutes: lastOut - expectedOut });
+    }
   }
 
   return { date, code, holidayWorked: false, incidents };
@@ -182,6 +238,8 @@ export interface PrenominaCalculationResult {
   absenceDeduction: number;
   earlyLeaveMinutes: number;
   earlyLeaveDeduction: number;
+  breakExceededMinutes: number;
+  breakDeduction: number;
   overtimeDoubleHours: number;
   overtimeTripleHours: number;
   overtimePay: number;
@@ -220,6 +278,7 @@ export function calculateEmployeePrenomina(input: PrenominaCalculationInput): Pr
   let absences = 0;
   let lates = 0;
   let earlyLeaveMinutes = 0;
+  let breakExceededMinutes = 0;
   let holidayWorkedDays = 0;
 
   // Para tope semanal de horas extra dobles (LFT art. 67-68: 9h por semana)
@@ -272,6 +331,8 @@ export function calculateEmployeePrenomina(input: PrenominaCalculationInput): Pr
         lates += 1;
       } else if (inc.kind === 'EARLY_LEAVE') {
         earlyLeaveMinutes += inc.minutes;
+      } else if (inc.kind === 'BREAK_EXCEEDED') {
+        breakExceededMinutes += inc.minutes;
       } else if (inc.kind === 'OVERTIME') {
         const weekBucket = Math.floor(index / 7);
         overtimeMinutesByWeek.set(weekBucket, (overtimeMinutesByWeek.get(weekBucket) ?? 0) + inc.minutes);
@@ -297,6 +358,10 @@ export function calculateEmployeePrenomina(input: PrenominaCalculationInput): Pr
   const hourlySalary = dailySalary / 8;
   const earlyLeaveDeduction =
     rules.earlyLeaveMode === 'PROPORTIONAL' ? round2((earlyLeaveMinutes / 60) * hourlySalary) : 0;
+  const breakDeduction =
+    (rules.breakExceededMode ?? 'INCIDENT_ONLY') === 'PROPORTIONAL'
+      ? round2((breakExceededMinutes / 60) * hourlySalary)
+      : 0;
 
   let overtimeDoubleHours = 0;
   let overtimeTripleHours = 0;
@@ -313,7 +378,9 @@ export function calculateEmployeePrenomina(input: PrenominaCalculationInput): Pr
   const overtimePay = round2(overtimeDoubleHours * hourlySalary * 2 + overtimeTripleHours * hourlySalary * 3);
   const holidayExtraPay = round2(holidayWorkedDays * dailySalary * Math.max(0, rules.holidayMultiplier - 1));
   const basePay = round2(dates.length * dailySalary);
-  const netVariablePay = round2(basePay - absenceDeduction - earlyLeaveDeduction + overtimePay + holidayExtraPay);
+  const netVariablePay = round2(
+    basePay - absenceDeduction - earlyLeaveDeduction - breakDeduction + overtimePay + holidayExtraPay,
+  );
 
   return {
     totalDays: dates.length,
@@ -326,6 +393,8 @@ export function calculateEmployeePrenomina(input: PrenominaCalculationInput): Pr
     absenceDeduction,
     earlyLeaveMinutes,
     earlyLeaveDeduction,
+    breakExceededMinutes,
+    breakDeduction,
     overtimeDoubleHours,
     overtimeTripleHours,
     overtimePay,

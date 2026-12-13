@@ -44,16 +44,22 @@ model User {
   @@map("auth_users")
 }
 
-/// Tablet fija registrada en una sucursal. Se autentica con token (se guarda solo su hash SHA-256).
+enum DeviceLocationMode {
+  FIXED
+  MOBILE
+}
+
+/// Dispositivo registrado. FIXED queda amarrado a una sucursal; MOBILE opera en ruta sin sucursal fija.
 model Device {
-  id         String    @id @default(uuid()) @db.Uuid
-  companyId  String    @db.Uuid
-  branchId   String    @db.Uuid
-  name       String
-  tokenHash  String    @unique
-  active     Boolean   @default(true)
-  lastSeenAt DateTime? @db.Timestamptz
-  createdAt  DateTime  @default(now()) @db.Timestamptz
+  id           String             @id @default(uuid()) @db.Uuid
+  companyId    String             @db.Uuid
+  locationMode DeviceLocationMode @default(FIXED)
+  branchId     String?            @db.Uuid
+  name         String
+  tokenHash    String             @unique
+  active       Boolean            @default(true)
+  lastSeenAt   DateTime?          @db.Timestamptz
+  createdAt    DateTime           @default(now()) @db.Timestamptz
 
   @@index([companyId])
   @@index([branchId])
@@ -99,6 +105,12 @@ model Company {
   @@map("org_companies")
 }
 
+enum WorkMode {
+  FIXED_BRANCH
+  MULTI_BRANCH
+  FIELD_SALES
+}
+
 model CompanySettings {
   companyId           String            @id @db.Uuid
   defaultPayFrequency PayFrequency      @default(WEEKLY)
@@ -107,9 +119,26 @@ model CompanySettings {
   payrollOutputMode   PayrollOutputMode @default(INTERNAL)
   /// Estado de la república (para ISN)
   state               String?
+  optionalModules     Json              @default("{}")
   company             Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@map("org_company_settings")
+}
+
+model ClientSite {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @db.Uuid
+  name         String
+  lat          Decimal? @db.Decimal(9, 6)
+  lng          Decimal? @db.Decimal(9, 6)
+  radiusMeters Int      @default(150)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz
+  updatedAt    DateTime @updatedAt @db.Timestamptz
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("org_client_sites")
 }
 
 model Branch {
@@ -143,10 +172,12 @@ model Department {
 }
 
 model Employee {
-  id           String        @id @default(uuid()) @db.Uuid
-  companyId    String        @db.Uuid
-  branchId     String        @db.Uuid
-  departmentId String?       @db.Uuid
+  id               String        @id @default(uuid()) @db.Uuid
+  companyId        String        @db.Uuid
+  branchId         String        @db.Uuid
+  departmentId     String?       @db.Uuid
+  workMode         WorkMode      @default(FIXED_BRANCH)
+  allowedBranchIds String[]      @default([]) @db.Uuid
   /// Número de empleado (único por empresa)
   number       String
   name         String
@@ -191,8 +222,10 @@ model ScheduleDay {
   /// "HH:mm" en la zona horaria de la empresa
   inTime     String?
   outTime    String?
-  breakMin   Int      @default(0)
-  isRestDay  Boolean  @default(false)
+  breakMin      Int      @default(0)
+  flexWindowMin Int      @default(0)
+  minWorkMin    Int?
+  isRestDay     Boolean  @default(false)
   schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
 
   @@id([scheduleId, weekday])
@@ -215,6 +248,8 @@ enum PunchType {
   OUT
   BREAK_IN
   BREAK_OUT
+  VISIT_IN
+  VISIT_OUT
 }
 
 enum PunchStatus {
@@ -253,16 +288,19 @@ model FaceChallenge {
 }
 
 model Punch {
-  id            String      @id @default(uuid()) @db.Uuid
-  companyId     String      @db.Uuid
-  employeeId    String      @db.Uuid
-  branchId      String      @db.Uuid
-  type          PunchType
-  at            DateTime    @default(now()) @db.Timestamptz
-  lat           Decimal     @db.Decimal(9, 6)
-  lng           Decimal     @db.Decimal(9, 6)
-  accuracy      Float
-  distanceM     Float
+  id                String      @id @default(uuid()) @db.Uuid
+  companyId         String      @db.Uuid
+  employeeId        String      @db.Uuid
+  branchId          String      @db.Uuid
+  clientSiteId      String?     @db.Uuid
+  note              String?
+  offlineCapturedAt DateTime?   @db.Timestamptz
+  type              PunchType
+  at                DateTime    @default(now()) @db.Timestamptz
+  lat               Decimal     @db.Decimal(9, 6)
+  lng               Decimal     @db.Decimal(9, 6)
+  accuracy          Float
+  distanceM         Float?
   faceScore     Float?
   livenessScore Float?
   photoUrl      String?
@@ -282,6 +320,8 @@ enum IncidentKind {
   ABSENCE
   EARLY_LEAVE
   MISSING_PUNCH
+  BREAK_EXCEEDED
+  MISSING_BREAK_PUNCH
   OVERTIME
 }
 
@@ -329,6 +369,9 @@ model PayrollRuleSet {
   absenceDeductsSeventhDay Boolean        @default(true)
   missingPunchIsAbsence    Boolean        @default(false)
   earlyLeaveMode           EarlyLeaveMode @default(PROPORTIONAL)
+  requireBreakPunches      Boolean        @default(false)
+  breakToleranceMin        Int            @default(10)
+  breakExceededMode        EarlyLeaveMode @default(INCIDENT_ONLY)
   overtimeDoubleHours      Float          @default(9)
   holidayMultiplier        Float          @default(3)
   validFrom                DateTime       @default(now()) @db.Timestamptz
@@ -368,6 +411,8 @@ model PayrollLine {
   absenceDeduction    Decimal   @db.Decimal(12, 2)
   earlyLeaveMinutes   Int
   earlyLeaveDeduction Decimal   @db.Decimal(12, 2)
+  breakExceededMinutes Int      @default(0)
+  breakDeduction      Decimal   @default(0) @db.Decimal(12, 2)
   overtimeDoubleHours Float
   overtimeTripleHours Float
   overtimePay         Decimal   @db.Decimal(12, 2)

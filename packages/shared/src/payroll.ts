@@ -9,7 +9,15 @@ export const EARLY_LEAVE_MODES = ['PROPORTIONAL', 'INCIDENT_ONLY', 'NONE'] as co
 export const EarlyLeaveModeSchema = z.enum(EARLY_LEAVE_MODES);
 export type EarlyLeaveMode = z.infer<typeof EarlyLeaveModeSchema>;
 
-export const INCIDENT_KINDS = ['LATE', 'ABSENCE', 'EARLY_LEAVE', 'MISSING_PUNCH', 'OVERTIME'] as const;
+export const INCIDENT_KINDS = [
+  'LATE',
+  'ABSENCE',
+  'EARLY_LEAVE',
+  'MISSING_PUNCH',
+  'BREAK_EXCEEDED',
+  'MISSING_BREAK_PUNCH',
+  'OVERTIME',
+] as const;
 export const IncidentKindSchema = z.enum(INCIDENT_KINDS);
 export type IncidentKind = z.infer<typeof IncidentKindSchema>;
 
@@ -25,6 +33,9 @@ export const PayrollRuleSetInputSchema = z.object({
   absenceDeductsSeventhDay: z.boolean().default(true),
   missingPunchIsAbsence: z.boolean().default(false),
   earlyLeaveMode: EarlyLeaveModeSchema.default('PROPORTIONAL'),
+  requireBreakPunches: z.boolean().default(false),
+  breakToleranceMin: z.number().int().min(0).max(120).default(10),
+  breakExceededMode: EarlyLeaveModeSchema.default('INCIDENT_ONLY'),
   overtimeDoubleHours: z.number().min(0).max(48).default(9),
   holidayMultiplier: z.number().min(1).max(5).default(3),
 });
@@ -82,6 +93,8 @@ export const EmployeePayrollSummarySchema = z.object({
   absenceDeduction: z.number(),
   earlyLeaveMinutes: z.number().int(),
   earlyLeaveDeduction: z.number(),
+  breakExceededMinutes: z.number().int().default(0),
+  breakDeduction: z.number().default(0),
   overtimeDoubleHours: z.number(),
   overtimeTripleHours: z.number(),
   overtimePay: z.number(),
