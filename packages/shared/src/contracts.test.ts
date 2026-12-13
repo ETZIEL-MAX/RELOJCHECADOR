@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AcceptPrivacyConsentSchema,
   CreateBranchSchema,
   CreateClientSiteSchema,
   CreateDeviceSchema,
@@ -8,6 +9,7 @@ import {
   CreateScheduleSchema,
   OptionalModulesSchema,
   PayrollRuleSetInputSchema,
+  suggestNextPunchType,
   UpdateCompanyProfileSchema,
 } from './index.js';
 
@@ -178,5 +180,22 @@ describe('UpdateCompanyProfileSchema (una empresa)', () => {
   it('rechaza RFC mal formado o día de semana fuera de 0..6', () => {
     expect(UpdateCompanyProfileSchema.safeParse({ rfc: 'ABC123' }).success).toBe(false);
     expect(UpdateCompanyProfileSchema.safeParse({ weekStartsOn: 7 }).success).toBe(false);
+  });
+});
+
+describe('suggestNextPunchType y AcceptPrivacyConsentSchema', () => {
+  it('sugiere el siguiente movimiento lógico ignorando checadas rechazadas', () => {
+    expect(suggestNextPunchType([])).toBe('IN');
+    expect(suggestNextPunchType([{ type: 'IN', status: 'REJECTED' }])).toBe('IN');
+    expect(suggestNextPunchType([{ type: 'IN', status: 'OK' }])).toBe('OUT');
+    expect(suggestNextPunchType([{ type: 'IN', status: 'OK' }, { type: 'BREAK_OUT', status: 'REVIEW' }])).toBe('BREAK_IN');
+    expect(suggestNextPunchType([{ type: 'VISIT_IN', status: 'OK' }])).toBe('VISIT_OUT');
+    expect(suggestNextPunchType([{ type: 'OUT', status: 'OK' }])).toBe('IN');
+  });
+
+  it('valida consentimiento expreso LFPDPPP con versión por defecto', () => {
+    const c = AcceptPrivacyConsentSchema.parse({ purposes: ['GEOLOCATION', 'BIOMETRY'] });
+    expect(c.noticeVersion).toBe('LFPDPPP-2026.1');
+    expect(AcceptPrivacyConsentSchema.safeParse({ purposes: [] }).success).toBe(false);
   });
 });

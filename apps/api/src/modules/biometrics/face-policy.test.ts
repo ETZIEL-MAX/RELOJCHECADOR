@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { verifyFace, type FaceSample } from './face-policy.js';
+import { identifyFace1toN, verifyFace, type FaceSample } from './face-policy.js';
 
 function descriptor(match = 1) {
   return [match, Math.sqrt(1 - match ** 2), ...Array<number>(1022).fill(0)];
@@ -28,5 +28,35 @@ describe('política de verificación facial', () => {
     const observed = [frame(0), frame(.35), frame(0)] as [FaceSample, FaceSample, FaceSample];
     expect(verifyFace(observed, [descriptor(.51)], 'RIGHT')).toMatchObject({ status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN' });
     expect(verifyFace(observed, [descriptor(0)], 'RIGHT')).toMatchObject({ status: 'REJECTED', reason: 'FACE_MISMATCH' });
+  });
+
+  it('identifica 1:N en tablet cuando hay un candidato claro y marca ambiguo si dos personas quedan muy cerca', () => {
+    const observed = [frame(0), frame(-.35), frame(0)] as [FaceSample, FaceSample, FaceSample];
+    const clear = identifyFace1toN(
+      observed,
+      [
+        { employeeId: 'e1', profileId: 'p1', templates: [descriptor(1)] },
+        { employeeId: 'e2', profileId: 'p2', templates: [descriptor(0)] },
+      ],
+      'LEFT',
+    );
+    expect(clear).toMatchObject({ kind: 'MATCHED', employeeId: 'e1', profileId: 'p1' });
+
+    const close = identifyFace1toN(
+      observed,
+      [
+        { employeeId: 'e1', profileId: 'p1', templates: [descriptor(0.95)] },
+        { employeeId: 'e2', profileId: 'p2', templates: [descriptor(0.92)] },
+      ],
+      'LEFT',
+    );
+    expect(close).toEqual({ kind: 'AMBIGUOUS' });
+
+    const none = identifyFace1toN(
+      observed,
+      [{ employeeId: 'e2', profileId: 'p2', templates: [descriptor(0)] }],
+      'LEFT',
+    );
+    expect(none).toEqual({ kind: 'NO_MATCH' });
   });
 });

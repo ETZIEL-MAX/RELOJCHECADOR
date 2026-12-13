@@ -297,8 +297,8 @@ model FaceProfile {
 model FaceChallenge {
   id          String   @id @default(uuid())
   companyId   String
-  employeeId  String
-  profileId   String
+  employeeId  String?
+  profileId   String?
   subject     String
   turn        String
   expiresAt   DateTime
@@ -306,6 +306,25 @@ model FaceChallenge {
   @@index([expiresAt])
   @@index([companyId, employeeId, subject])
   @@map("att_face_challenges")
+}
+
+enum PrivacyConsentPurpose {
+  GEOLOCATION
+  BIOMETRY
+}
+
+model PrivacyConsent {
+  id            String                @id @default(uuid())
+  companyId     String
+  employeeId    String
+  purpose       PrivacyConsentPurpose
+  noticeVersion String
+  acceptedAt    DateTime              @default(now())
+  ip            String?
+
+  @@unique([companyId, employeeId, purpose])
+  @@index([companyId, employeeId])
+  @@map("att_privacy_consents")
 }
 
 model Punch {
@@ -326,6 +345,7 @@ model Punch {
   faceScore     Float?
   livenessScore Float?
   photoUrl      String?
+  reviewPhoto   Bytes?
   deviceId      String?
   status        PunchStatus
   reason        String?

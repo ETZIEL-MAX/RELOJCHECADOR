@@ -9,6 +9,7 @@ import type {
   AccountingLayout, AccountingLayoutInput,
   FaceChallenge, FaceEnrollment, FaceEnrollmentStatus,
   ClientSiteDto, CreateClientSiteInput, UpdateClientSiteInput, OptionalModulesDto, DeviceLocationMode,
+  AcceptPrivacyConsentInput, PrivacyConsentDto, PunchEvidenceDto, TodayPunchesResponse,
 } from '@relochecador/shared';
 
 export interface Device {
@@ -67,8 +68,18 @@ export const api = {
     request<PunchDto>('/punches', { ...json('POST', input, null), ...punchAuth(credentials) }),
   punchCapabilities: (signal?: AbortSignal) =>
     request<{ faceRequired: boolean }>('/punches/capabilities', { signal, cache: 'no-store' }),
-  mobilePunchOptions: (token: string, signal?: AbortSignal) =>
-    request<{ fieldVisits: boolean; offlineQueue: boolean }>('/punches/mobile-options', { token, signal, cache: 'no-store' }),
+  mobilePunchOptions: (credentials: PunchCredentials, signal?: AbortSignal) =>
+    request<{ fieldVisits: boolean; offlineQueue: boolean; clientSites: ClientSiteDto[] }>('/punches/mobile-options', {
+      ...punchAuth(credentials), signal, cache: 'no-store',
+    }),
+  todayPunches: (token: string, signal?: AbortSignal) =>
+    request<TodayPunchesResponse>('/punches/today', { token, signal, cache: 'no-store' }),
+  privacyConsent: (token: string, signal?: AbortSignal) =>
+    request<PrivacyConsentDto[]>('/punches/consent', { token, signal, cache: 'no-store' }),
+  acceptPrivacyConsent: (token: string, input: AcceptPrivacyConsentInput) =>
+    request<PrivacyConsentDto[]>('/punches/consent', json('POST', input, token)),
+  punchEvidence: (token: string, id: string, signal?: AbortSignal) =>
+    request<PunchEvidenceDto>(`/punches/${encodeURIComponent(id)}/evidence`, { token, signal, cache: 'no-store' }),
   punchChallenge: (credentials: PunchCredentials, employeeNumber?: string) =>
     request<FaceChallenge>('/punches/challenge', { ...json('POST', { employeeNumber }, null), ...punchAuth(credentials) }),
   faceEnrollment: (token: string, id: string, signal?: AbortSignal) =>

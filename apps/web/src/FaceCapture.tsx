@@ -57,6 +57,7 @@ export function FaceCapture({ poses, onComplete, onCancel }: {
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     let jpeg = canvas.toDataURL('image/jpeg', .82).split(',')[1];
     if (jpeg && jpeg.length > 240_000) jpeg = canvas.toDataURL('image/jpeg', .62).split(',')[1];
+    if (jpeg && jpeg.length > 240_000) jpeg = canvas.toDataURL('image/jpeg', .48).split(',')[1];
     if (!jpeg || jpeg.length < 24 || jpeg.length > 240_000) {
       setError('No se pudo tomar una foto utilizable. Vuelve a intentar.');
       return;

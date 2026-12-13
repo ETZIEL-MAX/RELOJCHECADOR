@@ -43,8 +43,67 @@ export const PunchSchema = z.object({
   lng: z.number().nullable(),
   accuracy: z.number().nullable(),
   distanceM: z.number().nullable(),
+  faceScore: z.number().nullable().optional(),
+  livenessScore: z.number().nullable().optional(),
+  hasReviewPhoto: z.boolean().optional(),
   status: PunchStatusSchema,
   reason: z.string().nullable(),
   deviceId: z.string().nullable(),
 });
 export type PunchDto = z.infer<typeof PunchSchema>;
+
+export const PunchEvidenceSchema = z.object({
+  punchId: z.string(),
+  employeeId: z.string(),
+  status: PunchStatusSchema,
+  reason: z.string().nullable(),
+  distanceM: z.number().nullable(),
+  faceScore: z.number().nullable(),
+  livenessScore: z.number().nullable(),
+  referencePhoto: z.string().nullable(),
+  reviewPhoto: z.string().nullable(),
+});
+export type PunchEvidenceDto = z.infer<typeof PunchEvidenceSchema>;
+
+export function suggestNextPunchType(
+  punches: ReadonlyArray<{ type: PunchType; status: PunchStatus }>,
+): PunchType {
+  const valid = punches.filter((p) => p.status !== 'REJECTED');
+  const last = valid.at(-1);
+  if (!last) return 'IN';
+  switch (last.type) {
+    case 'IN':
+    case 'BREAK_IN':
+    case 'VISIT_OUT':
+      return 'OUT';
+    case 'BREAK_OUT':
+      return 'BREAK_IN';
+    case 'VISIT_IN':
+      return 'VISIT_OUT';
+    case 'OUT':
+      return 'IN';
+  }
+}
+
+export const TodayPunchesResponseSchema = z.object({
+  date: z.string(),
+  suggestedType: PunchTypeSchema,
+  punches: PunchSchema.array(),
+});
+export type TodayPunchesResponse = z.infer<typeof TodayPunchesResponseSchema>;
+
+export const PrivacyConsentPurposeSchema = z.enum(['GEOLOCATION', 'BIOMETRY']);
+export type PrivacyConsentPurpose = z.infer<typeof PrivacyConsentPurposeSchema>;
+
+export const PrivacyConsentSchema = z.object({
+  purpose: PrivacyConsentPurposeSchema,
+  noticeVersion: z.string(),
+  acceptedAt: z.iso.datetime(),
+});
+export type PrivacyConsentDto = z.infer<typeof PrivacyConsentSchema>;
+
+export const AcceptPrivacyConsentSchema = z.object({
+  noticeVersion: z.string().trim().min(1).max(80).default('LFPDPPP-2026.1'),
+  purposes: z.array(PrivacyConsentPurposeSchema).min(1),
+});
+export type AcceptPrivacyConsentInput = z.infer<typeof AcceptPrivacyConsentSchema>;

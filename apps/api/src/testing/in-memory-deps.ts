@@ -99,15 +99,18 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
   type TestPunch = {
     companyId: string; employeeId: string; at: Date; status: string; lat: number; lng: number; reason: string | null;
     offlineId?: string | null; offlineCapturedAt?: Date | null;
+    distanceM?: number | null; faceScore?: number | null; livenessScore?: number | null; reviewPhoto?: Uint8Array | null;
   };
   const punches: Array<Omit<TestPunch, 'lat' | 'lng'> & { id: string; lat: Prisma.Decimal; lng: Prisma.Decimal }> = [];
   type Lookup = { id?: string | { in: string[] }; companyId?: string; active?: boolean; number?: string; branchId?: string };
   type FaceOwner = { companyId: string; employeeId: string };
   type Profile = FaceOwner & { id: string; model: string; sealed: Uint8Array; referencePhoto: Uint8Array; noticeVersion: string; enrolledAt: Date };
-  type Challenge = FaceOwner & { id: string; subject: string; profileId: string; turn: string; expiresAt: Date };
+  type Challenge = { companyId: string; employeeId: string | null; id: string; subject: string; profileId: string | null; turn: string; expiresAt: Date };
   type ChallengeFilter = Partial<Omit<Challenge, 'expiresAt'>> & { expiresAt?: { gt?: Date; lte?: Date } };
   const profiles = new Map<string, Profile>();
   const challenges = new Map<string, Challenge>();
+  type ConsentRow = { id: string; companyId: string; employeeId: string; purpose: 'GEOLOCATION' | 'BIOMETRY'; noticeVersion: string; acceptedAt: Date; ip?: string | null };
+  const privacyConsents = new Map<string, ConsentRow>();
   const revokedSessions = new Map<string, { tokenHash: string; expiresAt: Date }>();
   type TestFactor = { userId: string; sealedSecret: string; lastStep: number; recoveryHashes: string };
   const factors = new Map<string, TestFactor>();
@@ -446,6 +449,8 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
         const row = profiles.get(where.employeeId);
         return row && ownerMatches(row, where) ? row : null;
       },
+      findMany: async ({ where }: { where: { companyId: string; model?: string } }) =>
+        [...profiles.values()].filter((row) => row.companyId === where.companyId && (!where.model || row.model === where.model)),
       create: async ({ data }: { data: Omit<Profile, 'id' | 'enrolledAt'> }) => {
         const row = { ...data, id: randomUUID(), enrolledAt: new Date() };
         profiles.set(row.employeeId, row);
@@ -454,6 +459,35 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
       deleteMany: async ({ where }: { where: FaceOwner }) => {
         const row = profiles.get(where.employeeId);
         return { count: row && ownerMatches(row, where) && profiles.delete(row.employeeId) ? 1 : 0 };
+      },
+    },
+    privacyConsent: {
+      findMany: async ({ where }: { where: FaceOwner }) =>
+        [...privacyConsents.values()].filter((row) => ownerMatches(row, where)),
+      upsert: async ({ where, create, update }: {
+        where: { companyId_employeeId_purpose: FaceOwner & { purpose: ConsentRow['purpose'] } };
+        create: Omit<ConsentRow, 'id' | 'acceptedAt'>;
+        update: Partial<ConsentRow>;
+      }) => {
+        const key = `${where.companyId_employeeId_purpose.companyId}:${where.companyId_employeeId_purpose.employeeId}:${where.companyId_employeeId_purpose.purpose}`;
+        const existing = privacyConsents.get(key);
+        if (existing) {
+          Object.assign(existing, update);
+          return existing;
+        }
+        const created: ConsentRow = { ...create, id: randomUUID(), acceptedAt: new Date() };
+        privacyConsents.set(key, created);
+        return created;
+      },
+      deleteMany: async ({ where }: { where: FaceOwner }) => {
+        let count = 0;
+        for (const [key, row] of privacyConsents.entries()) {
+          if (ownerMatches(row, where)) {
+            privacyConsents.delete(key);
+            count += 1;
+          }
+        }
+        return { count };
       },
     },
     faceChallenge: {
@@ -530,6 +564,8 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
       },
     },
     punch: {
+      findFirst: async ({ where }: { where: { id: string; companyId: string } }) =>
+        punches.find((row) => row.id === where.id && row.companyId === where.companyId) ?? null,
       findUnique: async ({ where }: { where: { companyId_employeeId_offlineId: FaceOwner & { offlineId: string } } }) =>
         punches.find((row) => ownerMatches(row, where.companyId_employeeId_offlineId) &&
           row.offlineId === where.companyId_employeeId_offlineId.offlineId) ?? null,
@@ -546,8 +582,8 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
       update: async ({ where, data }: { where: Lookup & { status: string }; data: Partial<TestPunch> }) => {
         const row = punches.find((item) => item.companyId === where.companyId && item.id === where.id && item.status === where.status);
         if (!row) throw new Prisma.PrismaClientKnownRequestError('Checada no encontrada', { code: 'P2025', clientVersion: 'test' });
-        const { status, reason } = data;
-        return Object.assign(row, { status, reason });
+        const { status, reason, reviewPhoto } = data;
+        return Object.assign(row, { status, reason, ...(reviewPhoto !== undefined && { reviewPhoto }) });
       },
     },
     auditLog: { create: async () => undefined },

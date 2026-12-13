@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, rmdir } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
@@ -17,9 +17,20 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
   const path = join(directory, 'test.sqlite');
   const snapshot = join(directory, 'respaldo.sqlite');
   const url = pathToFileURL(path).href;
-  const migration = await readFile(new URL('../../prisma/migrations/20261213120000_sqlite_inicial/migration.sql', import.meta.url), 'utf8');
+  const migrationsDir = new URL('../../prisma/migrations/', import.meta.url);
+  const entries = (await readdir(migrationsDir, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
   const initial = new DatabaseSync(path);
-  try { initial.exec(migration); } finally { initial.close(); }
+  try {
+    for (const folder of entries) {
+      const sql = await readFile(new URL(`${folder}/migration.sql`, migrationsDir), 'utf8');
+      initial.exec(sql);
+    }
+  } finally {
+    initial.close();
+  }
   const db = createPrisma(url);
   await configureSqlite(db);
   const config = loadConfig({
@@ -88,12 +99,25 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
     const fkPragma = await db.$queryRaw<Array<{ foreign_keys: bigint | number }>>`PRAGMA foreign_keys`;
     expect(Number(fkPragma[0]?.foreign_keys)).toBe(1);
     const session = (await login('ana@demo.test')).json<{ accessToken: string }>();
+    const consent = await app.inject({
+      method: 'POST', url: '/api/v1/punches/consent', headers: { authorization: `Bearer ${session.accessToken}` },
+      payload: { noticeVersion: 'LFPDPPP-2026.1', purposes: ['GEOLOCATION', 'BIOMETRY'] },
+    });
+    expect(consent.statusCode, consent.body).toBe(200);
+    expect(consent.json()).toHaveLength(2);
+
     const punch = await app.inject({
       method: 'POST', url: '/api/v1/punches', headers: { authorization: `Bearer ${session.accessToken}` },
       payload: { type: 'IN', lat: 19.43262, lng: -99.13321, accuracy: 14 },
     });
     expect(punch.statusCode, punch.body).toBe(201);
     expect(punch.json()).toMatchObject({ companyId: company.id, employeeId: employee.id, status: 'REVIEW' });
+
+    const todayRes = await app.inject({
+      url: '/api/v1/punches/today', headers: { authorization: `Bearer ${session.accessToken}` },
+    });
+    expect(todayRes.statusCode, todayRes.body).toBe(200);
+    expect(todayRes.json()).toMatchObject({ suggestedType: 'OUT', punches: [{ id: punch.json<{ id: string }>().id }] });
 
     const liveFile = new DatabaseSync(path, { readOnly: true });
     try { await backup(liveFile, snapshot); } finally { liveFile.close(); }

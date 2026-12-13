@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router';
 import {
+  suggestNextPunchType,
   type ClientSiteDto,
   type CreatePunchRequest,
   type FaceChallenge,
+  type PrivacyConsentDto,
   type PunchDto,
   type PunchType,
 } from '@relochecador/shared';
@@ -58,6 +60,10 @@ export function Checador() {
   const [note, setNote] = useState('');
   const [sites, setSites] = useState<ClientSiteDto[]>([]);
   const [options, setOptions] = useState<{ fieldVisits: boolean; offlineQueue: boolean }>();
+  const [todayRows, setTodayRows] = useState<PunchDto[]>([]);
+  const [consents, setConsents] = useState<PrivacyConsentDto[]>([]);
+  const [consentBusy, setConsentBusy] = useState(false);
+  const userPickedType = useRef(false);
   const [queuedCount, setQueuedCount] = useState(0);
   const [online, setOnline] = useState(() => navigator.onLine);
   const syncing = useRef(false);
@@ -81,19 +87,36 @@ export function Checador() {
   useEffect(() => {
     setOptions(undefined);
     setSites([]);
+    setTodayRows([]);
+    setConsents([]);
     setQueuedCount(0);
-    if (!owner || !token) return;
+    const activeCredentials: PunchCredentials | null = tablet && deviceToken
+      ? { deviceToken }
+      : owner && token
+        ? { token }
+        : null;
+    if (!activeCredentials) return;
     const ctrl = new AbortController();
-    void api.mobilePunchOptions(token, ctrl.signal).then(async (next) => {
+    void api.mobilePunchOptions(activeCredentials, ctrl.signal).then((next) => {
       if (ctrl.signal.aborted) return;
-      setOptions(next);
-      if (next.fieldVisits) setSites(await api.clientSites(token, ctrl.signal));
+      setOptions({ fieldVisits: next.fieldVisits, offlineQueue: next.offlineQueue });
+      setSites(next.clientSites);
     }).catch(() => undefined);
-    void listOfflinePunches(owner).then((rows) => {
-      if (!ctrl.signal.aborted) setQueuedCount(rows.length);
-    }).catch(() => undefined);
+    if (owner && token) {
+      void api.todayPunches(token, ctrl.signal).then((today) => {
+        if (ctrl.signal.aborted) return;
+        setTodayRows(today.punches);
+        if (!userPickedType.current) setType(today.suggestedType);
+      }).catch(() => undefined);
+      void api.privacyConsent(token, ctrl.signal).then((rows) => {
+        if (!ctrl.signal.aborted) setConsents(rows);
+      }).catch(() => undefined);
+      void listOfflinePunches(owner).then((rows) => {
+        if (!ctrl.signal.aborted) setQueuedCount(rows.length);
+      }).catch(() => undefined);
+    }
     return () => ctrl.abort();
-  }, [owner, token]);
+  }, [owner, token, tablet, deviceToken]);
 
   const flushQueue = useCallback(async () => {
     if (!owner || !token || !navigator.onLine || syncing.current) return;
@@ -149,6 +172,7 @@ export function Checador() {
 
   function changeMode(next: boolean) {
     setTablet(next);
+    userPickedType.current = false;
     setType('IN');
     setError('');
     setResult(null);
@@ -156,7 +180,7 @@ export function Checador() {
 
   function punchChoice(value: PunchType) {
     return <button key={value} type="button" className="punch-choice" aria-pressed={type === value} disabled={busy}
-      onClick={() => setType(value)}>{punchLabels[value]}</button>;
+      onClick={() => { userPickedType.current = true; setType(value); }}>{punchLabels[value]}</button>;
   }
 
   function pair(event: FormEvent) {
@@ -188,14 +212,14 @@ export function Checador() {
     setError('');
     try {
       const employeeNumber = number.trim();
-      if (tablet && !employeeNumber) throw new Error('Indica el número de empleado.');
+      if (tablet && !employeeNumber && !capabilities.value.faceRequired) throw new Error('Indica el número de empleado.');
       const { latitude, longitude, accuracy } = await locate();
       const input: CreatePunchRequest = {
         type,
         lat: latitude,
         lng: longitude,
         accuracy,
-        ...(tablet && { employeeNumber }),
+        ...(tablet && employeeNumber && { employeeNumber }),
         ...(isVisit && clientSiteId && { clientSiteId }),
         ...(isVisit && note.trim() && { note: note.trim() }),
       };
@@ -204,7 +228,7 @@ export function Checador() {
         setQueuedCount((count) => count + 1);
         setSyncMessage('Checada sin conexión guardada para revisión al reconectar.');
       } else if (capabilities.value.faceRequired) {
-        const challenge = await api.punchChallenge(credentials, tablet ? employeeNumber : undefined);
+        const challenge = await api.punchChallenge(credentials, tablet && employeeNumber ? employeeNumber : undefined);
         setCapture({ challenge, input, credentials });
       } else {
         await submitPunch(input, credentials);
@@ -221,7 +245,18 @@ export function Checador() {
     const punch = await api.punch(input, credentials);
     setResult(punch);
     setSyncMessage('');
-    if ('deviceToken' in credentials && punch.status !== 'REJECTED') setNumber('');
+    if ('deviceToken' in credentials) {
+      if (punch.status !== 'REJECTED') setNumber('');
+    } else {
+      setTodayRows((prev) => {
+        const updated = [...prev, punch];
+        if (punch.status !== 'REJECTED') {
+          userPickedType.current = false;
+          setType(suggestNextPunchType(updated));
+        }
+        return updated;
+      });
+    }
     if (isVisit) setNote('');
   }
 
@@ -254,7 +289,7 @@ export function Checador() {
           {result && (
             <div ref={resultPanel} role="status" className={`feedback status-${result.status.toLowerCase()}`}>
               <strong>{punchStatuses[result.status]}</strong>
-              <span>{punchLabels[result.type]} · {new Date(result.at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</span>
+              <span>{punchLabels[result.type]} · {new Date(result.at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}{tablet && result.employeeName ? ` · ${result.employeeName}` : ''}</span>
               {result.reason && <span>{punchReason(result.reason)}</span>}
             </div>
           )}
@@ -281,7 +316,9 @@ export function Checador() {
             : (
               <form className="stack punch-form" onSubmit={register}>
                 {tablet && <label>Número de empleado
-                  <input maxLength={30} autoComplete="off" required disabled={busy} value={number} onChange={(e) => setNumber(e.target.value)} />
+                  <input maxLength={30} autoComplete="off" required={!capabilities.value?.faceRequired} disabled={busy}
+                    placeholder={capabilities.value?.faceRequired ? 'Opcional si identificas solo con rostro' : undefined}
+                    value={number} onChange={(e) => setNumber(e.target.value)} />
                 </label>}
                 <fieldset className="punch-picker">
                   <legend>¿Qué vas a registrar?</legend>
@@ -317,6 +354,45 @@ export function Checador() {
                   Sincronizar pendientes ({queuedCount})
                 </button>}
                 {capabilities.error && <button type="button" className="btn" onClick={capabilities.reload}>Reintentar conexión</button>}
+                {!tablet && todayRows.length > 0 && (
+                  <div className="stack">
+                    <strong>Mis checadas de hoy</strong>
+                    <ul className="today-list">
+                      {todayRows.map((row) => (
+                        <li key={row.id}>
+                          <span>{punchLabels[row.type]}{row.clientSiteName ? ` · ${row.clientSiteName}` : ''}</span>
+                          <span>
+                            {new Date(row.at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
+                            {' · '}{punchStatuses[row.status]}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <details className="form-disclosure">
+                  <summary>Aviso de privacidad y protección de datos</summary>
+                  <div className="stack">
+                    <p className="muted">
+                      Tu ubicación GPS se consulta únicamente al pulsar Checar (sin rastreo continuo). Las capturas faciales se verifican en memoria RAM y se descartan al instante; solo se conserva 1 referencia cifrada (AES-256-GCM) y evidencia temporal cifrada si una checada pasa a revisión de RH.
+                    </p>
+                    {!tablet && token && (
+                      consents.length >= 2 ? (
+                        <p className="muted">Consentimiento expreso registrado ({consents[0]?.noticeVersion}).</p>
+                      ) : (
+                        <button type="button" className="btn" disabled={consentBusy || busy} onClick={() => {
+                          setConsentBusy(true);
+                          void api.acceptPrivacyConsent(token, {
+                            noticeVersion: 'LFPDPPP-2026.1',
+                            purposes: ['GEOLOCATION', 'BIOMETRY'],
+                          }).then((saved) => setConsents(saved)).catch(() => undefined).finally(() => setConsentBusy(false));
+                        }}>
+                          {consentBusy ? 'Guardando consentimiento…' : 'Aceptar aviso de privacidad (LFPDPPP)'}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </details>
                 {tablet
                   ? <button type="button" className="text-button" disabled={busy} onClick={unpair}>Desvincular tablet</button>
                   : <div className="toolbar">

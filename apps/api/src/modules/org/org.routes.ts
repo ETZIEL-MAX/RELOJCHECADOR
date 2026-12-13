@@ -291,6 +291,7 @@ export const orgRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app
         if (req.body.active === false) {
           const owner = { companyId, employeeId: updated.id };
           await tx.faceChallenge.deleteMany({ where: owner });
+          await tx.privacyConsent?.deleteMany?.({ where: owner });
           const removed = await tx.faceProfile.deleteMany({ where: owner });
           if (removed.count) await tx.auditLog.create({
             data: { companyId, actorId: req.user.sub, action: 'employee.face_revoked', entity: 'Employee', entityId: updated.id },

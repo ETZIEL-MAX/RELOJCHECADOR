@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import {
   hasRole, PayrollRuleSetInputSchema, type BranchDto, type IncidentDto, type PayrollPreviewResponse,
-  type PayrollRuleSetDto, type PeriodRangeQuery, type PunchDto,
+  type PayrollRuleSetDto, type PeriodRangeQuery, type PunchDto, type PunchEvidenceDto,
   type PayFrequency, type PayPeriodDto,
 } from '@relochecador/shared';
 import { api, ApiError, type Device } from './api.js';
@@ -112,6 +112,8 @@ function Punches({ token, range }: RangeProps) {
   const data = useRows((signal) => api.punches(token, range, signal));
   const action = useAction();
   const [selected, select] = useState<PunchDto>();
+  const [evidence, setEvidence] = useState<PunchEvidenceDto | null>(null);
+  const [loadingEvidence, setLoadingEvidence] = useState(false);
   const [employeeFilter, setEmployeeFilter] = useState('');
   const [mapOpen, setMapOpen] = useState(false);
   const employeeOptions = Array.from(
@@ -179,16 +181,58 @@ function Punches({ token, range }: RangeProps) {
           const status = form.get('status') === 'OK' ? 'OK' : 'REJECTED';
           void action.run(async () => {
             const reviewed = await api.review(token, selected.id, status, String(form.get('note')));
-            data.setValue((rows) => rows?.map((row) => row.id === selected.id ? { ...row, status: reviewed.status, reason: reviewed.reason } : row));
+            data.setValue((rows) => rows?.map((row) => row.id === selected.id
+              ? { ...row, status: reviewed.status, reason: reviewed.reason, hasReviewPhoto: false }
+              : row));
+            setEvidence(null);
             select(undefined);
             action.setMessage('Se guardó la revisión.');
           });
         }}>
           <h3>Revisar checada de {selected.employeeName ?? selected.employeeNumber ?? selected.employeeId}</h3>
+          <p className="muted">
+            Distancia: {selected.distanceM !== null ? `${Math.round(selected.distanceM)} m` : '—'}
+            {selected.faceScore !== null && selected.faceScore !== undefined ? ` · Similitud facial: ${Math.round(selected.faceScore * 100)}%` : ''}
+            {selected.livenessScore !== null && selected.livenessScore !== undefined ? ` · Prueba de vida: ${Math.round(selected.livenessScore * 100)}%` : ''}
+          </p>
+          <div className="toolbar">
+            <button className="btn" type="button" disabled={loadingEvidence || action.pending} onClick={() => {
+              setLoadingEvidence(true);
+              void api.punchEvidence(token, selected.id)
+                .then((res) => setEvidence(res))
+                .catch(() => setEvidence(null))
+                .finally(() => setLoadingEvidence(false));
+            }}>
+              {loadingEvidence ? 'Descifrando evidencia…' : 'Ver evidencia facial'}
+            </button>
+          </div>
+          {evidence && evidence.punchId === selected.id && (
+            <div className="stack">
+              {!evidence.referencePhoto && !evidence.reviewPhoto ? (
+                <p className="muted">No hay fotografías cifradas asociadas a esta checada.</p>
+              ) : (
+                <div className="evidence-grid">
+                  {evidence.referencePhoto && (
+                    <figure className="evidence-card">
+                      <strong>Referencia registrada</strong>
+                      <img src={`data:image/jpeg;base64,${evidence.referencePhoto}`} alt="Foto frontal de referencia del empleado" />
+                    </figure>
+                  )}
+                  {evidence.reviewPhoto && (
+                    <figure className="evidence-card">
+                      <strong>Captura en revisión (temporal)</strong>
+                      <img src={`data:image/jpeg;base64,${evidence.reviewPhoto}`} alt="Captura temporal de la checada en revisión" />
+                    </figure>
+                  )}
+                </div>
+              )}
+              <small className="muted">Cifrado AES-256-GCM en reposo. La captura de revisión se elimina al guardar tu decisión.</small>
+            </div>
+          )}
           <label>Decisión<select name="status"><option value="OK">Aprobar</option><option value="REJECTED">Rechazar</option></select></label>
           <label>Motivo<input name="note" required maxLength={500} /></label>
           <div className="toolbar"><button className="btn primary" disabled={action.pending}>Guardar revisión</button>
-            <button className="btn" disabled={action.pending} type="button" onClick={() => select(undefined)}>Cancelar</button></div>
+            <button className="btn" disabled={action.pending} type="button" onClick={() => { setEvidence(null); select(undefined); }}>Cancelar</button></div>
         </form>
       )}
       {!data.value && !data.error ? <p role="status">Cargando checadas…</p> : null}
@@ -201,7 +245,7 @@ function Punches({ token, range }: RangeProps) {
           <td>{punchLabels[row.type]}{row.clientSiteName ? ` · ${row.clientSiteName}` : ''}{row.note && <small>{row.note}</small>}</td><td>{row.branchName ?? '—'}</td>
           <td><span className={`badge status-${row.status.toLowerCase()}`}>{punchStatuses[row.status]}</span>
             {row.reason && <small>{punchReason(row.reason)}</small>}</td>
-          <td>{row.status === 'REVIEW' && <button className="btn" disabled={action.pending} onClick={() => select(row)}>Revisar</button>}</td>
+          <td>{row.status === 'REVIEW' && <button className="btn" disabled={action.pending} onClick={() => { setEvidence(null); select(row); }}>Revisar</button>}</td>
         </tr>)}
       </Table>}
     </section>

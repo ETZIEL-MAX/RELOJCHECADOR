@@ -73,3 +73,64 @@ export function verifyFace(
   if (score >= policy.reviewMin) return { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN', score, liveness };
   return { status: 'REJECTED', reason: 'FACE_MISMATCH', score, liveness };
 }
+
+export type FaceCandidate1toN = {
+  employeeId: string;
+  profileId: string;
+  templates: number[][];
+};
+
+export type FaceIdentification1toN =
+  | { kind: 'LIVENESS_FAILED'; decision: Extract<FaceDecision, { status: 'REJECTED' }> }
+  | { kind: 'MATCHED'; employeeId: string; profileId: string; decision: Extract<FaceDecision, { status: 'OK' }> }
+  | { kind: 'AMBIGUOUS' }
+  | { kind: 'NO_MATCH' };
+
+export function identifyFace1toN(
+  frames: [FaceSample, FaceSample, FaceSample],
+  candidates: ReadonlyArray<FaceCandidate1toN>,
+  turn: FaceTurn,
+  policy: FacePolicy & { marginMin?: number } = defaultFacePolicy,
+): FaceIdentification1toN {
+  const [start, challenge, end] = frames;
+  const liveness = Math.min(...frames.flatMap(({ live, real }) => [live, real]).map((value) =>
+    Number.isFinite(value) && value >= 0 && value <= 1 ? value : 0));
+  const failed = { kind: 'LIVENESS_FAILED' as const, decision: { status: 'REJECTED' as const, reason: 'FACE_LIVENESS_FAILED' as const, score: null, liveness } };
+  if (frames.some(({ live, real, yaw }) => ![live, real, yaw].every(Number.isFinite) ||
+      live < policy.liveMin || live > 1 || real < policy.realMin || real > 1)) return failed;
+  const direction = turn === 'LEFT' ? -1 : 1;
+  if (Math.abs(start.yaw) > policy.frontalRadians || Math.abs(end.yaw) > policy.frontalRadians ||
+      challenge.yaw * direction < policy.turnRadians) return failed;
+  const first = normalizeEmbedding(start.embedding);
+  const turned = normalizeEmbedding(challenge.embedding);
+  const last = normalizeEmbedding(end.embedding);
+  if (!first || !turned || !last ||
+      Math.min(similarity(first, turned), similarity(turned, last), similarity(first, last)) < policy.continuityMin) return failed;
+
+  const scored = candidates
+    .map((candidate) => {
+      const normalized = candidate.templates.flatMap((item) => {
+        const template = normalizeEmbedding(item);
+        return template ? [template] : [];
+      });
+      const score = normalized.length
+        ? Math.min(...[first, last].map((face) => Math.max(-1, ...normalized.map((template) => similarity(face, template)))))
+        : -1;
+      return { ...candidate, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const top = scored[0];
+  if (!top || top.score < policy.reviewMin) return { kind: 'NO_MATCH' };
+  const second = scored[1];
+  const marginMin = policy.marginMin ?? 0.08;
+  if (top.score >= policy.matchMin && (!second || top.score - second.score >= marginMin)) {
+    return {
+      kind: 'MATCHED',
+      employeeId: top.employeeId,
+      profileId: top.profileId,
+      decision: { status: 'OK', reason: null, score: top.score, liveness },
+    };
+  }
+  return { kind: 'AMBIGUOUS' };
+}

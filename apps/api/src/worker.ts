@@ -23,6 +23,11 @@ export function startMaintenance(db: PrismaClient, log: FastifyBaseLogger) {
     if (date === lastDay || localTime < '04:30') return;
     await refreshDailyIncidents(db, now, (companyId, err) => log.warn({ companyId, err }, 'incidencias aplazadas'));
     const locations = await purgeClosedPeriodLocations(db, now);
+    const reviewCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60_000);
+    await db.punch.updateMany({
+      where: { reviewPhoto: { not: null }, OR: [{ status: { not: 'REVIEW' } }, { at: { lte: reviewCutoff } }] },
+      data: { reviewPhoto: null },
+    });
     await db.revokedSession.deleteMany({ where: { expiresAt: { lte: now } } });
     await db.faceChallenge.deleteMany({ where: { expiresAt: { lte: now } } });
     await db.mfaAttemptWindow.deleteMany({ where: { endsAt: { lte: now } } });

@@ -107,6 +107,24 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await capturePunch(page);
   const original = await receipt;
   await expect(page.getByRole('status')).toContainText('Aprobada');
+  await expect(page.getByText('Mis checadas de hoy')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Salida', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  // Consentimiento expreso LFPDPPP desde el checador móvil
+  await page.getByText('Aviso de privacidad y protección de datos', { exact: true }).click();
+  await page.getByRole('button', { name: 'Aceptar aviso de privacidad (LFPDPPP)' }).click();
+  await expect(page.getByText(/Consentimiento expreso registrado/)).toBeVisible();
+
+  // Checada con GPS sospechoso (accuracy = 0) cae en REVIEW y retiene temporalmente 1 foto cifrada para RH
+  await context.setGeolocation({ ...inside, accuracy: 0 });
+  await page.locator('summary').filter({ hasText: 'Comida' }).click();
+  await page.getByRole('button', { name: 'Inicio de comida / descanso' }).click();
+  const reviewRespPromise = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/api/v1/punches'));
+  await capturePunch(page);
+  const reviewPunch = await (await reviewRespPromise).json() as { id: string; hasReviewPhoto: boolean };
+  expect(reviewPunch.hasReviewPhoto).toBe(true);
+  await context.setGeolocation(inside);
+
   const replay = await page.request.post(original.url(), {
     headers: { origin: new URL(original.url()).origin },
     data: original.postDataJSON(),
@@ -134,6 +152,16 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.getByRole('button', { name: 'Tablet de sucursal' }).click();
   await page.getByLabel('Token de la tablet').fill(deviceToken);
   await page.getByRole('button', { name: 'Vincular tablet' }).click();
+
+  // Modo 1:N en tablet: sin escribir número de empleado identifica a Ana por su rostro
+  await expect(page.getByLabel('Número de empleado')).toBeEmpty();
+  await page.locator('summary').filter({ hasText: 'Comida' }).click();
+  await page.getByRole('button', { name: 'Fin de comida / descanso' }).click();
+  await capturePunch(page);
+  await expect(page.getByRole('status')).toContainText('Aprobada');
+  await expect(page.getByRole('status')).toContainText('Ana');
+
+  // Modo 1:1 en tablet: con número de empleado y autolimpieza a los 5 s
   await page.getByLabel('Número de empleado').fill('0001');
   await page.getByRole('button', { name: 'Salida', exact: true }).click();
   await capturePunch(page);
@@ -147,6 +175,20 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
   await page.goto('/login');
   await login(page, 'rh@demo.mx');
+
+  // RH consulta la evidencia facial cifrada de la checada en REVIEW y al aprobarla se borra al instante la captura temporal
+  const reviewRow = page.getByRole('row').filter({ hasText: 'Inicio de comida / descanso' });
+  await reviewRow.getByRole('button', { name: 'Revisar' }).click();
+  await page.getByRole('button', { name: 'Ver evidencia facial' }).click();
+  await expect(page.getByAltText('Foto frontal de referencia del empleado')).toBeVisible();
+  await expect(page.getByAltText('Captura temporal de la checada en revisión')).toBeVisible();
+  await page.getByLabel('Motivo').fill('Identidad confirmada con evidencia cifrada');
+  await page.getByRole('button', { name: 'Guardar revisión' }).click();
+  await expect(page.getByText('Se guardó la revisión.')).toBeVisible();
+  const afterReview = await page.request.get(new URL(`/api/v1/punches/${reviewPunch.id}/evidence`, page.url()).href);
+  expect(afterReview.status()).toBe(200);
+  await expect(afterReview.json()).resolves.toMatchObject({ status: 'OK', reviewPhoto: null });
+
   await openSetting(page, 'Empleados');
   await ana.getByRole('button', { name: 'Registro facial' }).click();
   await page.getByRole('button', { name: 'Eliminar registro facial' }).click();

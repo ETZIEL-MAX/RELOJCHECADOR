@@ -94,6 +94,11 @@ input, select { min-width: 0; max-width: 100%; min-height: 46px; padding: .65rem
 .route-pin.status-review { background: #a86f10; color: #fff; }
 .route-pin.status-rejected { background: var(--danger); color: #fff; }
 .route-steps { display: flex; flex-wrap: wrap; gap: .45rem .75rem; padding: 0; margin: 0; list-style: none; font-size: .92rem; }
+.today-list { display: grid; gap: .35rem; padding: 0; margin: 0; list-style: none; font-size: .92rem; }
+.today-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .35rem .55rem; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.evidence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .85rem; }
+.evidence-card { display: grid; gap: .35rem; padding: .6rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.evidence-card img { width: 100%; max-width: 15rem; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: #081715; }
 .schedule-day { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: .6rem .85rem .85rem; }
 .schedule-day legend { padding: 0 .35rem; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
