@@ -306,7 +306,7 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [x] Turnos, días de descanso y festivos
 - [x] Pantalla admin «Reglas de nómina» con versiones de `PayrollRuleSet`
 - [x] `payroll-rules` con pruebas de retardos, faltas, omisiones, salidas anticipadas y extras
-- [ ] Proceso diario en BullMQ que genera las incidencias del día anterior
+- [x] Proceso diario en BullMQ que genera las incidencias del día anterior
 - [ ] Justificaciones y permisos aprobados por un supervisor
 
 **Fase 4. Prenómina y Excel (1 semana)**

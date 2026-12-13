@@ -6,10 +6,9 @@ import {
   FiscalConfigSchema, FiscalTableSchema, FiscalPreviewRequestSchema, FiscalPreviewSchema, FiscalCloseInputSchema,
   BankDestinationsSchema, BankLayoutInputSchema, BankLayoutSchema,
   AccountingLayoutInputSchema, AccountingLayoutSchema,
-  type IncidentDto, type PayFrequency, type PayrollRuleSetDto, type PayrollPeriodSnapshot,
+  type IncidentDto, type PayFrequency, type PayrollPeriodSnapshot,
   type FiscalEmployeeInput,
 } from '@relochecador/shared';
-import { calculateEmployeePrenomina, type DayPunchInput } from '@relochecador/payroll-rules';
 import { calculateFiscalLine, FISCAL_REFERENCE_2026 } from '@relochecador/payroll-engine';
 import type { FastifyReply } from 'fastify';
 import { createHash } from 'node:crypto';
@@ -17,8 +16,9 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import { candidateTimes, dayMs, isoDay, localClock, rangeSchema, toDate, type PeriodRange } from '../../period-range.js';
+import { dayMs, isoDay, localClock, rangeSchema, toDate, type PeriodRange } from '../../period-range.js';
 import { buildAccountingWorkbook, buildFiscalWorkbook, buildPrenominaWorkbook } from '../reports/excel.js';
+import { calculate, refreshIncidents, rulesDto } from './attendance-calculation.js';
 import { payrollPostings } from '../reports/payroll-accounting.js';
 import { buildBankCsv } from '../reports/bank-export.js';
 import { buildPayslipPdf } from '../reports/payslip-pdf.js';
@@ -41,10 +41,6 @@ const periodRange = rangeSchema.safeExtend({ frequency: PayFrequencySchema });
 const periodId = z.object({ id: z.uuid() });
 const reopenBody = z.object({ reason: z.string().trim().min(1).max(500) });
 const pendingIncident = (row: IncidentDto) => !row.reviewedAt && !(row.justified && row.approvedBy);
-
-function rulesDto(rule: Omit<PayrollRuleSetDto, 'validFrom'> & { validFrom: Date }): PayrollRuleSetDto {
-  return { ...rule, validFrom: rule.validFrom.toISOString() };
-}
 
 function incidentDto(row: Omit<IncidentDto, 'date' | 'reviewedAt'> & { date: Date; reviewedAt?: Date | null }): IncidentDto {
   return { ...row, date: isoDay(row.date), reviewedAt: row.reviewedAt?.toISOString() ?? null };
@@ -86,16 +82,6 @@ function lineData({
     earlyLeaveDeduction, overtimeDoubleHours, overtimeTripleHours, overtimePay, holidayWorkedDays, holidayExtraPay,
     netVariablePay,
   };
-}
-
-function byEmployee<T extends { employeeId: string }>(rows: T[]) {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) {
-    const group = groups.get(row.employeeId);
-    if (group) group.push(row);
-    else groups.set(row.employeeId, [row]);
-  }
-  return groups;
 }
 
 export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app, { db }) => {
@@ -153,70 +139,6 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
         if (attempt === 3) throw app.httpErrors.conflict('Otro proceso modificó estos datos. Intenta de nuevo');
       }
     }
-  }
-
-  async function calculate(tx: Prisma.TransactionClient, companyId: string, range: PeriodRange, only?: PayFrequency) {
-    const start = toDate(range.start);
-    const end = toDate(range.end);
-    const dateFilter = { gte: start, lte: end };
-    const dates = Array.from({ length: (end.getTime() - start.getTime()) / dayMs + 1 },
-      (_, index) => isoDay(new Date(start.getTime() + index * dayMs)));
-
-    const [company, rule, employees, schedules, holidays, punches, savedIncidents] = await Promise.all([
-      tx.company.findUnique({ where: { id: companyId }, include: { settings: true } }),
-      latestRule(tx, companyId),
-      tx.employee.findMany({ where: { companyId, active: true, OR: [{ hiredAt: null }, { hiredAt: { lte: end } }] }, orderBy: { number: 'asc' } }),
-      tx.schedule.findMany({ where: { companyId }, include: { days: true } }),
-      tx.holiday.findMany({ where: { companyId, date: dateFilter } }),
-      tx.punch.findMany({
-        where: { companyId, status: { in: ['OK', 'REVIEW'] }, at: candidateTimes(range) },
-        select: { employeeId: true, type: true, status: true, at: true },
-      }),
-      tx.incident.findMany({ where: { companyId, date: dateFilter } }),
-    ]);
-    if (!company) throw app.httpErrors.notFound('Empresa no encontrada');
-    if (!rule) throw app.httpErrors.conflict('Configura las reglas de nómina primero');
-    const frequencyOf = (employee: (typeof employees)[number]) =>
-      employee.payFrequency ?? company.settings?.defaultPayFrequency ?? 'WEEKLY';
-    const selected = only ? employees.filter((employee) => frequencyOf(employee) === only) : employees;
-    const selectedIds = only ? new Set(selected.map(({ id }) => id)) : null;
-    const local = localClock(company.timezone);
-    const attendance = punches.map(({ at, ...punch }) => ({ ...punch, ...local(at) }))
-      .filter((punch) => punch.date >= range.start && punch.date <= range.end);
-    if (attendance.some((punch) => punch.status === 'REVIEW' && (!selectedIds || selectedIds.has(punch.employeeId)))) {
-      throw app.httpErrors.conflict('Hay checadas pendientes de revisión en este periodo');
-    }
-    const employeePunches = byEmployee(attendance);
-    const approvals = byEmployee(savedIncidents.filter((row) => row.justified));
-    const workDays = new Map(schedules.map(({ id, days }) => [id, Object.fromEntries(days.map((day) => [day.weekday, day]))]));
-    const holidayDates = holidays.map(({ date }) => isoDay(date));
-    const generated = selected.map((employee) => {
-      const dailySalary = employee.dailySalary.toNumber();
-      const frequency = frequencyOf(employee);
-      const schedule = employee.scheduleId ? workDays.get(employee.scheduleId) : undefined;
-      if (!schedule) throw app.httpErrors.conflict(`Asigna un horario al empleado ${employee.number}`);
-      const hired = employee.hiredAt ? isoDay(employee.hiredAt) : range.start;
-      const punches: DayPunchInput[] = employeePunches.get(employee.id) ?? [];
-      const { incidents, ...line } = calculateEmployeePrenomina({
-        dailySalary, frequency, dates: dates.filter((date) => date >= hired),
-        scheduleByWeekday: schedule, holidays: holidayDates, punches, rules: rule,
-        justifiedKeys: new Set(),
-        justifiedMinutes: new Map(approvals.get(employee.id)?.map((item) => [`${isoDay(item.date)}:${item.kind}`, item.minutes])),
-      });
-      return {
-        line: { employeeId: employee.id, employeeNumber: employee.number, employeeName: employee.name, dailySalary, frequency, ...line },
-        incidents,
-      };
-    });
-    return {
-      companyName: company.name,
-      timezone: company.timezone,
-      weekStartsOn: company.settings?.weekStartsOn ?? 1,
-      outputMode: company.settings?.payrollOutputMode ?? 'INTERNAL',
-      savedIncidents,
-      generated,
-      preview: { start: range.start, end: range.end, dates, rules: rulesDto(rule), lines: generated.map(({ line }) => line) },
-    };
   }
 
   function reportIncidents(result: Awaited<ReturnType<typeof calculate>>, companyId: string): IncidentDto[] {
@@ -397,52 +319,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
   });
 
   app.post('/incidents/calculate', { preHandler: hr, schema: { body: rangeSchema } }, async (req) =>
-    serializable(async (tx) => {
-      const { companyId } = req.user;
-      const result = await calculate(tx, companyId, req.body);
-      const closed = await tx.payPeriod.findMany({
-        where: { companyId, status: 'CLOSED', start: { lte: toDate(req.body.end) }, end: { gte: toDate(req.body.start) } },
-        select: { start: true, end: true, lines: { select: { employeeId: true } } },
-      });
-      const locked = new Map<string, Array<{ start: string; end: string }>>();
-      for (const period of closed) {
-        const dates = { start: isoDay(period.start), end: isoDay(period.end) };
-        for (const { employeeId } of period.lines) {
-          const ranges = locked.get(employeeId);
-          if (ranges) ranges.push(dates);
-          else locked.set(employeeId, [dates]);
-        }
-      }
-      const isLocked = (id: string, date: string) => locked.get(id)?.some((range) => range.start <= date && range.end >= date);
-      const existing = new Map(result.savedIncidents.map((row) => [`${row.employeeId}:${isoDay(row.date)}:${row.kind}`, row]));
-      let generated = 0;
-      for (const item of result.generated) {
-        const { employeeId } = item.line;
-        for (const incident of item.incidents) {
-          const key = `${employeeId}:${incident.date}:${incident.kind}`;
-          const row = existing.get(key);
-          existing.delete(key);
-          if (isLocked(employeeId, incident.date) || row?.minutes === incident.minutes) continue;
-          if (row) {
-            await tx.incident.update({
-              where: { id: row.id, companyId },
-              data: { minutes: incident.minutes, justified: false, approvedBy: null, justificationNote: null, reviewedAt: null },
-            });
-          } else {
-            const created = await tx.incident.create({
-              data: { ...incident, companyId, employeeId, date: toDate(incident.date) },
-            });
-            await tx.outboxEvent.create({
-              data: { companyId, type: 'incident.created', payload: { incidentId: created.id, employeeId } },
-            });
-            generated++;
-          }
-        }
-      }
-      const obsolete = [...existing.values()].filter((row) => !row.justified && !isLocked(row.employeeId, isoDay(row.date))).map(({ id }) => id);
-      if (obsolete.length) await tx.incident.deleteMany({ where: { companyId, id: { in: obsolete } } });
-      return { generated };
-    }));
+    serializable((tx) => refreshIncidents(tx, req.user.companyId, req.body)));
 
   app.patch('/incidents/:id/justify', {
     preHandler: reviewers,
