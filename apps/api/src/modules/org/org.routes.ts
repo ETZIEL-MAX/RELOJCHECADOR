@@ -8,6 +8,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import { employeeBranchIds } from './employee-branches.js';
 
 const idParams = z.object({ id: z.uuid() });
 const employeeReferences = {
@@ -30,8 +31,8 @@ function clientSiteDto<T extends { lat: Prisma.Decimal | null; lng: Prisma.Decim
   return { ...row, lat: row.lat?.toNumber() ?? null, lng: row.lng?.toNumber() ?? null };
 }
 
-function employeeDto<T extends { dailySalary: Prisma.Decimal }>(row: T) {
-  return { ...row, dailySalary: row.dailySalary.toNumber() };
+function employeeDto<T extends { dailySalary: Prisma.Decimal; allowedBranchIds: Prisma.JsonValue }>(row: T) {
+  return { ...row, dailySalary: row.dailySalary.toNumber(), allowedBranchIds: employeeBranchIds(row.allowedBranchIds) };
 }
 
 function settingsDto(companyId: string, row?: {

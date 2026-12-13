@@ -18,6 +18,7 @@ import { faceModel, verifyFace, type FaceDecision } from '../biometrics/face-pol
 import type { Biometrics } from '../biometrics/face.routes.js';
 import { buildPunchesWorkbook } from '../reports/excel.js';
 import { evaluatePunchGeofence } from './geofence.js';
+import { employeeBranchIds } from '../org/employee-branches.js';
 
 export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: Biometrics | undefined }> = async (app, { db, biometrics }) => {
   const reviewers = [app.authenticate, app.requireRole('HR', 'SUPERVISOR')];
@@ -55,7 +56,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         device.branchId &&
         candidate.workMode !== 'FIELD_SALES' &&
         candidate.branchId !== device.branchId &&
-        !(candidate.workMode === 'MULTI_BRANCH' && candidate.allowedBranchIds.includes(device.branchId))
+        !(candidate.workMode === 'MULTI_BRANCH' && employeeBranchIds(candidate.allowedBranchIds).includes(device.branchId))
       ) {
         throw app.httpErrors.notFound('Empleado o sucursal no disponibles');
       }
@@ -86,18 +87,19 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
 
   async function resolveGpsContext(
     tx: Prisma.TransactionClient,
-    employee: { companyId: string; workMode: WorkMode; allowedBranchIds: string[]; branch: { id: string; name: string; lat: Prisma.Decimal; lng: Prisma.Decimal; radiusMeters: number; maxAccuracyMeters: number } },
+    employee: { companyId: string; workMode: WorkMode; allowedBranchIds: Prisma.JsonValue; branch: { id: string; name: string; lat: Prisma.Decimal; lng: Prisma.Decimal; radiusMeters: number; maxAccuracyMeters: number } },
     deviceMode: 'FIXED' | 'MOBILE' | null,
     clientSiteId?: string,
     isVisit = false,
   ) {
+    const allowedIds = employeeBranchIds(employee.allowedBranchIds);
     const [settingsRow, clientSite, allowedBranchRows] = await Promise.all([
       tx.companySettings?.findUnique?.({ where: { companyId: employee.companyId } }) ?? null,
       clientSiteId
         ? tx.clientSite.findFirst({ where: { id: clientSiteId, companyId: employee.companyId, active: true } })
         : null,
-      employee.workMode === 'MULTI_BRANCH' && employee.allowedBranchIds.length > 0
-        ? tx.branch.findMany({ where: { companyId: employee.companyId, active: true, id: { in: employee.allowedBranchIds } } })
+      employee.workMode === 'MULTI_BRANCH' && allowedIds.length > 0
+        ? tx.branch.findMany({ where: { companyId: employee.companyId, active: true, id: { in: allowedIds } } })
         : [],
     ]);
     if (clientSiteId && !clientSite) throw app.httpErrors.notFound('Cliente o punto de visita no disponible');

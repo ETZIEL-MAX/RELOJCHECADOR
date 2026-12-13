@@ -1,4 +1,6 @@
-# RELOchecador
+# RELOchecador · una empresa
+
+Esta edición usa SQLite y guarda la información en un archivo local.
 
 Proyecto en desarrollo para asistencia y prenómina. El checador verifica el rostro y la geocerca desde el celular del empleado o desde una tablet vinculada a la sucursal. En el panel se pueden administrar sucursales, empleados, horarios, festivos, tablets y reglas, además de revisar checadas, calcular y justificar incidencias y descargar ambos libros Excel. Consulta el alcance en [PLAN.md](PLAN.md).
 
@@ -26,53 +28,35 @@ En **Exportación → Plantilla de póliza contable**, asocia las percepciones, 
 
 ## Inicio local
 
-Requisitos: Node.js 22 o superior, pnpm 12.9.1 y Docker con Compose. Desde la raíz del repositorio:
+Necesitas Node.js 22.16 o superior y pnpm 12.9.1. Puedes arrancar desde la raíz del repositorio sin Docker.
 
-1. Copia `.env.example` a `.env`. Cambia `POSTGRES_PASSWORD`, `JWT_SECRET` y `SEED_ADMIN_PASSWORD`. La contraseña en `DATABASE_URL` debe coincidir con `POSTGRES_PASSWORD`; si contiene caracteres especiales, codifícala para una URL.
-2. Instala dependencias con `pnpm install --frozen-lockfile` y compila los paquetes con `pnpm build`.
-3. Arranca PostgreSQL y Redis con `docker compose up -d --wait`.
-4. Ejecuta `pnpm db:generate`, `pnpm db:deploy` y `pnpm db:seed`.
-5. En terminales separadas ejecuta `pnpm dev:api`, `pnpm dev:worker` y `pnpm dev:web`. Abre http://localhost:5173.
+1. Copia `.env.example` a `.env`. Define `SEED_COMPANY_NAME`, el correo del administrador y una contraseña de al menos 12 caracteres. Reemplaza `JWT_SECRET` por un secreto aleatorio.
+2. Ejecuta `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm db:deploy` y `pnpm db:seed`.
+3. En dos terminales ejecuta `pnpm dev:api` y `pnpm dev:web`. Abre http://localhost:5173 y usa la cuenta que configuraste.
 
-Para activar la biometría, genera `BIOMETRIC_KEY` con el comando de `.env.example`, configura la variable y reinicia la API. Conserva un respaldo seguro de la clave junto con el plan de recuperación de la base de datos. En producción es obligatoria y el sitio debe servirse por HTTPS para que el navegador habilite cámara y GPS. Para probar desde un celular de la red local, usa también HTTPS. En desarrollo, sin la clave, las checadas dentro de la geocerca se envían a revisión.
+El archivo local se crea en `apps/api/data/relochecador.sqlite`. Cada instalación admite una empresa. El panel permite agregar empleados, horarios y sucursales para esa empresa. Para una prueba con usuarios ficticios, usa otra ruta en `DATABASE_URL` y activa `SEED_DEMO=true` antes de cargar el seed.
 
-El seed crea la empresa y usuarios de demostración; usa `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` para entrar como administrador. También crea `rh@demo.mx` y `ana@demo.mx` con la misma contraseña inicial. El seed es idempotente y no actualiza contraseñas de usuarios existentes.
+Para activar el reconocimiento facial local, genera `BIOMETRIC_KEY` con el comando de `.env.example` y reinicia la API. En producción es obligatoria y el sitio debe servirse por HTTPS para que el navegador habilite cámara y ubicación. En desarrollo, las checadas que pasan la geocerca se envían a revisión si la biometría está desactivada.
 
-El Compose de desarrollo ejecuta PostgreSQL y Redis en localhost. Sus volúmenes se conservan al detener los contenedores con `docker compose down`. Si cambias la contraseña después de crear el volumen, actualiza también la credencial del usuario dentro de PostgreSQL.
+La base de esta rama se inicializa desde cero. Para usar datos de una instalación que ya corre con PostgreSQL, hace falta una migración de datos por separado.
 
 ## Servidor físico
 
-1. Reserva una IP local para el servidor. Configura el arranque automático del equipo y de Docker y conecta el equipo a un UPS.
-2. Crea un `.env` exclusivo para el servidor. Configura `RELOCHECADOR_SITE` con el dominio del sitio, `CORS_ORIGIN` con el origen HTTPS que usarán los empleados y genera `JWT_SECRET` y `BIOMETRIC_KEY`. En `DATABASE_URL` usa el host `postgres` y las credenciales de ese entorno. Respalda también `MFA_KEY` si la configuras como clave independiente. Si está ausente, la API deriva una clave de MFA a partir de `BIOMETRIC_KEY`.
-3. Ejecuta `docker compose -f compose.production.yaml up -d --build --wait`. Compose aplica las migraciones antes de arrancar la API. Caddy sirve la PWA y la API bajo el mismo origen. Verifica `/ready` y la pantalla `/checador` desde una tablet y un celular.
-
-Con un dominio público directo, apunta su DNS al servidor y configura el acceso a los puertos HTTP y HTTPS. Para acceso en red local con certificados internos, configura `tls internal` en el sitio Caddy e instala su CA en cada dispositivo autorizado. Con Cloudflare Tunnel ejecutado en el mismo host, puedes usar `HTTP_BIND=127.0.0.1:8088`, `HTTPS_BIND=127.0.0.1:8448` y un sitio Caddy como `http://asistencia.ejemplo.mx`. En el túnel, publica `asistencia.ejemplo.mx` y apunta el origen a `http://127.0.0.1:8088`. Para la PWA conserva `CORS_ORIGIN=https://asistencia.ejemplo.mx`. [Configurar Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/)
-
-### Respaldos de PostgreSQL
-
-Genera un par de claves con `age-keygen -o restauracion.agekey` en el equipo de recuperación. Entrega al servidor solo la clave pública `age1…` como `BACKUP_RECIPIENT`. Monta el disco de respaldo y crea un directorio en él. Define su ruta absoluta como `BACKUP_DIRECTORY`. Opcionalmente cambia `BACKUP_HOUR` (por defecto `3`) y `BACKUP_TIMEZONE` (por defecto `America/Mexico_City`).
+Configura `RELOCHECADOR_SITE` con el dominio, `CORS_ORIGIN` con el origen HTTPS exacto y las claves en el `.env` del servidor. Respalda `BIOMETRIC_KEY` y la clave `MFA_KEY` si usas una independiente. Mantén un proceso de la API por archivo SQLite. La API ejecuta también las tareas de incidencias, eventos y retención.
 
 ```sh
-docker compose -f compose.production.yaml -f compose.backup.yaml up -d --build
-docker compose -f compose.production.yaml -f compose.backup.yaml run --rm backup once
+docker compose -f compose.production.yaml up -d --build --wait
+docker compose -f compose.production.yaml run --rm -e SEED_COMPANY_NAME -e SEED_ADMIN_EMAIL -e SEED_ADMIN_PASSWORD api node --import tsx prisma/seed.ts
 ```
 
-El servicio escribe un archivo `relochecador-AAAA-MM-DD.dump.age` diario. Conserva la identidad privada de age y un respaldo de `BIOMETRIC_KEY` fuera del servidor. Para ensayar una recuperación, crea una base vacía e independiente en PostgreSQL 16 con pgvector disponible y ejecuta en Bash desde el equipo de recuperación:
+Para el segundo comando, exporta las variables de inicialización en tu terminal. Compose aplica las migraciones antes de levantar la API. La base se conserva en el volumen `sqlite_data`. Caddy sirve la PWA y la API bajo el mismo origen HTTPS. Verifica `/ready` y `/checador`.
 
-```bash
-set -o pipefail
-age -d -i restauracion.agekey relochecador-AAAA-MM-DD.dump.age |
-  pg_restore --single-transaction --no-owner --no-privileges --dbname="$RESTORE_DATABASE_URL"
-```
+### Respaldos
 
-Verifica en esa base las migraciones, empleados y checadas. El archivo contiene la base de PostgreSQL. Redis tiene su propio volumen persistente para las colas. [Restauración con pg_restore](https://www.postgresql.org/docs/16/app-pgrestore.html)
+Con la API en marcha, ejecuta `pnpm --filter @relochecador/api db:backup /ruta/externa/respaldo.sqlite`. SQLite toma una instantánea consistente que incluye las transacciones confirmadas en el registro WAL. Para restaurar, abre la copia en una instalación de prueba configurando `DATABASE_URL=file:/ruta/externa/respaldo.sqlite`. Verifica los empleados, las checadas y el acceso antes de usar la copia.
 
-El worker purga las coordenadas y la precisión GPS de checadas con más de 90 días que pertenecen a periodos cerrados y auditados desde hace más de 90 días. Conserva el estado y la distancia registrada. Las checadas pendientes de revisión conservan sus datos hasta resolverse.
+Para habilitar el respaldo cifrado diario en Docker, configura `BACKUP_RECIPIENT` con la clave pública de age y `BACKUP_DIRECTORY` con el directorio externo existente. Ejecuta `docker compose -f compose.production.yaml -f compose.backup.yaml up -d --build`. Conserva la identidad de recuperación fuera del servidor. Los archivos `.sqlite.age` se descifran con `age -d -i restauracion.agekey -o respaldo.sqlite archivo.sqlite.age`.
 
 ## Comprobaciones
 
-Ejecuta `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` y `pnpm build`. `pnpm test:e2e` levanta automáticamente la API en memoria (`3100`) y la PWA en Vite (`5174`) para probar en Chromium el flujo completo de sucursales, empleados, acceso móvil, tablets y geolocalización GPS sin requerir Docker activo. La API expone `/health` y `/ready` en el puerto 3000; `/ready` comprueba la conexión a PostgreSQL. Este entorno es para desarrollo, no una configuración de producción.
-
-Para las pruebas de navegador instala Chromium con `pnpm --filter @relochecador/web exec playwright install chromium`. También puedes ejecutar la suite con Edge ya instalado. En PowerShell usa `$env:PLAYWRIGHT_CHROMIUM_CHANNEL = 'msedge'` antes de `pnpm test:e2e`.
-
-La suite ejecuta también el alta y la revocación facial, la cámara y GPS en móvil y tablet, y los rechazos por geocerca, rostro distinto o reto reutilizado. Usa una cámara sintética y un analizador determinista en el servidor de pruebas. La calibración de los umbrales de Human en cámaras físicas sigue pendiente.
+Ejecuta `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` y `pnpm build`. Playwright levanta una API de prueba con cámara y ubicación simuladas. En PowerShell puedes usar Edge con `$env:PLAYWRIGHT_CHROMIUM_CHANNEL = 'msedge'` antes de correr la suite.

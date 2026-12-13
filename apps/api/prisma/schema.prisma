@@ -10,10 +10,8 @@ generator client {
   generatedFileExtension = "ts"
 }
 
-// La extensión pgvector se crea en la migración inicial (CREATE EXTENSION IF NOT EXISTS vector);
-// las columnas vector(1024) llegan en la fase 2 (biometrics).
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
 }
 
 // ───────────── auth ─────────────
@@ -26,19 +24,19 @@ enum Role {
 }
 
 model User {
-  id           String    @id @default(uuid()) @db.Uuid
-  companyId    String    @db.Uuid
-  employeeId   String?   @unique @db.Uuid
+  id           String    @id @default(uuid())
+  companyId    String
+  employeeId   String?   @unique
   email        String    @unique
   name         String
   passwordHash String
   credentialVersion Int @default(0)
-  temporaryPasswordExpiresAt DateTime? @db.Timestamptz
+  temporaryPasswordExpiresAt DateTime?
   role         Role
   active       Boolean   @default(true)
-  lastLoginAt  DateTime? @db.Timestamptz
-  createdAt    DateTime  @default(now()) @db.Timestamptz
-  updatedAt    DateTime  @updatedAt @db.Timestamptz
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
   mfa          UserMfa?
 
   @@index([companyId])
@@ -52,15 +50,15 @@ enum DeviceLocationMode {
 
 /// Dispositivo registrado. FIXED queda amarrado a una sucursal; MOBILE opera en ruta sin sucursal fija.
 model Device {
-  id           String             @id @default(uuid()) @db.Uuid
-  companyId    String             @db.Uuid
+  id           String             @id @default(uuid())
+  companyId    String
   locationMode DeviceLocationMode @default(FIXED)
-  branchId     String?            @db.Uuid
+  branchId     String?
   name         String
   tokenHash    String             @unique
   active       Boolean            @default(true)
-  lastSeenAt   DateTime?          @db.Timestamptz
-  createdAt    DateTime           @default(now()) @db.Timestamptz
+  lastSeenAt   DateTime?
+  createdAt    DateTime           @default(now())
 
   @@index([companyId])
   @@index([branchId])
@@ -68,19 +66,19 @@ model Device {
 }
 
 model UserMfa {
-  userId         String   @id @db.Uuid
+  userId         String   @id
   sealedSecret   String
   lastStep       Int
-  recoveryHashes String[]
-  enrolledAt     DateTime @default(now()) @db.Timestamptz
+  recoveryHashes String
+  enrolledAt     DateTime @default(now())
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("auth_user_mfa")
 }
 
 model MfaAttemptWindow {
-  userId String   @db.Uuid
-  endsAt DateTime @db.Timestamptz
+  userId String
+  endsAt DateTime
   count  Int
 
   @@id([userId, endsAt])
@@ -90,7 +88,7 @@ model MfaAttemptWindow {
 
 model RevokedSession {
   tokenHash String   @id
-  expiresAt DateTime @db.Timestamptz
+  expiresAt DateTime
 
   @@index([expiresAt])
   @@map("auth_revoked_sessions")
@@ -110,12 +108,13 @@ enum PayrollOutputMode {
 }
 
 model Company {
-  id        String           @id @default(uuid()) @db.Uuid
+  instanceSlot Int              @unique @default(1)
+  id        String           @id @default(uuid())
   name      String
   rfc       String?          @unique
   timezone  String           @default("America/Mexico_City")
-  createdAt DateTime         @default(now()) @db.Timestamptz
-  updatedAt DateTime         @updatedAt @db.Timestamptz
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
   settings  CompanySettings?
   branches  Branch[]
   employees Employee[]
@@ -134,10 +133,10 @@ enum WorkMode {
 }
 
 model CompanySettings {
-  companyId           String            @id @db.Uuid
+  companyId           String            @id
   defaultPayFrequency PayFrequency      @default(WEEKLY)
   /// 0 = domingo … 6 = sábado
-  weekStartsOn        Int               @default(1) @db.SmallInt
+  weekStartsOn        Int               @default(1)
   payrollOutputMode   PayrollOutputMode @default(INTERNAL)
   /// Estado de la república (para ISN)
   state               String?
@@ -148,15 +147,15 @@ model CompanySettings {
 }
 
 model ClientSite {
-  id           String   @id @default(uuid()) @db.Uuid
-  companyId    String   @db.Uuid
+  id           String   @id @default(uuid())
+  companyId    String
   name         String
-  lat          Decimal? @db.Decimal(9, 6)
-  lng          Decimal? @db.Decimal(9, 6)
+  lat          Decimal?
+  lng          Decimal?
   radiusMeters Int      @default(150)
   active       Boolean  @default(true)
-  createdAt    DateTime @default(now()) @db.Timestamptz
-  updatedAt    DateTime @updatedAt @db.Timestamptz
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   @@unique([companyId, name])
   @@index([companyId])
@@ -164,16 +163,16 @@ model ClientSite {
 }
 
 model Branch {
-  id                String     @id @default(uuid()) @db.Uuid
-  companyId         String     @db.Uuid
+  id                String     @id @default(uuid())
+  companyId         String
   name              String
-  lat               Decimal    @db.Decimal(9, 6)
-  lng               Decimal    @db.Decimal(9, 6)
+  lat               Decimal
+  lng               Decimal
   radiusMeters      Int        @default(100)
   maxAccuracyMeters Int        @default(100)
   active            Boolean    @default(true)
-  createdAt         DateTime   @default(now()) @db.Timestamptz
-  updatedAt         DateTime   @updatedAt @db.Timestamptz
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
   company           Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employees         Employee[]
 
@@ -183,8 +182,8 @@ model Branch {
 }
 
 model Department {
-  id        String     @id @default(uuid()) @db.Uuid
-  companyId String     @db.Uuid
+  id        String     @id @default(uuid())
+  companyId String
   name      String
   employees Employee[]
 
@@ -194,24 +193,24 @@ model Department {
 }
 
 model Employee {
-  id               String        @id @default(uuid()) @db.Uuid
-  companyId        String        @db.Uuid
-  branchId         String        @db.Uuid
-  departmentId     String?       @db.Uuid
+  id               String        @id @default(uuid())
+  companyId        String
+  branchId         String
+  departmentId     String?
   workMode         WorkMode      @default(FIXED_BRANCH)
-  allowedBranchIds String[]      @default([]) @db.Uuid
+  allowedBranchIds Json          @default("[]")
   /// Número de empleado (único por empresa)
   number       String
   name         String
-  dailySalary  Decimal       @db.Decimal(12, 2)
+  dailySalary  Decimal
   /// null = usa la periodicidad por defecto de la empresa
   payFrequency PayFrequency?
   /// Horario asignado (módulo schedules; sin FK entre módulos)
-  scheduleId   String?       @db.Uuid
-  hiredAt      DateTime?     @db.Date
+  scheduleId   String?
+  hiredAt      DateTime?
   active       Boolean       @default(true)
-  createdAt    DateTime      @default(now()) @db.Timestamptz
-  updatedAt    DateTime      @updatedAt @db.Timestamptz
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
   company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
   branch       Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
   department   Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
@@ -226,10 +225,10 @@ model Employee {
 // ───────────── schedules ─────────────
 
 model Schedule {
-  id        String        @id @default(uuid()) @db.Uuid
-  companyId String        @db.Uuid
+  id        String        @id @default(uuid())
+  companyId String
   name      String
-  createdAt DateTime      @default(now()) @db.Timestamptz
+  createdAt DateTime      @default(now())
   days      ScheduleDay[]
 
   @@unique([companyId, name])
@@ -238,9 +237,9 @@ model Schedule {
 }
 
 model ScheduleDay {
-  scheduleId String   @db.Uuid
+  scheduleId String
   /// 0 = domingo … 6 = sábado
-  weekday    Int      @db.SmallInt
+  weekday    Int
   /// "HH:mm" en la zona horaria de la empresa
   inTime     String?
   outTime    String?
@@ -255,8 +254,8 @@ model ScheduleDay {
 }
 
 model Holiday {
-  companyId String   @db.Uuid
-  date      DateTime @db.Date
+  companyId String
+  date      DateTime
   name      String
 
   @@id([companyId, date])
@@ -281,28 +280,28 @@ enum PunchStatus {
 }
 
 model FaceProfile {
-  id            String   @id @default(uuid()) @db.Uuid
-  employeeId    String   @unique @db.Uuid
-  companyId     String   @db.Uuid
+  id            String   @id @default(uuid())
+  employeeId    String   @unique
+  companyId     String
   model         String
   sealed        Bytes
   referencePhoto Bytes
   noticeVersion String
-  enrolledAt    DateTime @default(now()) @db.Timestamptz
-  enrolledBy    String   @db.Uuid
+  enrolledAt    DateTime @default(now())
+  enrolledBy    String
 
   @@index([companyId])
   @@map("att_face_profiles")
 }
 
 model FaceChallenge {
-  id          String   @id @default(uuid()) @db.Uuid
-  companyId   String   @db.Uuid
-  employeeId  String   @db.Uuid
-  profileId   String   @db.Uuid
+  id          String   @id @default(uuid())
+  companyId   String
+  employeeId  String
+  profileId   String
   subject     String
   turn        String
-  expiresAt   DateTime @db.Timestamptz
+  expiresAt   DateTime
 
   @@index([expiresAt])
   @@index([companyId, employeeId, subject])
@@ -310,24 +309,24 @@ model FaceChallenge {
 }
 
 model Punch {
-  id                String      @id @default(uuid()) @db.Uuid
-  companyId         String      @db.Uuid
-  employeeId        String      @db.Uuid
-  branchId          String      @db.Uuid
-  clientSiteId      String?     @db.Uuid
+  id                String      @id @default(uuid())
+  companyId         String
+  employeeId        String
+  branchId          String
+  clientSiteId      String?
   note              String?
-  offlineCapturedAt DateTime?   @db.Timestamptz
-  offlineId         String?     @db.Uuid
+  offlineCapturedAt DateTime?
+  offlineId         String?
   type              PunchType
-  at                DateTime    @default(now()) @db.Timestamptz
-  lat               Decimal?    @db.Decimal(9, 6)
-  lng               Decimal?    @db.Decimal(9, 6)
+  at                DateTime    @default(now())
+  lat               Decimal?
+  lng               Decimal?
   accuracy          Float?
   distanceM         Float?
   faceScore     Float?
   livenessScore Float?
   photoUrl      String?
-  deviceId      String?     @db.Uuid
+  deviceId      String?
   status        PunchStatus
   reason        String?
 
@@ -350,18 +349,18 @@ enum IncidentKind {
 }
 
 model Incident {
-  id                String       @id @default(uuid()) @db.Uuid
-  companyId         String       @db.Uuid
-  employeeId        String       @db.Uuid
-  date              DateTime     @db.Date
+  id                String       @id @default(uuid())
+  companyId         String
+  employeeId        String
+  date              DateTime
   kind              IncidentKind
   minutes           Int          @default(0)
   justified         Boolean      @default(false)
   justificationNote String?
-  approvedBy        String?      @db.Uuid
-  reviewedAt        DateTime?    @db.Timestamptz
-  createdAt         DateTime     @default(now()) @db.Timestamptz
-  updatedAt         DateTime     @updatedAt @db.Timestamptz
+  approvedBy        String?
+  reviewedAt        DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   @@unique([employeeId, date, kind])
   @@index([companyId, date])
@@ -382,9 +381,9 @@ enum PeriodStatus {
 }
 
 model PayrollRuleSet {
-  id                       String         @id @default(uuid()) @db.Uuid
-  companyId                String         @db.Uuid
-  departmentId             String?        @db.Uuid
+  id                       String         @id @default(uuid())
+  companyId                String
+  departmentId             String?
   version                  Int
   toleranceMin             Int            @default(10)
   lateFromMin              Int            @default(11)
@@ -398,7 +397,7 @@ model PayrollRuleSet {
   breakExceededMode        EarlyLeaveMode @default(INCIDENT_ONLY)
   overtimeDoubleHours      Float          @default(9)
   holidayMultiplier        Float          @default(3)
-  validFrom                DateTime       @default(now()) @db.Timestamptz
+  validFrom                DateTime       @default(now())
 
   @@unique([companyId, version])
   @@index([companyId, validFrom])
@@ -406,16 +405,16 @@ model PayrollRuleSet {
 }
 
 model PayPeriod {
-  id             String       @id @default(uuid()) @db.Uuid
-  companyId      String       @db.Uuid
+  id             String       @id @default(uuid())
+  companyId      String
   frequency      PayFrequency
-  start          DateTime     @db.Date
-  end            DateTime     @db.Date
+  start          DateTime
+  end            DateTime
   status         PeriodStatus @default(OPEN)
   ruleSetVersion Int
-  closedAt       DateTime?    @db.Timestamptz
+  closedAt       DateTime?
   snapshot       Json?
-  createdAt      DateTime     @default(now()) @db.Timestamptz
+  createdAt      DateTime     @default(now())
   lines          PayrollLine[]
 
   @@unique([companyId, frequency, start, end])
@@ -424,25 +423,25 @@ model PayPeriod {
 }
 
 model PayrollLine {
-  id                  String    @id @default(uuid()) @db.Uuid
-  periodId            String    @db.Uuid
-  employeeId          String    @db.Uuid
-  dailySalary         Decimal   @db.Decimal(12, 2)
+  id                  String    @id @default(uuid())
+  periodId            String
+  employeeId          String
+  dailySalary         Decimal
   paidDays            Float
   absences            Int
   lates               Int
   absencesFromLates   Int
-  absenceDeduction    Decimal   @db.Decimal(12, 2)
+  absenceDeduction    Decimal
   earlyLeaveMinutes   Int
-  earlyLeaveDeduction Decimal   @db.Decimal(12, 2)
+  earlyLeaveDeduction Decimal
   breakExceededMinutes Int      @default(0)
-  breakDeduction      Decimal   @default(0) @db.Decimal(12, 2)
+  breakDeduction      Decimal   @default(0)
   overtimeDoubleHours Float
   overtimeTripleHours Float
-  overtimePay         Decimal   @db.Decimal(12, 2)
+  overtimePay         Decimal
   holidayWorkedDays   Int
-  holidayExtraPay     Decimal   @db.Decimal(12, 2)
-  netVariablePay      Decimal   @db.Decimal(12, 2)
+  holidayExtraPay     Decimal
+  netVariablePay      Decimal
   period              PayPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
 
   @@unique([periodId, employeeId])
@@ -451,33 +450,33 @@ model PayrollLine {
 }
 
 model PayrollAccountingLayout {
-  companyId String   @id @db.Uuid
+  companyId String   @id
   version   Int      @default(1)
   config    Json
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  updatedAt DateTime @updatedAt
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@map("pay_accounting_layouts")
 }
 
 model PayrollBankLayout {
-  companyId String   @id @db.Uuid
+  companyId String   @id
   version   Int      @default(1)
   config    Json
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  updatedAt DateTime @updatedAt
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@map("pay_bank_layouts")
 }
 
 model TaxTable {
-  id        String   @id @default(uuid()) @db.Uuid
-  companyId String   @db.Uuid
+  id        String   @id @default(uuid())
+  companyId String
   version   Int
-  validFrom DateTime @db.Date
-  validTo   DateTime @db.Date
+  validFrom DateTime
+  validTo   DateTime
   config    Json
-  createdAt DateTime @default(now()) @db.Timestamptz
+  createdAt DateTime @default(now())
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, version])
@@ -486,11 +485,11 @@ model TaxTable {
 }
 
 model PayrollExportTemplate {
-  companyId String            @db.Uuid
+  companyId String
   target    PayrollOutputMode
   version   Int               @default(1)
   config    Json
-  updatedAt DateTime          @updatedAt @db.Timestamptz
+  updatedAt DateTime          @updatedAt
   company   Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@id([companyId, target])
@@ -501,12 +500,12 @@ model PayrollExportTemplate {
 
 /// Patrón outbox: el evento se escribe en la misma transacción que el cambio y el worker lo despacha.
 model OutboxEvent {
-  id           String    @id @default(uuid()) @db.Uuid
+  id           String    @id @default(uuid())
   type         String
-  companyId    String    @db.Uuid
+  companyId    String
   payload      Json
-  createdAt    DateTime  @default(now()) @db.Timestamptz
-  dispatchedAt DateTime? @db.Timestamptz
+  createdAt    DateTime  @default(now())
+  dispatchedAt DateTime?
   attempts     Int       @default(0)
   lastError    String?
 
@@ -516,14 +515,14 @@ model OutboxEvent {
 
 model AuditLog {
   id        BigInt   @id @default(autoincrement())
-  companyId String?  @db.Uuid
-  actorId   String?  @db.Uuid
+  companyId String?
+  actorId   String?
   action    String
   entity    String
   entityId  String?
   data      Json?
   ip        String?
-  createdAt DateTime @default(now()) @db.Timestamptz
+  createdAt DateTime @default(now())
 
   @@index([companyId, createdAt])
   @@map("audit_log")

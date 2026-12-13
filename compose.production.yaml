@@ -4,45 +4,18 @@ x-api: &api
     target: api
   environment:
     NODE_ENV: production
-    DATABASE_URL: ${DATABASE_URL:?Define la conexión con el servicio postgres}
-    REDIS_URL: redis://redis:6379
+    DATABASE_URL: file:/data/relochecador.sqlite
     JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET}
     BIOMETRIC_KEY: ${BIOMETRIC_KEY:?Define BIOMETRIC_KEY}
     MFA_KEY: ${MFA_KEY:-${BIOMETRIC_KEY}}
     CORS_ORIGIN: ${CORS_ORIGIN:?Define el origen público del sitio}
+  volumes:
+    - sqlite_data:/data
 
 services:
-  postgres:
-    image: pgvector/pgvector:pg16
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:?Define POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:?Define POSTGRES_DB}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-  redis:
-    image: redis:7.4.2-alpine
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
   migrate:
     <<: *api
-    command: ["pnpm", "db:deploy"]
-    depends_on:
-      postgres:
-        condition: service_healthy
+    command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
   api:
     <<: *api
     restart: unless-stopped
@@ -50,19 +23,10 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 5s
       timeout: 3s
       retries: 10
-  worker:
-    <<: *api
-    command: ["node", "dist/worker.js"]
-    restart: unless-stopped
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
-        condition: service_healthy
   web:
     build:
       context: .
@@ -81,7 +45,6 @@ services:
         condition: service_healthy
 
 volumes:
-  postgres_data:
-  redis_data:
+  sqlite_data:
   caddy_data:
   caddy_config:

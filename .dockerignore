@@ -9,7 +9,11 @@
 !packages/**
 !deploy/
 !deploy/Caddyfile
-!deploy/postgres-backup.sh
+!deploy/sqlite-backup.sh
+**/data
+**/*.sqlite
+**/*.sqlite-shm
+**/*.sqlite-wal
 **/node_modules
 **/dist
 **/generated

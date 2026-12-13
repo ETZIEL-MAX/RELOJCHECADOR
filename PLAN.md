@@ -1,5 +1,8 @@
 # Reloj checador web: geolocalización, reconocimiento facial y prenómina en Excel
 
+> Alcance de la rama: una empresa y una base de datos local SQLite. El plan original documenta la edición PostgreSQL. La instalación, las tareas programadas y el respaldo de esta rama se describen en README.md.
+
+
 > Estado: **en desarrollo**. Hay una base de API, interfaz inicial y paquetes compartidos; consulta `README.md` para arrancarla. Las casillas siguientes describen el alcance previsto y no son un seguimiento actualizado de implementación.
 > Arquitectura: monolito modular en Node.js con Docker. Cada módulo se puede separar después como microservicio sin rehacer el sistema.
 

@@ -7,8 +7,7 @@ import type { AuthUser, UserRepository } from './user.repository.js';
 
 const config = loadConfig({
   NODE_ENV: 'test',
-  DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
-  REDIS_URL: 'redis://localhost:6379',
+  DATABASE_URL: 'file:./data/test.sqlite',
   JWT_SECRET: 's'.repeat(40),
   LOG_LEVEL: 'silent',
 });

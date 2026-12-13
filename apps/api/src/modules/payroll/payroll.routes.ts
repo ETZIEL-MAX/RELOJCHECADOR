@@ -276,7 +276,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
       }
       const fiscal = await fiscalFor(tx, companyId, result, frequency, paymentDate, employees);
       return { ...fiscal.result, confirmation: fiscal.confirmation };
-    }, { isolationLevel: 'RepeatableRead' });
+    }, { isolationLevel: 'Serializable' });
     return reply.header('Cache-Control', 'no-store').send(preview);
   });
 
@@ -364,7 +364,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
     const { companyId } = req.user;
     const result = await calculate(tx, companyId, req.query, req.query.frequency);
     return { ...result.preview, pendingIncidentCount: reportIncidents(result, companyId).filter(pendingIncident).length };
-  }, { isolationLevel: 'RepeatableRead' }));
+  }, { isolationLevel: 'Serializable' }));
 
   app.get('/payroll/periods', {
     preHandler: hr, schema: { querystring: rangeSchema, response: { 200: PayPeriodSchema.array() } },
@@ -606,7 +606,7 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
 
   app.get('/reports/prenomina.xlsx', { preHandler: hr, schema: { querystring: rangeSchema } }, async (req, reply) => {
     const result = await db.$transaction((tx) => calculate(tx, req.user.companyId, req.query),
-      { isolationLevel: 'RepeatableRead' });
+      { isolationLevel: 'Serializable' });
     const incidents = reportIncidents(result, req.user.companyId);
     const workbook = await buildPrenominaWorkbook({ ...result.preview, companyName: result.companyName, incidents });
     await auditDownload(req, 'prenomina', undefined, req.query);

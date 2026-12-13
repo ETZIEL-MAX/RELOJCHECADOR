@@ -1,12 +1,14 @@
 import { z } from 'zod';
+import { defaultDatabaseUrl, sqlitePath } from './sqlite-file.js';
 
 const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   HOST: z.string().default('0.0.0.0'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL es obligatoria'),
-  REDIS_URL: z.string().min(1, 'REDIS_URL es obligatoria'),
+  DATABASE_URL: z.string().default(defaultDatabaseUrl).refine((url) => {
+    try { sqlitePath(url); return true; } catch { return false; }
+  }, 'Usa una ruta de archivo SQLite con el prefijo file:'),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET debe tener al menos 32 caracteres'),
   JWT_EXPIRES_IN: z.string().default('8h'),
   BIOMETRIC_KEY: z.base64url().length(43).optional(),

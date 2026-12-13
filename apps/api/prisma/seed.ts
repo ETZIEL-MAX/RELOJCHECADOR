@@ -5,29 +5,60 @@
  */
 import { config as loadEnv } from 'dotenv';
 import { createPrisma } from '../src/db.js';
+import { defaultDatabaseUrl } from '../src/sqlite-file.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 
 loadEnv({ path: '../../.env', quiet: true });
 
-const url = process.env.DATABASE_URL;
-if (!url) throw new Error('Falta DATABASE_URL');
-const adminEmail = (process.env.SEED_ADMIN_EMAIL ?? 'admin@demo.mx').toLowerCase();
+const url = process.env.DATABASE_URL ?? defaultDatabaseUrl;
+const demo = process.env.SEED_DEMO === 'true';
+const companyName = process.env.SEED_COMPANY_NAME?.trim() || (demo ? 'Empresa Demo' : 'Mi empresa');
+const adminEmail = (process.env.SEED_ADMIN_EMAIL ?? 'admin@demo.mx').trim().toLowerCase();
 const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? '';
-if (!adminPassword || adminPassword.length < 8) throw new Error('Define SEED_ADMIN_PASSWORD (mínimo 8 caracteres)');
+if (!adminPassword || adminPassword.length < 12) throw new Error('Define SEED_ADMIN_PASSWORD (mínimo 12 caracteres)');
 
 const prisma = createPrisma(url);
 
 async function main() {
   const company = await prisma.company.upsert({
-    where: { rfc: 'DEM010101AAA' },
+    where: { instanceSlot: 1 },
     update: {},
     create: {
-      name: 'Empresa Demo',
-      rfc: 'DEM010101AAA',
+      name: companyName,
+      ...(demo && { rfc: 'DEM010101AAA' }),
       timezone: 'America/Mexico_City',
       settings: { create: { defaultPayFrequency: 'WEEKLY', payrollOutputMode: 'INTERNAL', state: 'CDMX' } },
     },
   });
+
+  await prisma.payrollRuleSet.upsert({
+    where: { companyId_version: { companyId: company.id, version: 1 } },
+    update: {},
+    create: {
+      companyId: company.id,
+      version: 1,
+      toleranceMin: 10,
+      lateFromMin: 11,
+      severeLateMin: 30,
+      latesPerAbsence: 3,
+      absenceDeductsSeventhDay: true,
+      missingPunchIsAbsence: false,
+      earlyLeaveMode: 'PROPORTIONAL',
+      overtimeDoubleHours: 9,
+      holidayMultiplier: 3,
+    },
+  });
+
+  const passwordHash = await hashPassword(adminPassword);
+  await prisma.user.upsert({
+    where: { email: adminEmail },
+    update: {},
+    create: { email: adminEmail, name: 'Administrador', role: 'ADMIN', companyId: company.id, passwordHash },
+  });
+  if (!demo) {
+    console.log(`Empresa ${company.name} lista. Administrador ${adminEmail}.`);
+    return;
+  }
 
   const branch = await prisma.branch.upsert({
     where: { companyId_name: { companyId: company.id, name: 'Matriz' } },
@@ -58,24 +89,6 @@ async function main() {
     },
   });
 
-  await prisma.payrollRuleSet.upsert({
-    where: { companyId_version: { companyId: company.id, version: 1 } },
-    update: {},
-    create: {
-      companyId: company.id,
-      version: 1,
-      toleranceMin: 10,
-      lateFromMin: 11,
-      severeLateMin: 30,
-      latesPerAbsence: 3,
-      absenceDeductsSeventhDay: true,
-      missingPunchIsAbsence: false,
-      earlyLeaveMode: 'PROPORTIONAL',
-      overtimeDoubleHours: 9,
-      holidayMultiplier: 3,
-    },
-  });
-
   const employees = [
     { number: '0001', name: 'Ana López', dailySalary: 450 },
     { number: '0002', name: 'Luis Pérez', dailySalary: 380 },
@@ -91,12 +104,6 @@ async function main() {
     if (e.number === '0001') firstEmployeeId = saved.id;
   }
 
-  const passwordHash = await hashPassword(adminPassword);
-  await prisma.user.upsert({
-    where: { email: adminEmail },
-    update: {},
-    create: { email: adminEmail, name: 'Administrador', role: 'ADMIN', companyId: company.id, passwordHash },
-  });
   await prisma.user.upsert({
     where: { email: 'rh@demo.mx' },
     update: {},

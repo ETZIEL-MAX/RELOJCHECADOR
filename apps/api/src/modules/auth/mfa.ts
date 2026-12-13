@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import { Secret, TOTP } from 'otpauth';
 import qrCode from 'qrcode';
+import { z } from 'zod';
 import type { Role } from '@relochecador/shared';
 import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -69,7 +70,7 @@ export class MfaService {
             recoveryCodes = Array.from({ length: 8 }, () => randomBytes(10).toString('hex').toUpperCase().match(/.{5}/g)!.join('-'));
             await tx.userMfa.create({
               data: { userId: account.id, sealedSecret, lastStep,
-                recoveryHashes: recoveryCodes.map((item) => digest(item.replaceAll('-', ''))) },
+                recoveryHashes: JSON.stringify(recoveryCodes.map((item) => digest(item.replaceAll('-', '')))) },
             });
             await tx.auditLog.create({
               data: { companyId: account.companyId, actorId: account.id, action: 'auth.mfa_enrolled', entity: 'User', entityId: account.id },
@@ -77,10 +78,12 @@ export class MfaService {
           }
         } else {
           const hash = digest(code.replaceAll('-', '').toUpperCase());
-          if (!factor?.recoveryHashes.includes(hash)) return null;
+          if (!factor) return null;
+          const hashes = z.array(z.string()).parse(JSON.parse(factor.recoveryHashes));
+          if (!hashes.includes(hash)) return null;
           const changed = await tx.userMfa.updateMany({
-            where: { userId: account.id, recoveryHashes: { equals: factor.recoveryHashes } },
-            data: { recoveryHashes: { set: factor.recoveryHashes.filter((item) => item !== hash) } },
+            where: { userId: account.id, recoveryHashes: factor.recoveryHashes },
+            data: { recoveryHashes: JSON.stringify(hashes.filter((item) => item !== hash)) },
           });
           if (changed.count !== 1) return null;
           await tx.auditLog.create({

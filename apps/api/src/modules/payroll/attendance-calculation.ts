@@ -144,7 +144,6 @@ export async function refreshDailyIncidents(db: PrismaClient, scheduledAt: Date,
   const companies = await db.company.findMany({ select: { id: true, timezone: true } });
   for (const company of companies) {
     const local = localClock(company.timezone)(scheduledAt);
-    if (!local.localTime.startsWith('04:')) continue;
     const day = isoDay(new Date(toDate(local.date).getTime() - dayMs));
     try {
       await db.$transaction((tx) => refreshIncidents(tx, company.id, { start: day, end: day }, true),

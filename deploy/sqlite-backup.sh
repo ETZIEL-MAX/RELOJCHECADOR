@@ -5,18 +5,19 @@ umask 077
 : "${BACKUP_RECIPIENT:?Configura la clave pública de age}"
 
 backup() (
-  local day archive partial
+  local day archive partial scratch
   day="$(date +%F)"
-  archive="/backups/relochecador-${day}.dump.age"
+  archive="/backups/relochecador-${day}.sqlite.age"
   exec 9>/backups/.backup.lock || return 1
   flock 9 || return 1
   if [[ -s "$archive" ]]; then
     return
   fi
   partial="$(mktemp "/backups/.relochecador-${day}.XXXXXX")" || return 1
-  trap 'rm -f -- "$partial"' EXIT
-  if ! pg_dump --format=custom --no-owner --no-privileges |
-    age --encrypt --recipient "$BACKUP_RECIPIENT" > "$partial"; then
+  scratch="$(mktemp -d)" || { rm -f -- "$partial"; return 1; }
+  trap 'rm -f -- "$partial" "$scratch/snapshot.sqlite"; rmdir -- "$scratch"' EXIT
+  if ! node dist/sqlite-backup.js "$scratch/snapshot.sqlite" ||
+    ! age --encrypt --recipient "$BACKUP_RECIPIENT" "$scratch/snapshot.sqlite" > "$partial"; then
     return 1
   fi
   mv -- "$partial" "$archive" || return 1
@@ -39,5 +40,5 @@ case "${1:-schedule}" in
       sleep 60
     done
     ;;
-  *) printf 'Uso: postgres-backup [schedule|once]\n' >&2; exit 2 ;;
+  *) printf 'Uso: sqlite-backup [schedule|once]\n' >&2; exit 2 ;;
 esac

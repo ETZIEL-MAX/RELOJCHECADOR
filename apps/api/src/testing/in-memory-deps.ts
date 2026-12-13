@@ -108,7 +108,7 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
   const profiles = new Map<string, Profile>();
   const challenges = new Map<string, Challenge>();
   const revokedSessions = new Map<string, { tokenHash: string; expiresAt: Date }>();
-  type TestFactor = { userId: string; sealedSecret: string; lastStep: number; recoveryHashes: string[] };
+  type TestFactor = { userId: string; sealedSecret: string; lastStep: number; recoveryHashes: string };
   const factors = new Map<string, TestFactor>();
   const attempts = new Map<string, number>();
   const ownerMatches = (row: FaceOwner, where: FaceOwner) => row.companyId === where.companyId && row.employeeId === where.employeeId;
@@ -152,16 +152,16 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
         return data;
       },
       updateMany: async ({ where, data }: {
-        where: { userId: string; lastStep?: { lt: number }; recoveryHashes?: { equals: string[] } };
-        data: { lastStep?: number; recoveryHashes?: { set: string[] } };
+        where: { userId: string; lastStep?: { lt: number }; recoveryHashes?: string };
+        data: { lastStep?: number; recoveryHashes?: string };
       }) => {
         const factor = factors.get(where.userId);
         if (!factor || (where.lastStep && factor.lastStep >= where.lastStep.lt) ||
-          (where.recoveryHashes && JSON.stringify(factor.recoveryHashes) !== JSON.stringify(where.recoveryHashes.equals))) {
+          (where.recoveryHashes && factor.recoveryHashes !== where.recoveryHashes)) {
           return { count: 0 };
         }
         if (data.lastStep !== undefined) factor.lastStep = data.lastStep;
-        if (data.recoveryHashes) factor.recoveryHashes = data.recoveryHashes.set;
+        if (data.recoveryHashes) factor.recoveryHashes = data.recoveryHashes;
         return { count: 1 };
       },
     },

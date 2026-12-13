@@ -5,22 +5,19 @@ services:
       target: backup
     restart: unless-stopped
     environment:
-      PGHOST: postgres
-      PGUSER: ${POSTGRES_USER:?Define POSTGRES_USER}
-      PGPASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD}
-      PGDATABASE: ${POSTGRES_DB:?Define POSTGRES_DB}
-      PGCONNECT_TIMEOUT: "10"
+      DATABASE_URL: file:/data/relochecador.sqlite
       BACKUP_RECIPIENT: ${BACKUP_RECIPIENT:?Define la clave pública de age}
       BACKUP_HOUR: ${BACKUP_HOUR:-3}
       TZ: ${BACKUP_TIMEZONE:-America/Mexico_City}
+    tmpfs:
+      - /tmp
     volumes:
+      - sqlite_data:/data
       - type: bind
         source: ${BACKUP_DIRECTORY:?Define el directorio externo para respaldos}
         target: /backups
         bind:
           create_host_path: false
     depends_on:
-      postgres:
+      api:
         condition: service_healthy
-      migrate:
-        condition: service_completed_successfully

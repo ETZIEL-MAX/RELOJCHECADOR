@@ -1,12 +1,14 @@
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
-import { createPrisma } from './db.js';
+import { configureSqlite, createPrisma } from './db.js';
+import { startMaintenance } from './worker.js';
 import { PrismaUserRepository } from './modules/auth/user.repository.prisma.js';
 import { HumanFaceAnalyzer } from './modules/biometrics/human-analyzer.js';
 import { FaceVault } from './modules/biometrics/face-vault.js';
 
 const config = loadConfig();
 const prisma = createPrisma(config.DATABASE_URL);
+await configureSqlite(prisma);
 
 const app = await buildApp({
   config,
@@ -20,9 +22,11 @@ const app = await buildApp({
   },
 });
 
+let stopMaintenance: (() => Promise<void>) | undefined;
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'cerrando');
   await app.close();
+  await stopMaintenance?.();
   await prisma.$disconnect();
   process.exit(0);
 };
@@ -31,6 +35,7 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
 try {
   await app.listen({ port: config.PORT, host: config.HOST });
+  stopMaintenance = startMaintenance(prisma, app.log);
 } catch (err) {
   app.log.error(err);
   await prisma.$disconnect();

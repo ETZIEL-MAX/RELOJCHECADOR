@@ -12,16 +12,18 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
 
 FROM build AS api
 ENV NODE_ENV=production
+RUN install -d -o node -g node /data
 USER node
 WORKDIR /app/apps/api
 EXPOSE 3000
 CMD ["node", "dist/server.js"]
 
-FROM postgres:16-bookworm AS backup
+FROM api AS backup
+USER root
 RUN apt-get update && apt-get install -y --no-install-recommends age tzdata util-linux \
     && rm -rf /var/lib/apt/lists/*
-COPY --chmod=0755 deploy/postgres-backup.sh /usr/local/bin/postgres-backup
-ENTRYPOINT ["/usr/local/bin/postgres-backup"]
+COPY --chmod=0755 deploy/sqlite-backup.sh /usr/local/bin/sqlite-backup
+ENTRYPOINT ["/usr/local/bin/sqlite-backup"]
 CMD ["schedule"]
 
 FROM caddy:2-alpine AS web

@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from './config.js';
 
 const base = {
-  DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
-  REDIS_URL: 'redis://localhost:6379',
+  DATABASE_URL: 'file:./data/test.sqlite',
   JWT_SECRET: 'x'.repeat(32),
 };
 
@@ -24,9 +23,9 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, JWT_SECRET: 'corto' })).toThrow(/JWT_SECRET/);
   });
 
-  it('exige DATABASE_URL', () => {
-    const { DATABASE_URL: _omit, ...rest } = base;
-    expect(() => loadConfig(rest)).toThrow(/DATABASE_URL/);
+  it('usa un archivo SQLite local por defecto y rechaza URLs de servidor', () => {
+    expect(loadConfig({ JWT_SECRET: base.JWT_SECRET }).DATABASE_URL).toBe('file:./data/relochecador.sqlite');
+    expect(() => loadConfig({ ...base, DATABASE_URL: 'postgresql://localhost/demo' })).toThrow(/DATABASE_URL/);
   });
 
   it('separa CORS_ORIGIN por comas', () => {

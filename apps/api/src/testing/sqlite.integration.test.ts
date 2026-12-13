@@ -1,0 +1,89 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { backup, DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
+import { Secret, TOTP } from 'otpauth';
+import { expect, it } from 'vitest';
+import { buildApp } from '../app.js';
+import { loadConfig } from '../config.js';
+import { configureSqlite, createPrisma } from '../db.js';
+import { hashPassword } from '../modules/auth/password.js';
+import { PrismaUserRepository } from '../modules/auth/user.repository.prisma.js';
+
+it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'relo-sqlite-'));
+  const path = join(directory, 'test.sqlite');
+  const snapshot = join(directory, 'respaldo.sqlite');
+  const url = pathToFileURL(path).href;
+  const migration = await readFile(new URL('../../prisma/migrations/20261213120000_sqlite_inicial/migration.sql', import.meta.url), 'utf8');
+  const initial = new DatabaseSync(path);
+  try { initial.exec(migration); } finally { initial.close(); }
+  const db = createPrisma(url);
+  await configureSqlite(db);
+  const config = loadConfig({
+    NODE_ENV: 'test', DATABASE_URL: url, MFA_REQUIRED: 'true',
+    JWT_SECRET: randomUUID() + randomUUID(), LOG_LEVEL: 'error',
+  });
+  const app = await buildApp({ config, db, users: new PrismaUserRepository(db) });
+  try {
+    const company = await db.company.create({ data: { name: 'Una empresa' } });
+    await expect(db.company.create({ data: { name: 'Otra empresa' } })).rejects.toThrow();
+    await expect(db.company.create({ data: { name: 'Otra empresa', instanceSlot: 2 } })).rejects.toThrow();
+    const branch = await db.branch.create({
+      data: { companyId: company.id, name: 'Matriz', lat: 19.432608, lng: -99.133209, radiusMeters: 100, maxAccuracyMeters: 80 },
+    });
+    const employee = await db.employee.create({
+      data: { companyId: company.id, branchId: branch.id, number: '0001', name: 'Ana', dailySalary: 551.25,
+        workMode: 'MULTI_BRANCH', allowedBranchIds: [branch.id] },
+    });
+    const password = 'Prueba#SQLite2026';
+    const passwordHash = await hashPassword(password);
+    await db.user.createMany({ data: [
+      { companyId: company.id, email: 'rh@demo.test', name: 'RH', role: 'HR', passwordHash },
+      { companyId: company.id, email: 'ana@demo.test', name: 'Ana', role: 'EMPLOYEE', employeeId: employee.id, passwordHash },
+    ] });
+    const login = (email: string) => app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email, password } });
+    const verify = (ticket: string, code: string) =>
+      app.inject({ method: 'POST', url: '/api/v1/auth/mfa', payload: { ticket, code } });
+    const first = await login('rh@demo.test');
+    expect(first.statusCode, first.body).toBe(200);
+    const enrollment = first.json<{ ticket: string; setup: { secret: string } }>();
+    const generator = new TOTP({ secret: Secret.fromBase32(enrollment.setup.secret) });
+    const enrollmentResult = await verify(enrollment.ticket, generator.generate());
+    expect(enrollmentResult.statusCode, enrollmentResult.body).toBe(200);
+    const { accessToken, recoveryCodes } = enrollmentResult.json<{ accessToken: string; recoveryCodes: string[] }>();
+    const second = (await login('rh@demo.test')).json<{ ticket: string }>();
+    expect((await verify(second.ticket, recoveryCodes[0]!)).statusCode).toBe(200);
+    expect((await verify(second.ticket, recoveryCodes[0]!)).statusCode).toBe(401);
+
+    const list = await app.inject({ url: '/api/v1/employees', headers: { authorization: `Bearer ${accessToken}` } });
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.json()).toMatchObject([{ name: 'Ana', dailySalary: 551.25, allowedBranchIds: [branch.id] }]);
+    const session = (await login('ana@demo.test')).json<{ accessToken: string }>();
+    const punch = await app.inject({
+      method: 'POST', url: '/api/v1/punches', headers: { authorization: `Bearer ${session.accessToken}` },
+      payload: { type: 'IN', lat: 19.43262, lng: -99.13321, accuracy: 14 },
+    });
+    expect(punch.statusCode, punch.body).toBe(201);
+    expect(punch.json()).toMatchObject({ companyId: company.id, employeeId: employee.id, status: 'REVIEW' });
+
+    const liveFile = new DatabaseSync(path, { readOnly: true });
+    try { await backup(liveFile, snapshot); } finally { liveFile.close(); }
+    const restored = createPrisma(pathToFileURL(snapshot).href);
+    try {
+      expect(await restored.company.count()).toBe(1);
+      expect(await restored.punch.count()).toBe(1);
+    } finally { await restored.$disconnect(); }
+  } finally {
+    await app.close();
+    await db.$disconnect();
+    for (const file of [path, snapshot]) {
+      await rm(file, { force: true });
+      await rm(`${file}-wal`, { force: true });
+      await rm(`${file}-shm`, { force: true });
+    }
+    await rmdir(directory);
+  }
+}, 20_000);

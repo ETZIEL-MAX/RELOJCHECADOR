@@ -1,4 +1,0 @@
-ALTER TABLE "att_punches"
-    ALTER COLUMN "lat" DROP NOT NULL,
-    ALTER COLUMN "lng" DROP NOT NULL,
-    ALTER COLUMN "accuracy" DROP NOT NULL;
