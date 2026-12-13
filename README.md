@@ -31,3 +31,5 @@ Compose solo ejecuta las dependencias locales; la API, el worker y la web se eje
 ## Comprobaciones
 
 Ejecuta `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` y `pnpm build`. `pnpm test:e2e` levanta automáticamente la API en memoria (`3100`) y la PWA en Vite (`5174`) para probar en Chromium el flujo completo de sucursales, empleados, acceso móvil, tablets y geolocalización GPS sin requerir Docker activo. La API expone `/health` y `/ready` en el puerto 3000; `/ready` comprueba la conexión a PostgreSQL. Este entorno es para desarrollo, no una configuración de producción.
+
+Para las pruebas de navegador instala Chromium con `pnpm --filter @relochecador/web exec playwright install chromium`. También puedes ejecutar la suite con Edge ya instalado. En PowerShell usa `$env:PLAYWRIGHT_CHROMIUM_CHANNEL = 'msedge'` antes de `pnpm test:e2e`.

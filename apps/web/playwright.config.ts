@@ -3,6 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 const apiPort = 3100;
 const webPort = 5174;
 const externalUrl = process.env.PLAYWRIGHT_BASE_URL;
+const chromiumChannel = process.env.PLAYWRIGHT_CHROMIUM_CHANNEL;
 
 export default defineConfig({
   testDir: './e2e',
@@ -18,7 +19,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: { ...devices['Desktop Chrome'], ...(chromiumChannel && { channel: chromiumChannel }) },
     },
   ],
   ...(externalUrl

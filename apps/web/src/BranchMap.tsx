@@ -20,7 +20,11 @@ export default function BranchMap({ lat, lng, radius, onPick }: MapProps) {
   useEffect(() => { onPickRef.current = onPick; }, [onPick]);
   useEffect(() => {
     if (!container.current) return;
-    const instance = L.map(container.current, { maxBounds: [[-85, -180], [85, 180]], minZoom: 2 });
+    // El formulario desmonta el mapa al guardar. Evita dejar transiciones
+    // activas que intenten mover un panel que Leaflet ya eliminó.
+    const instance = L.map(container.current, {
+      maxBounds: [[-85, -180], [85, 180]], minZoom: 2, zoomAnimation: false, fadeAnimation: false,
+    });
     map.current = instance;
     instance.setView(mexicoCity, 13);
     L.tileLayer(tiles, {
@@ -51,7 +55,7 @@ export default function BranchMap({ lat, lng, radius, onPick }: MapProps) {
       circle.current = L.circle(point, { color: '#08734d', fillOpacity: .22, radius, interactive: false }).addTo(instance);
     } else {
       circle.current.setLatLng(point).setRadius(radius);
-      if (!instance.getBounds().contains(point)) instance.panTo(point);
+      if (!instance.getBounds().contains(point)) instance.panTo(point, { animate: false });
     }
   }, [lat, lng, radius]);
   return <div className="branch-map" ref={container} aria-label="Mapa de la geocerca" />;
