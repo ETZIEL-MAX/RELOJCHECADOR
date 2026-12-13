@@ -89,6 +89,11 @@ input, select { min-width: 0; max-width: 100%; min-height: 46px; padding: .65rem
 .table-scroll { overflow: auto; }
 .cell-label { display: none; }
 .branch-map { height: min(45vh, 22rem); min-height: 15rem; z-index: 0; border-radius: 8px; border: 1px solid var(--line); }
+.route-pin-wrap { background: transparent; border: 0; }
+.route-pin { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 2px 6px #0004; font-weight: 800; font-size: .85rem; background: var(--accent); color: #fff; }
+.route-pin.status-review { background: #a86f10; color: #fff; }
+.route-pin.status-rejected { background: var(--danger); color: #fff; }
+.route-steps { display: flex; flex-wrap: wrap; gap: .45rem .75rem; padding: 0; margin: 0; list-style: none; font-size: .92rem; }
 .schedule-day { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: .6rem .85rem .85rem; }
 .schedule-day legend { padding: 0 .35rem; }
 table { width: 100%; border-collapse: collapse; text-align: left; }

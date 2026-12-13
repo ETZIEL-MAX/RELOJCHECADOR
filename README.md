@@ -51,6 +51,18 @@ docker compose -f compose.production.yaml run --rm -e SEED_COMPANY_NAME -e SEED_
 
 Para el segundo comando, exporta las variables de inicialización en tu terminal. Compose aplica las migraciones antes de levantar la API. La base se conserva en el volumen `sqlite_data`. Caddy sirve la PWA y la API bajo el mismo origen HTTPS. Verifica `/ready` y `/checador`.
 
+### Cloudflare Tunnel (sin abrir puertos en el módem)
+
+Para exponer el servidor físico por HTTPS válido sin abrir puertos `80`/`443` ni depender de IP fija pública:
+
+1. Crea un túnel en **Cloudflare Zero Trust → Networks → Tunnels** apuntando el subdominio público a `http://web:80`.
+2. En el `.env` del servidor físico configura `RELOCHECADOR_SITE=http://tu-subdominio.tudominio.mx`, `CORS_ORIGIN=https://tu-subdominio.tudominio.mx` y `CLOUDFLARE_TUNNEL_TOKEN=<token>`.
+3. Arranca con el perfil `tunnel`:
+
+```sh
+docker compose -f compose.production.yaml --profile tunnel up -d --build --wait
+```
+
 ### Respaldos
 
 Con la API en marcha, ejecuta `pnpm --filter @relochecador/api db:backup /ruta/externa/respaldo.sqlite`. SQLite toma una instantánea consistente que incluye las transacciones confirmadas en el registro WAL. Para restaurar, abre la copia en una instalación de prueba configurando `DATABASE_URL=file:/ruta/externa/respaldo.sqlite`. Verifica los empleados, las checadas y el acceso antes de usar la copia.

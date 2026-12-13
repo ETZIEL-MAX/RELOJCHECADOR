@@ -1,6 +1,7 @@
 import {
   BranchSchema, CreateBranchSchema, UpdateBranchSchema,
   ClientSiteSchema, CreateClientSiteSchema, UpdateClientSiteSchema,
+  CompanyProfileSchema, UpdateCompanyProfileSchema,
   EmployeeSchema, CreateEmployeeSchema, UpdateEmployeeSchema,
   CompanySettingsSchema, OptionalModulesSchema, UpdateCompanySettingsSchema,
 } from '@relochecador/shared';
@@ -74,9 +75,94 @@ async function referencesExist(
   return Boolean(branch && department && schedule && allowedCount === allowedIds.length);
 }
 
+function validTimezone(timezone: string) {
+  try {
+    new Intl.DateTimeFormat('es-MX', { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const orgRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app, { db }) => {
   const read = [app.authenticate, app.requireRole('HR', 'SUPERVISOR')];
   const write = [app.authenticate, app.requireRole('HR')];
+
+  app.get('/company', { preHandler: read, schema: { response: { 200: CompanyProfileSchema } } }, async (req) => {
+    const company = await db.company.findUnique({ where: { id: req.user.companyId }, include: { settings: true } });
+    if (!company) throw app.httpErrors.notFound('Empresa no encontrada');
+    return {
+      id: company.id,
+      name: company.name,
+      rfc: company.rfc,
+      timezone: company.timezone,
+      state: company.settings?.state ?? null,
+      weekStartsOn: company.settings?.weekStartsOn ?? 1,
+    };
+  });
+
+  app.patch('/company', {
+    preHandler: write,
+    schema: {
+      body: UpdateCompanyProfileSchema.refine((input) => Object.values(input).some((value) => value !== undefined)),
+      response: { 200: CompanyProfileSchema },
+    },
+  }, async (req) => {
+    const companyId = req.user.companyId;
+    const { name, rfc, timezone, state, weekStartsOn } = req.body;
+    if (timezone !== undefined && !validTimezone(timezone)) {
+      throw app.httpErrors.badRequest('Zona horaria no válida');
+    }
+    try {
+      return await db.$transaction(async (tx) => {
+        const updatedCompany = await tx.company.update({
+          where: { id: companyId },
+          data: {
+            ...(name !== undefined && { name }),
+            ...(rfc !== undefined && { rfc }),
+            ...(timezone !== undefined && { timezone }),
+          },
+          include: { settings: true },
+        });
+        const settingsPatch = {
+          ...(state !== undefined && { state }),
+          ...(weekStartsOn !== undefined && { weekStartsOn }),
+        };
+        const updatedSettings = Object.keys(settingsPatch).length > 0
+          ? await tx.companySettings.upsert({
+            where: { companyId },
+            create: { companyId, ...settingsPatch },
+            update: settingsPatch,
+          })
+          : updatedCompany.settings;
+        await tx.auditLog.create({
+          data: {
+            companyId,
+            actorId: req.user.sub,
+            ip: req.ip,
+            action: 'company.updated',
+            entity: 'Company',
+            entityId: companyId,
+            data: req.body,
+          },
+        });
+        return {
+          id: updatedCompany.id,
+          name: updatedCompany.name,
+          rfc: updatedCompany.rfc,
+          timezone: updatedCompany.timezone,
+          state: updatedSettings?.state ?? null,
+          weekStartsOn: updatedSettings?.weekStartsOn ?? 1,
+        };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') throw app.httpErrors.notFound('Empresa no encontrada');
+        if (error.code === 'P2002') throw app.httpErrors.conflict('El RFC ya está registrado');
+      }
+      throw error;
+    }
+  });
 
   app.get('/company/settings', { preHandler: write, schema: { response: { 200: CompanySettingsSchema } } }, async (req) => {
     const companyId = req.user.companyId;

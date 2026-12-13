@@ -345,7 +345,7 @@ CREATE TABLE "outbox" (
 
 -- CreateTable
 CREATE TABLE "audit_log" (
-    "id" BIGINT NOT NULL PRIMARY KEY,
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "companyId" TEXT,
     "actorId" TEXT,
     "action" TEXT NOT NULL,

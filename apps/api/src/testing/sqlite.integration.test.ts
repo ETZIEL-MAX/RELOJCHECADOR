@@ -61,6 +61,32 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
     const list = await app.inject({ url: '/api/v1/employees', headers: { authorization: `Bearer ${accessToken}` } });
     expect(list.statusCode, list.body).toBe(200);
     expect(list.json()).toMatchObject([{ name: 'Ana', dailySalary: 551.25, allowedBranchIds: [branch.id] }]);
+
+    const badTz = await app.inject({
+      method: 'PATCH', url: '/api/v1/company', headers: { authorization: `Bearer ${accessToken}` },
+      payload: { timezone: 'Zona/Inexistente' },
+    });
+    expect(badTz.statusCode).toBe(400);
+
+    const updatedCompany = await app.inject({
+      method: 'PATCH', url: '/api/v1/company', headers: { authorization: `Bearer ${accessToken}` },
+      payload: { name: 'Distribuidora del Bajío', rfc: 'dba210310xy4', timezone: 'America/Monterrey', state: 'Nuevo León', weekStartsOn: 1 },
+    });
+    expect(updatedCompany.statusCode, updatedCompany.body).toBe(200);
+    expect(updatedCompany.json()).toEqual({
+      id: company.id,
+      name: 'Distribuidora del Bajío',
+      rfc: 'DBA210310XY4',
+      timezone: 'America/Monterrey',
+      state: 'Nuevo León',
+      weekStartsOn: 1,
+    });
+    const currentCompany = await app.inject({ url: '/api/v1/company', headers: { authorization: `Bearer ${accessToken}` } });
+    expect(currentCompany.statusCode).toBe(200);
+    expect(currentCompany.json()).toMatchObject({ name: 'Distribuidora del Bajío', rfc: 'DBA210310XY4', state: 'Nuevo León' });
+
+    const fkPragma = await db.$queryRaw<Array<{ foreign_keys: bigint | number }>>`PRAGMA foreign_keys`;
+    expect(Number(fkPragma[0]?.foreign_keys)).toBe(1);
     const session = (await login('ana@demo.test')).json<{ accessToken: string }>();
     const punch = await app.inject({
       method: 'POST', url: '/api/v1/punches', headers: { authorization: `Bearer ${session.accessToken}` },

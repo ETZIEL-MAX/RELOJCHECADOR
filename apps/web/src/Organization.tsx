@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  CreateBranchSchema, CreateClientSiteSchema, CreateEmployeeSchema, CreateScheduleSchema, PayFrequencySchema, WorkModeSchema,
+  CreateBranchSchema, CreateClientSiteSchema, CreateEmployeeSchema, CreateScheduleSchema, PayFrequencySchema, UpdateCompanyProfileSchema, WorkModeSchema,
   type BranchDto, type ClientSiteDto, type EmployeeDto, type ScheduleDto, type ScheduleDayDto, type HolidayDto, type WorkMode,
 } from '@relochecador/shared';
 import { api } from './api.js';
@@ -216,13 +216,59 @@ export function Employees({ token }: { token: string }) {
   </section></div>;
 }
 
+const mexicoTimezones = [
+  'America/Mexico_City',
+  'America/Monterrey',
+  'America/Cancun',
+  'America/Mazatlan',
+  'America/Hermosillo',
+  'America/Tijuana',
+  'America/Chihuahua',
+  'America/Ciudad_Juarez',
+];
+
 function CompanyFrequency({ token }: { token: string }) {
+  const profile = useRows((signal) => api.company(token, signal));
   const data = useRows((signal) => api.companySettings(token, signal));
   const action = useAction();
   const modules = data.value?.optionalModules;
+  const timezoneChoices = profile.value && !mexicoTimezones.includes(profile.value.timezone)
+    ? [profile.value.timezone, ...mexicoTimezones]
+    : mexicoTimezones;
   return <section className="card workspace">
     <h2>Configuración de empresa y opciones de campo</h2>
-    {!data.value && !data.error && <p role="status">Cargando configuración…</p>}
+    {(!data.value || !profile.value) && !data.error && !profile.error && <p role="status">Cargando configuración…</p>}
+    {profile.value && <form key={JSON.stringify(profile.value)} className="stack inline-form" onSubmit={(event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      void action.run(async () => {
+        const rfcRaw = String(form.get('rfc') ?? '').trim();
+        const stateRaw = String(form.get('state') ?? '').trim();
+        const input = UpdateCompanyProfileSchema.parse({
+          name: form.get('companyName'),
+          rfc: rfcRaw ? rfcRaw : null,
+          timezone: form.get('timezone'),
+          state: stateRaw ? stateRaw : null,
+          weekStartsOn: Number(form.get('weekStartsOn')),
+        });
+        profile.setValue(await api.updateCompany(token, input));
+        action.setMessage('Datos de la empresa guardados.');
+      });
+    }}>
+      <h3>Datos de la empresa</h3>
+      <div className="form-grid">
+        <label>Razón social<input name="companyName" required maxLength={120} defaultValue={profile.value.name} /></label>
+        <label>RFC (opcional)<input name="rfc" maxLength={13} placeholder="XAXX010101000" defaultValue={profile.value.rfc ?? ''} /></label>
+        <label>Zona horaria<select name="timezone" defaultValue={profile.value.timezone}>
+          {timezoneChoices.map((tz) => <option value={tz} key={tz}>{tz}</option>)}
+        </select></label>
+        <label>Estado (ISN)<input name="state" maxLength={60} placeholder="CDMX" defaultValue={profile.value.state ?? ''} /></label>
+        <label>Inicio de semana<select name="weekStartsOn" defaultValue={String(profile.value.weekStartsOn)}>
+          {weekdays.map((day) => <option value={day} key={day}>{week[day]}</option>)}
+        </select></label>
+      </div>
+      <div><button className="btn" disabled={action.pending}>Guardar datos de empresa</button></div>
+    </form>}
     {data.value && <div className="stack">
       <form className="toolbar inline-form" onSubmit={(event) => {
         event.preventDefault();
@@ -260,7 +306,7 @@ function CompanyFrequency({ token }: { token: string }) {
         <div><button className="btn" disabled={action.pending}>Guardar opciones</button></div>
       </form>
     </div>}
-    <Feedback error={action.error || data.error} message={action.message} />
+    <Feedback error={action.error || data.error || profile.error} message={action.message} />
   </section>;
 }
 

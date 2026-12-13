@@ -8,6 +8,7 @@ import {
   CreateScheduleSchema,
   OptionalModulesSchema,
   PayrollRuleSetInputSchema,
+  UpdateCompanyProfileSchema,
 } from './index.js';
 
 describe('CreateBranchSchema', () => {
@@ -152,5 +153,30 @@ describe('Fase 1 bis: dispositivos fijos/móviles, vendedores en campo y visitas
     });
     expect(p.type).toBe('VISIT_IN');
     expect(p.note).toBe('Levantamiento de pedido');
+  });
+});
+
+describe('UpdateCompanyProfileSchema (una empresa)', () => {
+  it('normaliza RFC a mayúsculas, recorta espacios y valida inicio de semana', () => {
+    const parsed = UpdateCompanyProfileSchema.parse({
+      name: ' Comercializadora del Norte ',
+      rfc: ' cno200115ab9 ',
+      timezone: 'America/Monterrey',
+      state: ' Nuevo León ',
+      weekStartsOn: 1,
+    });
+    expect(parsed).toEqual({
+      name: 'Comercializadora del Norte',
+      rfc: 'CNO200115AB9',
+      timezone: 'America/Monterrey',
+      state: 'Nuevo León',
+      weekStartsOn: 1,
+    });
+    expect(UpdateCompanyProfileSchema.parse({ rfc: null }).rfc).toBeNull();
+  });
+
+  it('rechaza RFC mal formado o día de semana fuera de 0..6', () => {
+    expect(UpdateCompanyProfileSchema.safeParse({ rfc: 'ABC123' }).success).toBe(false);
+    expect(UpdateCompanyProfileSchema.safeParse({ weekStartsOn: 7 }).success).toBe(false);
   });
 });

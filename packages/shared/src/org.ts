@@ -42,6 +42,31 @@ export const UpdateCompanySettingsSchema = z.object({
 });
 export type UpdateCompanySettingsInput = z.infer<typeof UpdateCompanySettingsSchema>;
 
+export const RfcSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/, 'RFC inválido');
+
+export const CompanyProfileSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  rfc: z.string().nullable(),
+  timezone: z.string(),
+  state: z.string().nullable(),
+  weekStartsOn: z.number().int().min(0).max(6),
+});
+export type CompanyProfileDto = z.infer<typeof CompanyProfileSchema>;
+
+export const UpdateCompanyProfileSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  rfc: RfcSchema.nullable().optional(),
+  timezone: z.string().trim().min(1).max(80).optional(),
+  state: z.string().trim().max(60).nullable().optional(),
+  weekStartsOn: z.number().int().min(0).max(6).optional(),
+});
+export type UpdateCompanyProfileInput = z.infer<typeof UpdateCompanyProfileSchema>;
+
 export const ClientSiteSchema = z.object({
   id: z.string(),
   companyId: z.string(),

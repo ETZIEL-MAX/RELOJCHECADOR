@@ -58,6 +58,7 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
     days: [{ weekday: 1, inTime: '09:00', outTime: '18:00', breakMin: 60, isRestDay: false }],
   }];
   const holidays: Array<{ companyId: string; date: Date; name: string }> = [];
+  const companyRecord = { id: companyId, name: 'Empresa demo', rfc: null as string | null, timezone: 'America/Mexico_City' };
   let settings: CompanySettingsDto | null = null;
   const exportTemplates: Array<ExportTemplate & { companyId: string }> = [];
   const bankLayouts = new Map<string, BankLayout>();
@@ -174,9 +175,18 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
       },
     },
     company: {
-      findUnique: async ({ where }: { where: Lookup }) => where.id === companyId
-        ? { id: companyId, name: 'Empresa demo', timezone: 'America/Mexico_City', settings }
-        : null,
+      findUnique: async ({ where }: { where: Lookup & { instanceSlot?: number } }) =>
+        (where.id === companyId || where.instanceSlot === 1) ? { ...companyRecord, settings } : null,
+      update: async ({ where, data }: {
+        where: Lookup;
+        data: Partial<Pick<typeof companyRecord, 'name' | 'rfc' | 'timezone'>>;
+      }) => {
+        if (where.id !== companyId) {
+          throw new Prisma.PrismaClientKnownRequestError('Empresa no encontrada', { code: 'P2025', clientVersion: 'test' });
+        }
+        Object.assign(companyRecord, data);
+        return { ...companyRecord, settings };
+      },
     },
     companySettings: {
       findUnique: async ({ where }: { where: Lookup }) => (where.companyId === companyId ? settings : null),

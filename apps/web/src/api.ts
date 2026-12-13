@@ -2,8 +2,8 @@ import type {
   BranchDto, CreatePunchRequest, IncidentDto, LoginOutcome, LoginResponse, PayrollPreviewResponse,
   PayrollRuleSetDto, PayrollRuleSetInput, PeriodRangeQuery, PublicUser, PunchDto,
   CreateBranchInput, UpdateBranchInput, CreateEmployeeInput, EmployeeDto, UpdateEmployeeInput,
-  CreateScheduleInput, ScheduleDto, HolidayDto, CompanySettingsDto, PayFrequency, MobileAccount, IssuedMobileAccount, PayPeriodDto,
-  ExternalPayrollTarget, ExportTemplate, ExportTemplateInput, UpdateCompanySettingsInput,
+  CreateScheduleInput, ScheduleDto, HolidayDto, CompanyProfileDto, CompanySettingsDto, PayFrequency, MobileAccount, IssuedMobileAccount, PayPeriodDto,
+  ExternalPayrollTarget, ExportTemplate, ExportTemplateInput, UpdateCompanyProfileInput, UpdateCompanySettingsInput,
   FiscalCloseInput, FiscalConfig, FiscalTable, FiscalPreview, FiscalPreviewRequest,
   BankDestination, BankLayoutInput, BankLayout,
   AccountingLayout, AccountingLayoutInput,
@@ -120,6 +120,9 @@ export const api = {
   saveRules: (token: string, rules: PayrollRuleSetInput) =>
     request<PayrollRuleSetDto>('/payroll/rules', json('PUT', rules, token)),
   branches: (token: string, signal?: AbortSignal) => request<BranchDto[]>('/branches', { token, signal }),
+  company: (token: string, signal?: AbortSignal) => request<CompanyProfileDto>('/company', { token, signal }),
+  updateCompany: (token: string, input: UpdateCompanyProfileInput) =>
+    request<CompanyProfileDto>('/company', json('PATCH', input, token)),
   companySettings: (token: string, signal?: AbortSignal) => request<CompanySettingsDto>('/company/settings', { token, signal }),
   saveCompanyFrequency: (token: string, defaultPayFrequency: PayFrequency) =>
     request<CompanySettingsDto>('/company/settings', json('PATCH', { defaultPayFrequency }, token)),

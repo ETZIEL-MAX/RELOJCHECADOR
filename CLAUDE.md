@@ -1,6 +1,6 @@
 # RELOchecador
 
-Reloj checador web: geolocalización + reconocimiento facial + prenómina en Excel. Node.js/TypeScript (Fastify + Prisma + PostgreSQL/pgvector + Redis/BullMQ), PWA React, Docker. Monolito modular que se separará en microservicios al crecer. Ver `PLAN.md`.
+Reloj checador web: geolocalización + reconocimiento facial + prenómina en Excel. En esta rama (`codex/una-empresa-sqlite`) opera para **una sola empresa (`instanceSlot = 1`) sobre un archivo SQLite local en modo WAL** (Node.js/TypeScript, Fastify + Prisma + `@prisma/adapter-better-sqlite3`, mantenimiento diario en proceso sin requerir PostgreSQL ni Redis), PWA React y Docker con Caddy + perfil opcional de Cloudflare Tunnel. Ver `README.md` y `PLAN.md`.
 
 ## Decisiones del usuario
 - Se checa **desde ambos**: celular del empleado y tablet fija en sucursal.

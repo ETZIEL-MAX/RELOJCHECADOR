@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import {
   hasRole, PayrollRuleSetInputSchema, type BranchDto, type IncidentDto, type PayrollPreviewResponse,
@@ -14,6 +14,7 @@ import { PayrollExport, payrollOutputLabels } from './PayrollExport.js';
 import { FiscalClosePanel, FiscalTables } from './FiscalPayroll.js';
 import { FiscalOutputs } from './BankPayroll.js';
 
+const PunchRouteMap = lazy(() => import('./PunchRouteMap.js'));
 const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 const displayTime = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short' });
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
@@ -111,12 +112,66 @@ function Punches({ token, range }: RangeProps) {
   const data = useRows((signal) => api.punches(token, range, signal));
   const action = useAction();
   const [selected, select] = useState<PunchDto>();
+  const [employeeFilter, setEmployeeFilter] = useState('');
+  const [mapOpen, setMapOpen] = useState(false);
+  const employeeOptions = Array.from(
+    new Map(
+      (data.value ?? []).map((row) => [
+        row.employeeId,
+        row.employeeNumber && row.employeeName
+          ? `${row.employeeNumber} · ${row.employeeName}`
+          : (row.employeeName ?? row.employeeNumber ?? row.employeeId),
+      ]),
+    ),
+  );
+  const visibleRows = employeeFilter
+    ? (data.value ?? []).filter((row) => row.employeeId === employeeFilter)
+    : (data.value ?? []);
+  const locatedRows = visibleRows
+    .filter((row) => row.lat !== null && row.lng !== null)
+    .sort((a, b) => a.at.localeCompare(b.at));
   return (
     <section className="card workspace">
       <div className="panel-title"><h2>Checadas</h2>
-        <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.download(token, 'checadas', range))}>Descargar Excel</button>
+        <div className="toolbar">
+          {employeeOptions.length > 1 && (
+            <label>Filtrar empleado<select value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}>
+              <option value="">Todos los empleados</option>
+              {employeeOptions.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+            </select></label>
+          )}
+          {Boolean(visibleRows.length) && (
+            <button className="btn" type="button" aria-expanded={mapOpen} onClick={() => setMapOpen((open) => !open)}>
+              {mapOpen ? 'Ocultar mapa de ruta' : 'Ver mapa de ruta'}
+            </button>
+          )}
+          <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.download(token, 'checadas', range))}>Descargar Excel</button>
+        </div>
       </div>
       <Feedback error={action.error || data.error} message={action.message} />
+      {mapOpen && (
+        <div className="stack inline-form">
+          <h3>Ruta de checadas ({locatedRows.length} con ubicación)</h3>
+          {locatedRows.length === 0 ? (
+            <p className="muted">Las checadas seleccionadas no conservan coordenadas GPS exactas.</p>
+          ) : (
+            <>
+              <Suspense fallback={<p role="status">Cargando mapa de ruta…</p>}>
+                <PunchRouteMap punches={locatedRows} labels={punchLabels} statusLabels={punchStatuses} />
+              </Suspense>
+              <ol className="route-steps">
+                {locatedRows.map((row, idx) => (
+                  <li key={row.id}>
+                    <strong>{idx + 1}.</strong> {punchLabels[row.type]}
+                    {row.clientSiteName ? ` (${row.clientSiteName})` : row.branchName ? ` (${row.branchName})` : ''}
+                    {' · '}{displayTime.format(new Date(row.at))}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </div>
+      )}
       {selected && (
         <form className="inline-form stack" onSubmit={(event) => {
           event.preventDefault();
@@ -138,8 +193,8 @@ function Punches({ token, range }: RangeProps) {
       )}
       {!data.value && !data.error ? <p role="status">Cargando checadas…</p> : null}
       {data.value?.length === 0 && <p className="muted">No hay checadas en el intervalo.</p>}
-      {Boolean(data.value?.length) && <Table mobileCards columns={['Empleado', 'Fecha y hora', 'Tipo', 'Sucursal', 'Estado', 'Acciones']}>
-        {data.value?.map((row) => <tr key={row.id}>
+      {Boolean(visibleRows.length) && <Table mobileCards columns={['Empleado', 'Fecha y hora', 'Tipo', 'Sucursal', 'Estado', 'Acciones']}>
+        {visibleRows.map((row) => <tr key={row.id}>
           <td>{row.employeeName ?? row.employeeNumber ?? row.employeeId}</td><td>{displayTime.format(new Date(row.at))}
             {row.offlineCapturedAt && <small>Capturada sin conexión {displayTime.format(new Date(row.offlineCapturedAt))}</small>}
           </td>

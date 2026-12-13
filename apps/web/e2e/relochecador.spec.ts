@@ -219,8 +219,15 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByLabel('Contraseña').fill('Admin#2026');
     await page.getByRole('button', { name: 'Entrar' }).click();
 
-    // 1. Crear empleado con modalidad Vendedor en campo
+    // 1. Configurar datos de la única empresa y crear empleado con modalidad Vendedor en campo
     await openSetting(page, 'Empleados');
+    await page.getByLabel('Razón social').fill('Comercializadora Ruta Sur');
+    await page.getByLabel('RFC (opcional)').fill('crs210415ab9');
+    await page.getByLabel('Estado (ISN)').fill('CDMX');
+    await page.getByRole('button', { name: 'Guardar datos de empresa' }).click();
+    await expect(page.getByText('Datos de la empresa guardados.')).toBeVisible();
+    await expect(page.getByLabel('RFC (opcional)')).toHaveValue('CRS210415AB9');
+
     await page.getByRole('button', { name: 'Nuevo empleado' }).click();
     await page.getByLabel('Número de empleado').fill('0088');
     await page.getByLabel('Nombre completo').fill('Laura Ventas');
@@ -255,5 +262,12 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByRole('button', { name: 'Inicio de comida / descanso' }).click();
     await page.getByRole('button', { name: 'Checar con GPS' }).click();
     await expect(page.getByRole('status')).toContainText('Inicio de comida');
+
+    // 4. RH abre el Panel → Checadas, filtra a Laura Ventas y visualiza el mapa de ruta del día con sus 2 pines numerados
+    await page.goto('/panel');
+    await page.getByLabel('Filtrar empleado').selectOption({ label: '0088 · Laura Ventas' });
+    await page.getByRole('button', { name: 'Ver mapa de ruta' }).click();
+    await expect(page.getByLabel('Mapa de ruta de checadas')).toBeVisible();
+    await expect(page.getByText('Ruta de checadas (2 con ubicación)')).toBeVisible();
   });
 });
