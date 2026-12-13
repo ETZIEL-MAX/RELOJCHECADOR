@@ -89,8 +89,9 @@ Los eventos se publican con el **patrón outbox**: se escriben en una tabla `out
 ```
 Company(id, name, rfc, timezone)
 Branch(id, companyId, name, lat, lng, radiusMeters, maxAccuracyMeters)
-Employee(id, companyId, branchId, number, name, dailySalary, payFrequency[WEEKLY|BIWEEKLY]?, scheduleId, active)
-CompanySettings(companyId, defaultPayFrequency[WEEKLY|BIWEEKLY], weekStartsOn, payrollOutputMode[CONTPAQI|NOI|INTERNAL], state)
+Employee(id, companyId, branchId, workMode[FIXED_BRANCH|MULTI_BRANCH|FIELD_SALES], allowedBranchIds?, number, name, dailySalary, payFrequency[WEEKLY|BIWEEKLY]?, scheduleId, active)
+CompanySettings(companyId, defaultPayFrequency[WEEKLY|BIWEEKLY], weekStartsOn, payrollOutputMode[CONTPAQI|NOI|INTERNAL], state, optionalModules json)
+ClientSite(id, companyId, name, lat?, lng?, radiusMeters?, active) // opcional: clientes/puntos de visita para vendedores en campo
 ExportTemplate(id, companyId, target[CONTPAQI|NOI|BANK], columns json, conceptMap json, sampleHeaders)
 TaxTable(id, kind[ISR|SUBSIDY|UMA|MIN_WAGE|IMSS_RATES|ISN], frequency?, validFrom, validTo, data json)
 PayrollConcept(id, companyId, code, name, kind[PERCEPTION|DEDUCTION|OTHER], satCode, taxable rules json)
@@ -100,13 +101,15 @@ PrivacyConsent(id, companyId, employeeId, noticeVersion, purpose[BIOMETRY|GEOLOC
 Schedule(id, name)
 PayrollRuleSet(id, companyId, departmentId?, version, toleranceMin, lateFromMin, severeLateMin,
       latesPerAbsence, absenceDeductsSeventhDay, missingPunchIsAbsence, earlyLeaveMode,
+      requireBreakPunches, breakToleranceMin, breakExceededMode[PROPORTIONAL|INCIDENT_ONLY|NONE],
       overtimeDoubleHours, holidayMultiplier, validFrom)
-Device(id, branchId, name, tokenHash, active)
-ScheduleDay(scheduleId, weekday, inTime, outTime, breakMin, isRestDay)
+Device(id, companyId, locationMode[FIXED|MOBILE], branchId?, name, tokenHash, active) // FIXED = amarrado a sucursal; MOBILE = dispositivo no fijo (ruta/campo)
+ScheduleDay(scheduleId, weekday, inTime, outTime, flexWindowMin?, minWorkMin?, breakMin, isRestDay)
 Holiday(companyId, date, name)
-Punch(id, employeeId, type[IN|OUT|BREAK_IN|BREAK_OUT], at, lat, lng, accuracy,
-      distanceM, faceScore, livenessScore, photoUrl, deviceId, status[OK|REJECTED|REVIEW], reason)
-Incident(id, employeeId, date, kind[LATE|ABSENCE|EARLY_LEAVE|MISSING_PUNCH|OVERTIME],
+Punch(id, employeeId, type[IN|OUT|BREAK_IN|BREAK_OUT|VISIT_IN|VISIT_OUT], at, offlineCapturedAt?,
+      lat, lng, accuracy, distanceM?, faceScore, livenessScore, photoUrl, deviceId, clientSiteId?, note?,
+      status[OK|REJECTED|REVIEW], reason)
+Incident(id, employeeId, date, kind[LATE|ABSENCE|EARLY_LEAVE|MISSING_PUNCH|BREAK_EXCEEDED|MISSING_BREAK_PUNCH|OVERTIME],
          minutes, justified, justificationNote, approvedBy)
 PayPeriod(id, companyId, frequency, start, end, status[OPEN|CLOSED], ruleSetVersion)
 PayrollLine(periodId, employeeId, daysWorked, absences, lates, deductions, overtimeHours, ...)
@@ -161,6 +164,37 @@ Diseño de privacidad por defecto para proteger los datos sensibles de los emple
 1. **Bloque A (inmediato):** revocación real en `/auth/logout`, auditoría de descargas sensibles, autolimpieza de pantalla en modo tablet y *job* de retención/purga en el worker.
 2. **Bloque B (junto con Fase 2 facial):** `PrivacyConsent` (Aviso de privacidad + consentimiento expreso), 1 sola foto de referencia cifrada (AES-256-GCM), verificación en memoria con borrado inmediato al checar y flujo de derechos ARCO.
 3. **Bloque C (Fase 5 producción):** cookies `HttpOnly`, MFA (TOTP) para `ADMIN`/`HR`, bloqueo de contraseñas filtradas, PostgreSQL RLS y despliegue con HTTPS automático.
+
+---
+
+## 6 ter. Operación flexible: dispositivos fijos/no fijos, vendedores en campo y control de comida (opcional)
+
+Todo este bloque es **configurable como opción en el panel** (por empresa, por dispositivo y por empleado) para que el mismo sistema sirva tanto para sucursales fijas como para equipos de ventas en ruta.
+
+### 1. Dispositivos fijos vs no fijos (`Device.locationMode`)
+Al registrar un dispositivo en **Panel → Dispositivos / Tablets** se elige su modalidad:
+- **`FIXED` (dispositivo fijo):** queda amarrado a una sucursal (`branchId` obligatorio) y valida su geocerca fija (ej. tablet en recepción o entrada).
+- **`MOBILE` (dispositivo no fijo):** celular o tablet que anda en ruta o cambia de sede (`branchId` opcional). No rechaza por estar fuera de una sucursal fija; valida biometría facial, precisión GPS, anti-Fake GPS y registra la ubicación real de cada checada.
+
+### 2. Modalidad de trabajo por empleado (`Employee.workMode`)
+- **`FIXED_BRANCH`:** valida geocerca estricta de su sucursal asignada (comportamiento base).
+- **`MULTI_BRANCH`:** permite checar en cualquiera de sus sucursales o puntos autorizados.
+- **`FIELD_SALES` (vendedor en campo):** sin lugar fijo obligatorio; no rechaza por distancia a la matriz (con opción de validar territorio/zona amplia si la empresa lo configura).
+
+### 3. Control de horario de comida (`BREAK_OUT` / `BREAK_IN`)
+Aplica tanto a personal en sucursal fija como a vendedores en ruta:
+- El empleado registra **Inicio de comida (`BREAK_OUT`)** y **Fin de comida (`BREAK_IN`)** desde celular o dispositivo fijo/no fijo.
+- El motor de incidencias compara la duración real de la comida contra `ScheduleDay.breakMin` + `breakToleranceMin`:
+  - Si excede el tiempo permitido genera `BREAK_EXCEEDED` (configurable en `PayrollRuleSet`: descuento proporcional, solo incidencia o ignorar).
+  - Si checa salida a comer pero olvida el regreso (o viceversa) cuando `requireBreakPunches` está activo, genera `MISSING_BREAK_PUNCH` para revisión de RH/supervisor.
+
+### 4. Opciones activables para vendedores en campo (`CompanySettings.optionalModules`)
+Cada empresa decide qué módulos activar en el panel:
+- **Visitas a clientes (`VISIT_IN` / `VISIT_OUT`):** catálogo opcional de clientes/prospectos (`ClientSite`) con validación de geocerca si el cliente tiene ubicación, nota breve del resultado y **mapa de la jornada del día** en el panel (pines numerados: Entrada → Comida → Visitas → Salida) con dirección legible.
+- **Modo sin conexión (Offline PWA):** cola local en IndexedDB para carreteras, sótanos o zonas sin señal; guarda GPS y hora local del intento, sincroniza al reconectar y marca `OFFLINE_SYNC` (`REVIEW`) para transparencia con el supervisor.
+- **Antifraude de campo (Fake GPS):** además de prueba de vida facial y saltos imposibles (ajustado a velocidad de carretera), marca en `REVIEW` señales típicas de apps simuladoras (`accuracy === 0`, coordenadas repetidas al milímetro en distintos días).
+- **Horarios flexibles y variables de ventas:** soporte opcional de ventana flexible de entrada o cumplimiento de horas mínimas diarias (`flexWindowMin` / `minWorkMin`), más captura o carga rápida de **comisiones, bonos y viáticos/gasolina** por periodo en prenómina.
+- **Vista móvil de supervisor y alertas:** pantalla rápida para aprobar `REVIEW` y justificar incidencias desde el celular, con alertas opcionales si un vendedor no inicia jornada o no regresa de su horario de comida a tiempo.
 
 ---
 
@@ -291,6 +325,13 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [x] `POST /punches` con validación de distancia y precisión, hora del servidor y antiduplicados
 - [x] Tests de la geocerca
 
+**Fase 1 bis. Modo flexible: dispositivos fijos/no fijos, vendedores en campo y control de comida (opcional)**
+- [ ] Modalidad por dispositivo en el panel: `FIXED` (amarrado a sucursal) o `MOBILE` (no fijo / ruta)
+- [ ] Modalidad por empleado: `FIXED_BRANCH`, `MULTI_BRANCH` o `FIELD_SALES` (sin lugar fijo, con territorio opcional)
+- [ ] Reglas de comida en `payroll-rules` y panel: `BREAK_OUT`/`BREAK_IN`, duración máxima (`breakMin` + tolerancia), incidencias `BREAK_EXCEEDED` y `MISSING_BREAK_PUNCH`
+- [ ] (Opcional por empresa) Visitas a clientes (`VISIT_IN`/`VISIT_OUT`), mapa de ruta del día en el panel y heurísticas anti-Fake GPS
+- [ ] (Opcional por empresa) Cola Offline PWA (IndexedDB con `OFFLINE_SYNC` → `REVIEW`), horarios flexibles, captura rápida de comisiones/viáticos y vista móvil + alertas para supervisores
+
 **Fase 2. Reconocimiento facial (1-2 semanas)**
 - [x] Flujo integrado en celular y tablet mediante número de empleado, reto de movimiento y verificación 1:1 con Human en WASM
 - [x] Alta desde RH con versión de aviso, plantilla cifrada y una foto de referencia cifrada. Borrado de ambas al revocar el registro o dar de baja al empleado
@@ -342,5 +383,6 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 3. **Reglas configurables en el panel admin.** Nada de la sección 7 va fijo en código: tolerancia, minutos de retardo, retardo grave, cuántos retardos equivalen a una falta, cómo se descuenta la falta, si la omisión cuenta como falta, horas extra y festivos se guardan en una tabla `PayrollRuleSet` versionada (por empresa, opcionalmente por departamento). Cada prenómina guarda qué versión de reglas usó, para auditoría. Los valores de la sección 7 solo son los **valores por defecto** al crear una empresa.
 4. **Salida de nómina seleccionable:** CONTPAQi Nóminas, Aspel NOI, o nómina completa calculada por nosotros sin timbrar (sección 8 bis). El objetivo es que RH no calcule nada a mano.
 5. **Privacidad y cero archivos basura en biometría/seguridad (sección 6 bis):** solo se guarda **1 foto de referencia cifrada (AES-256-GCM)** por empleado; las tomas extra de enrolamiento y las fotos de cada checada se procesan en memoria y se eliminan de inmediato (salvo retención temporal cifrada si una checada cae en `REVIEW`). Incluye consentimiento expreso LFPDPPP (`PrivacyConsent`), borrado automático al dar de baja, purga de coordenadas GPS exactas tras cierre, revocación real de sesión, MFA para `ADMIN`/`HR`, autolimpieza en tablets compartidas, auditoría de descargas y RLS en PostgreSQL.
+6. **Operación flexible opcional para dispositivos fijos/no fijos, vendedores en campo y comida (sección 6 ter):** en el panel se puede elegir qué dispositivos son **fijos (`FIXED`)** y cuáles **no fijos (`MOBILE`)**, asignar modalidad por empleado (`FIXED_BRANCH`, `MULTI_BRANCH` o `FIELD_SALES`), controlar checadas y exceso/omisión de **horario de comida (`BREAK_OUT`/`BREAK_IN`)** en `PayrollRuleSet`, y activar como módulos opcionales visitas a clientes con mapa del día, cola Offline PWA, detección de Fake GPS, horarios flexibles, comisiones/viáticos y alertas móviles para supervisores.
 
 Pendiente: cuántos empleados y sucursales se esperan, para saber cuándo separar `face-service`.
