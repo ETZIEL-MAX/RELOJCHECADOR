@@ -93,6 +93,12 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.getByRole('combobox', { name: /Sucursal/ }).selectOption({ label: 'Matriz' });
   await page.getByRole('button', { name: 'Registrar tablet' }).click();
   const deviceToken = await page.getByLabel('Copia el token para vincular la tablet').inputValue();
+  await page.getByRole('button', { name: 'Vincular este navegador' }).click();
+  await expect(page.getByRole('button', { name: 'Abrir cámara' })).toBeVisible();
+  await page.getByText('Opciones de RH').click();
+  await page.getByRole('button', { name: 'Desvincular dispositivo' }).click();
+  await page.getByRole('link', { name: 'Vincular desde el panel' }).click();
+  await expect(page.getByRole('heading', { name: 'Tablets y dispositivos' })).toBeVisible();
   await page.getByRole('button', { name: 'Salir' }).click();
   await login(page, 'ana@demo.mx');
 

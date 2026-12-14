@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import type { FaceChallenge, PunchDto } from '@relochecador/shared';
 import { api, ApiError, temporaryPunchError } from './api.js';
 import { punchLabels, punchReason } from './Checador.js';
@@ -6,10 +7,9 @@ import { FaceCapture } from './FaceCapture.js';
 import { currentLocation } from './location.js';
 import {
   clearPunchSync, exportStationPunches, importStationPunches, listStationPunches, removeOfflinePunch,
-  saveStationPunch, schedulePunchSync, sendStationPunch,
+  saveStationPunch, schedulePunchSync, sendStationPunch, stationDeviceKey as deviceKey,
 } from './offline-punches.js';
 
-const deviceKey = 'relochecador.device';
 type Capture = {
   id: string;
   at: string;
@@ -181,6 +181,8 @@ export function FaceStation() {
           <p>RH vincula este dispositivo una sola vez.</p>
           <label>Código del dispositivo<input type="password" name="token" required autoComplete="off" /></label>
           <button className="btn primary" disabled={busy}>Vincular dispositivo</button>
+          {['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
+            <Link to="/panel?seccion=tablets">Vincular desde el panel</Link>}
         </form> : <button type="button" className="btn primary check-button" disabled={busy} onClick={() => void start()}>
             {busy ? 'Preparando checada…' : 'Abrir cámara'}
           </button>}

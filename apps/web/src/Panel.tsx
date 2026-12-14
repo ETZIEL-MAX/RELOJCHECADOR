@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   hasRole, PayrollRuleSetInputSchema, type BranchDto, type IncidentDto, type PayrollPreviewResponse,
   type PayrollRuleSetDto, type PeriodRangeQuery, type PunchDto, type PunchEvidenceDto,
@@ -13,6 +13,7 @@ import { Branches, CompanyFrequency, Employees, Schedules } from './Organization
 import { PayrollExport, payrollOutputLabels } from './PayrollExport.js';
 import { FiscalClosePanel, FiscalTables } from './FiscalPayroll.js';
 import { FiscalOutputs } from './BankPayroll.js';
+import { clearPunchSync, listStationPunches, stationDeviceKey } from './offline-punches.js';
 
 const PunchRouteMap = lazy(() => import('./PunchRouteMap.js'));
 const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
@@ -32,7 +33,9 @@ const incidentLabels = {
 export function Panel() {
   const { token, user, logout, logoutError, signingOut } = useAuth();
   const capabilities = useRows((signal) => api.punchCapabilities(signal));
-  const [section, setSection] = useState<Section>('Checadas');
+  const [params] = useSearchParams();
+  const [section, setSection] = useState<Section>(() =>
+    params.get('seccion') === 'tablets' && user && hasRole(user.role, ['HR']) ? 'Tablets' : 'Checadas');
   const [showSettings, setShowSettings] = useState(false);
   const [range, setRange] = useState(() => ({ start: today(), end: today() }));
   const [dateError, setDateError] = useState('');
@@ -106,7 +109,7 @@ export function Panel() {
       {section === 'Empleados' && hr && <Employees key={user.id} token={token} setup={setSection} />}
       {section === 'Empresa' && hr && <CompanyFrequency key={user.id} token={token} />}
       {section === 'Horarios' && hr && <Schedules key={user.id} token={token} />}
-      {section === 'Tablets' && hr && <Devices key={user.id} token={token} />}
+      {section === 'Tablets' && hr && <Devices key={user.id} token={token} faceEnabled={capabilities.value?.faceRequired === true} />}
     </main>
   );
 }
@@ -502,9 +505,10 @@ function RulesForm({ token, rule, save }: { token: string; rule: PayrollRuleSetD
   </form>;
 }
 
-function Devices({ token }: { token: string }) {
+function Devices({ token, faceEnabled }: { token: string; faceEnabled: boolean }) {
   const data = useRows((signal) => Promise.all([api.branches(token, signal), api.devices(token, signal)]));
   const action = useAction();
+  const navigate = useNavigate();
   const [credential, setCredential] = useState('');
   const [confirming, setConfirming] = useState<Device>();
   const [locationMode, setLocationMode] = useState<'FIXED' | 'MOBILE'>('FIXED');
@@ -541,8 +545,19 @@ function Devices({ token }: { token: string }) {
     </form>}
     {credential && <div className="stack feedback" role="status">
       <label>Copia el token para vincular la tablet<input value={credential} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
-      <p>Abre <strong>/checar</strong> en el dispositivo y pega el código una sola vez.</p>
-      <button type="button" className="btn" onClick={() => setCredential('')}>Ocultar token</button>
+      <p>Si vas a usar otro dispositivo, abre el checador allí y pega el código una sola vez.</p>
+      <div className="toolbar">
+        {faceEnabled && <button type="button" className="btn primary" disabled={action.pending} onClick={() => void action.run(async () => {
+          const previous = localStorage.getItem(stationDeviceKey) ?? sessionStorage.getItem(stationDeviceKey);
+          if (previous && previous !== credential && (await listStationPunches(previous)).length) {
+            throw new Error('Este navegador tiene checadas pendientes. Sincronízalas antes de vincular otro dispositivo.');
+          }
+          await clearPunchSync('station');
+          localStorage.setItem(stationDeviceKey, credential);
+          void navigate('/checar');
+        })}>Vincular este navegador</button>}
+        <button type="button" className="btn" onClick={() => setCredential('')}>Ocultar token</button>
+      </div>
     </div>}
     {confirming && <div className="toolbar feedback">
       <span>¿Revocar el acceso de {confirming.name}?</span>

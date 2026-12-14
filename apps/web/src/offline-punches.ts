@@ -1,6 +1,7 @@
 import { CreatePunchRequestSchema, type CreatePunchRequest, type FaceChallenge } from '@relochecador/shared';
 import { api, ApiError } from './api.js';
 
+export const stationDeviceKey = 'relochecador.device';
 type OfflinePunch = CreatePunchRequest & { offlineId: string; offlineCapturedAt: string };
 type Entry = { id: string; owner: string; punch: OfflinePunch };
 
