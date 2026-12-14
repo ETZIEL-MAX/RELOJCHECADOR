@@ -16,7 +16,7 @@ public final class PunchSync {
     private PunchSync() {}
     public static List<JSONObject> synchronize(PunchQueue queue, URL server, String deviceToken) throws Exception {
         if (!"https".equalsIgnoreCase(server.getProtocol()) || server.getUserInfo() != null
-                || server.getQuery() != null || server.getRef() != null || !"/".equals(server.getPath()))
+                || server.getQuery() != null || server.getRef() != null || !(server.getPath().isEmpty() || "/".equals(server.getPath())))
             throw new IllegalArgumentException("Se requiere la raíz de un servidor HTTPS");
         if (deviceToken == null || deviceToken.isEmpty() || deviceToken.contains("\r") || deviceToken.contains("\n"))
             throw new IllegalArgumentException("Se requiere un dispositivo vinculado");
