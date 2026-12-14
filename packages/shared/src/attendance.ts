@@ -28,6 +28,13 @@ export const CreatePunchRequestSchema = z.object({
   && (!punch.automatic || !punch.employeeNumber));
 export type CreatePunchRequest = z.infer<typeof CreatePunchRequestSchema>;
 
+/** Checada identificada en el dispositivo sin conexión; no incluye fotos ni evidencia biométrica. */
+export const OfflineLocalPunchSchema = z.object({
+  offlineId: z.uuid(), employeeId: z.uuid(), type: z.enum(['IN', 'OUT']), capturedAt: z.iso.datetime(),
+  location: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().nonnegative() }).strict().nullable(),
+}).strict();
+export type OfflineLocalPunch = z.infer<typeof OfflineLocalPunchSchema>;
+
 export const PunchSchema = z.object({
   id: z.string(),
   companyId: z.string(),
@@ -54,6 +61,9 @@ export const PunchSchema = z.object({
   deviceId: z.string().nullable(),
 });
 export type PunchDto = z.infer<typeof PunchSchema>;
+
+export const OfflineLocalReceiptSchema = z.object({ eventId: z.uuid(), punch: PunchSchema });
+export type OfflineLocalReceipt = z.infer<typeof OfflineLocalReceiptSchema>;
 
 export const PunchEvidenceSchema = z.object({
   punchId: z.string(),

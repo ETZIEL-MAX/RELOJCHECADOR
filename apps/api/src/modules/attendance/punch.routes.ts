@@ -4,6 +4,8 @@ import {
   CreatePunchRequestSchema,
   FaceChallengeRequestSchema,
   FaceChallengeSchema,
+  OfflineLocalPunchSchema,
+  OfflineLocalReceiptSchema,
   OptionalModulesSchema,
   PrivacyConsentSchema,
   PunchEvidenceSchema,
@@ -33,6 +35,20 @@ const faceReadings = (samples: (FaceSample | null | undefined)[]) => samples.map
 
 export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: Biometrics | undefined }> = async (app, { db, biometrics }) => {
   const reviewers = [app.authenticate, app.requireRole('HR', 'SUPERVISOR')];
+  // Las capturas nuevas de revisión viven solo en el proceso y se pierden al reiniciarlo.
+  const reviewImages = new Map<string, { sealed: Uint8Array; expiresAt: number }>();
+  const imageKey = (companyId: string, punchId: string) => `${companyId}:${punchId}`;
+  function reviewImage(companyId: string, punchId: string) {
+    const key = imageKey(companyId, punchId);
+    const item = reviewImages.get(key);
+    if (item && item.expiresAt <= Date.now()) { reviewImages.delete(key); return undefined; }
+    return item?.sealed;
+  }
+  function rememberReviewImage(companyId: string, punchId: string, sealed: Uint8Array) {
+    for (const [key, item] of reviewImages) if (item.expiresAt <= Date.now()) reviewImages.delete(key);
+    while (reviewImages.size >= 100) reviewImages.delete(reviewImages.keys().next().value!);
+    reviewImages.set(imageKey(companyId, punchId), { sealed, expiresAt: Date.now() + 7 * 24 * 60 * 60_000 });
+  }
   const authenticatePunch: preHandlerAsyncHookHandler = async (req, reply) => {
     const mobileRoute = req.method === 'POST' && ['/api/v1/punches', '/api/v1/punches/challenge'].includes(req.routeOptions.url ?? '');
     if (req.headers['x-device-token'] === undefined && !(mobileRoute && req.headers['x-mobile-station'] === '1')) await app.authenticate(req, reply);
@@ -299,6 +315,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
   });
 
   function formatPunch<T extends {
+    id: string;
+    companyId: string;
     at: Date;
     offlineCapturedAt?: Date | null;
     lat: Prisma.Decimal | null;
@@ -314,7 +332,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       lng: row.lng?.toNumber() ?? null,
       faceScore: row.faceScore ?? null,
       livenessScore: row.livenessScore ?? null,
-      hasReviewPhoto: Boolean(reviewPhoto),
+      hasReviewPhoto: Boolean(reviewPhoto || reviewImage(row.companyId, row.id)),
       at: row.at.toISOString(),
       offlineCapturedAt: row.offlineCapturedAt?.toISOString() ?? null,
     };
@@ -395,10 +413,11 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           referencePhoto = null;
         }
       }
-      if (punch.reviewPhoto && punch.status === 'REVIEW') {
+      const sealedPhoto = reviewImage(companyId, punch.id) ?? punch.reviewPhoto;
+      if (sealedPhoto && punch.status === 'REVIEW') {
         try {
           reviewPhoto = biometrics.vault
-            .openReviewPhoto({ companyId, employeeId: punch.employeeId }, punch.reviewPhoto)
+            .openReviewPhoto({ companyId, employeeId: punch.employeeId }, sealedPhoto)
             .toString('base64');
         } catch {
           reviewPhoto = null;
@@ -456,6 +475,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         }
         return reviewed;
       });
+      reviewImages.delete(imageKey(companyId, id));
       return formatPunch(row);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
@@ -493,7 +513,57 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         });
       }
     });
+    for (const id of ids) reviewImages.delete(imageKey(companyId, id));
     return { approved: ids.size };
+  });
+
+  // El dispositivo declara una identificación realizada sin conexión; el servidor no puede verificar el rostro retroactivamente.
+  app.post('/punches/offline-local', {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+    schema: { body: OfflineLocalPunchSchema, response: { 200: OfflineLocalReceiptSchema, 201: OfflineLocalReceiptSchema } },
+  }, async (req, reply) => {
+    const { device } = await locateDevice(db, req);
+    const { offlineId, employeeId, type, capturedAt, location } = req.body;
+    const captured = new Date(capturedAt);
+    if (captured.getTime() > Date.now() + 5 * 60_000) throw app.httpErrors.badRequest('La fecha de la checada está en el futuro.');
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const result = await db.$transaction(async (tx) => {
+          const located = await locateDevice(tx, req);
+          if (located.device.id !== device.id) throw app.httpErrors.unauthorized('Credencial de dispositivo inválida');
+          const existing = await tx.punch.findUnique({ where: { companyId_offlineId: { companyId: device.companyId, offlineId } } });
+          if (existing) {
+            if (existing.deviceId !== device.id || existing.employeeId !== employeeId || existing.type !== type ||
+                existing.offlineCapturedAt?.getTime() !== captured.getTime() || existing.lat?.toNumber() !== (location?.lat ?? undefined) ||
+                existing.lng?.toNumber() !== (location?.lng ?? undefined) || existing.accuracy !== (location?.accuracy ?? null) ||
+                existing.note !== 'Identificación local sin conexión') {
+              throw app.httpErrors.conflict('El identificador de checada ya se usó con otros datos o en otro dispositivo.');
+            }
+            return { row: existing, duplicate: true };
+          }
+          const employee = await tx.employee.findFirst({ where: { id: employeeId, companyId: device.companyId, active: true }, include: { branch: true } });
+          if (!employee || !employee.branch.active || !deviceAllowsEmployee(device, employee)) throw app.httpErrors.notFound('Empleado o sucursal no disponibles');
+          const { fixedBranch } = located;
+          const branch = branchForGps(fixedBranch ?? employee.branch);
+          const gpsCtx = await resolveGpsContext(tx, employee, device.locationMode);
+          const gps = location ? evaluatePunchGeofence({ ...location, type, branch, requireBranch: Boolean(fixedBranch),
+            workMode: gpsCtx.effectiveWorkMode, allowedBranches: gpsCtx.allowedBranches, fakeGpsHeuristics: gpsCtx.fakeGpsHeuristics,
+            now: captured, recentPunches: [] }) : null;
+          const rejected = gps?.status === 'REJECTED';
+          const row = await tx.punch.create({ data: { companyId: device.companyId, employeeId, branchId: branch.id, deviceId: device.id,
+            offlineId, offlineCapturedAt: captured, type, at: new Date(), lat: location?.lat ?? null, lng: location?.lng ?? null,
+            accuracy: location?.accuracy ?? null, distanceM: gps?.distanceM ?? null, status: gps?.status ?? 'REVIEW',
+            reason: gps ? gps.reason : 'OFFLINE_LOCATION_UNAVAILABLE',
+            note: 'Identificación local sin conexión' } });
+          await tx.outboxEvent.create({ data: { companyId: device.companyId, type: rejected ? 'punch.rejected' : 'punch.recorded',
+            payload: { punchId: row.id, employeeId, status: row.status } } });
+          return { row, duplicate: false };
+        }, { isolationLevel: 'Serializable' });
+        return reply.code(result.duplicate ? 200 : 201).header('Cache-Control', 'no-store').send({ eventId: offlineId, punch: formatPunch(result.row) });
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || !['P2002', 'P2034'].includes(error.code) || attempt >= 3) throw error;
+      }
+    }
   });
 
   // Solo dice hacia dónde mover el rostro; no identifica a nadie ni guarda la imagen.
@@ -594,12 +664,14 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         deviceId: located?.device.id ?? null, type, at: now, lat: req.body.lat, lng: req.body.lng, accuracy: req.body.accuracy,
         distanceM: gps.distanceM, status: needsReview ? 'REVIEW' : 'OK',
         reason: gps.reason,
-        reviewPhoto, faceScore: match.score, livenessScore: Math.min(sample.live, sample.real) } });
+        reviewPhoto: null, faceScore: match.score, livenessScore: Math.min(sample.live, sample.real) } });
       if (located) await tx.device.update({ where: { id: located.device.id }, data: { lastSeenAt: now } });
       await tx.outboxEvent.create({ data: { companyId, type: 'punch.recorded', payload: { punchId: created.id, employeeId: employee.id, status: created.status } } });
-      return { ...formatPunch(created), employeeName: employee.name, employeeNumber: employee.number, branchName: branch.name };
+      return { created, reviewPhoto, employeeName: employee.name, employeeNumber: employee.number, branchName: branch.name };
     }, { isolationLevel: 'Serializable' });
-    return reply.code(201).header('Cache-Control', 'no-store').send(row);
+    if (row.reviewPhoto) rememberReviewImage(companyId, row.created.id, row.reviewPhoto);
+    return reply.code(201).header('Cache-Control', 'no-store').send({ ...formatPunch(row.created),
+      employeeName: row.employeeName, employeeNumber: row.employeeNumber, branchName: row.branchName });
   });
 
   app.post('/punches', {
@@ -628,24 +700,35 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     async function priorPunch(tx: Prisma.TransactionClient) {
       if (mobile) return null;
       if (!offlineId) return null;
-      let row;
+      let companyId: string;
+      let deviceId: string | undefined;
+      let employeeId: string | undefined;
       if (isDevice) {
         const { device } = await locateDevice(tx, req);
-        row = await tx.punch.findUnique({
-          where: { companyId_deviceId_offlineId: { companyId: device.companyId, deviceId: device.id, offlineId } },
-        });
+        companyId = device.companyId;
+        deviceId = device.id;
       } else {
         const { employee } = await locateEmployee(tx, req);
-        row = await tx.punch.findUnique({
-          where: { companyId_employeeId_offlineId: { companyId: employee.companyId, employeeId: employee.id, offlineId } },
-        });
+        companyId = employee.companyId;
+        employeeId = employee.id;
       }
+      const row = await tx.punch.findUnique({ where: { companyId_offlineId: { companyId, offlineId } } });
       if (!row) return null;
+      if ((deviceId && row.deviceId !== deviceId) || (employeeId && (row.employeeId !== employeeId || row.deviceId !== null)) ||
+          row.lat?.toNumber() !== lat || row.lng?.toNumber() !== lng || row.accuracy !== accuracy ||
+          row.clientSiteId !== (clientSiteId ?? null) || row.note !== (note ?? null) ||
+          (!automatic && row.type !== requestedType) ||
+          (row.offlineCapturedAt && offlineCapturedAt && row.offlineCapturedAt.getTime() !== Date.parse(offlineCapturedAt))) {
+        throw app.httpErrors.conflict('El identificador de checada ya se usó con otros datos o en otro dispositivo.');
+      }
       const [employee, branch, site] = await Promise.all([
         tx.employee.findFirst({ where: { id: row.employeeId, companyId: row.companyId }, select: { name: true, number: true } }),
         tx.branch.findFirst({ where: { id: row.branchId, companyId: row.companyId }, select: { name: true } }),
         row.clientSiteId ? tx.clientSite.findFirst({ where: { id: row.clientSiteId, companyId: row.companyId }, select: { name: true } }) : null,
       ]);
+      if (employeeNumber && employee?.number !== employeeNumber) {
+        throw app.httpErrors.conflict('El identificador de checada ya se usó para otro empleado.');
+      }
       return { ...formatPunch(row),
         ...(employee && { employeeName: employee.name, employeeNumber: employee.number }),
         ...(branch && { branchName: branch.name }), ...(site && { clientSiteName: site.name }) };
@@ -888,7 +971,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               note: note ?? null,
               offlineId: offlineId ?? null,
               offlineCapturedAt: offlineCapturedAt ? new Date(offlineCapturedAt) : null,
-              reviewPhoto: sealedReviewPhoto,
+              reviewPhoto: null,
               type, lat, lng, accuracy, at: now, deviceId,
             },
           });
@@ -900,8 +983,12 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               payload: { punchId: row.id, employeeId: employee.id, status: row.status },
             },
           });
-          return { row: receipt(row), duplicate: false };
+          return { row: receipt(row), duplicate: false, reviewImage: sealedReviewPhoto };
         }, { isolationLevel: 'Serializable' });
+        if ('reviewImage' in punch && punch.reviewImage) {
+          rememberReviewImage(punch.row.companyId, punch.row.id, punch.reviewImage);
+          punch.row.hasReviewPhoto = true;
+        }
         return reply.code(punch.duplicate ? 200 : 201).send(punch.row);
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) || (error.code !== 'P2034' && !(offlineId && error.code === 'P2002'))) throw error;

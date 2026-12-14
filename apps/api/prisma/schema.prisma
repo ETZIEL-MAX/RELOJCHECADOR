@@ -352,6 +352,7 @@ model Punch {
 
   @@index([companyId, at])
   @@index([employeeId, at])
+  @@unique([companyId, offlineId])
   @@unique([companyId, employeeId, offlineId])
   @@unique([companyId, deviceId, offlineId])
   @@map("att_punches")

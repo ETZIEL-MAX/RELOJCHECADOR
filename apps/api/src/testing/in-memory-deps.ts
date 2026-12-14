@@ -573,8 +573,13 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
       findFirst: async ({ where }: { where: { id: string; companyId: string } }) =>
         punches.find((row) => row.id === where.id && row.companyId === where.companyId) ?? null,
       findUnique: async ({ where }: { where:
+        { companyId_offlineId: { companyId: string; offlineId: string } } |
         { companyId_employeeId_offlineId: FaceOwner & { offlineId: string } } |
         { companyId_deviceId_offlineId: { companyId: string; deviceId: string; offlineId: string } } }) => {
+        if ('companyId_offlineId' in where) {
+          const key = where.companyId_offlineId;
+          return punches.find((row) => row.companyId === key.companyId && row.offlineId === key.offlineId) ?? null;
+        }
         if ('companyId_employeeId_offlineId' in where) {
           const owner = where.companyId_employeeId_offlineId;
           return punches.find((row) => ownerMatches(row, owner) && row.offlineId === owner.offlineId) ?? null;

@@ -33,6 +33,7 @@ const reasons: Record<string, string> = {
   OUTSIDE_CLIENT_GEOFENCE: 'Estás fuera del área del cliente seleccionado.',
   SUSPICIOUS_GPS: 'La señal GPS requiere revisión de RH.',
   OFFLINE_SYNC: 'Registrada sin conexión y sincronizada para revisión.',
+  OFFLINE_LOCATION_UNAVAILABLE: 'Checada sin conexión y sin ubicación; RH debe revisarla.',
   DUPLICATE_PUNCH: 'Ya se registró una checada reciente de este tipo.',
   IMPOSSIBLE_JUMP: 'La ubicación no coincide con tu registro reciente.',
   INVALID_LOCATION: 'El dispositivo devolvió una ubicación inválida.',

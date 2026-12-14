@@ -10,6 +10,7 @@ import type {
   FaceChallenge, FaceEnrollment, FaceEnrollmentStatus,
   ClientSiteDto, CreateClientSiteInput, UpdateClientSiteInput, OptionalModulesDto, DeviceLocationMode,
   AcceptPrivacyConsentInput, PrivacyConsentDto, PunchEvidenceDto, TodayPunchesResponse,
+  OfflineLocalPunch, OfflineLocalReceipt,
 } from '@relochecador/shared';
 
 export interface Device {
@@ -71,6 +72,8 @@ export const api = {
     }),
   punch: (input: CreatePunchRequest, credentials: PunchCredentials, signal?: AbortSignal) =>
     request<PunchDto>('/punches', { ...json('POST', input, null), ...punchAuth(credentials), signal }),
+  syncOfflineLocalPunch: (input: OfflineLocalPunch, deviceToken: string, signal?: AbortSignal) =>
+    request<OfflineLocalReceipt>('/punches/offline-local', { ...json('POST', input), headers: { 'x-device-token': deviceToken }, signal }),
   punchCapabilities: (signal?: AbortSignal) =>
     request<{ faceRequired: boolean }>('/punches/capabilities', { signal, cache: 'no-store' }),
   mobilePunchOptions: (credentials: PunchCredentials, signal?: AbortSignal) =>

@@ -16,6 +16,17 @@ import { hashDeviceToken } from '../modules/auth/device-token.js';
 import { faceModel } from '../modules/biometrics/face-policy.js';
 import { FaceVault } from '../modules/biometrics/face-vault.js';
 
+it('la migración no borra checadas si ya existían identificadores duplicados', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec('CREATE TABLE att_punches (companyId TEXT, offlineId TEXT);');
+    db.exec("INSERT INTO att_punches VALUES ('empresa', 'mismo-id'), ('empresa', 'mismo-id');");
+    const migration = await readFile(new URL('../../prisma/migrations/20261214160000_idempotencia_empresa/migration.sql', import.meta.url), 'utf8');
+    expect(() => db.exec(migration)).toThrow();
+    expect(db.prepare('SELECT COUNT(*) AS total FROM att_punches').get()).toMatchObject({ total: 2 });
+  } finally { db.close(); }
+});
+
 it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'relo-sqlite-'));
   const path = join(directory, 'test.sqlite');
@@ -172,6 +183,37 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       expect(replay.statusCode, replay.body).toBe(200);
       expect(replay.json()).toEqual(recorded.json());
       expect(await db.punch.count({ where: { deviceId: device.id } })).toBe(1);
+      const changed = await send({ ...payload, lat: 19.44 });
+      expect(changed.statusCode, changed.body).toBe(409);
+      const secondToken = Buffer.alloc(32, 72).toString('base64url');
+      await db.device.create({ data: { companyId: company.id, branchId: branch.id, name: 'Otra estación', locationMode: 'FIXED', tokenHash: hashDeviceToken(secondToken) } });
+      const otherDevice = await station.inject({ method: 'POST', url: '/api/v1/punches', headers: { 'x-device-token': secondToken }, payload });
+      expect(otherDevice.statusCode, otherDevice.body).toBe(409);
+      await expect(db.punch.create({ data: { companyId: company.id, employeeId: employee.id, branchId: branch.id,
+        offlineId: payload.offlineId, type: 'IN', status: 'OK' } })).rejects.toThrow();
+
+      const localEvent = { offlineId: randomUUID(), employeeId: stationEmployee.id, type: 'IN',
+        capturedAt: new Date(Date.now() - 3 * 86400_000).toISOString(), location: { lat: 19.43262, lng: -99.13321, accuracy: 14 } };
+      const syncLocal = (data: object, auth: Record<string, string> = headers) => station.inject({ method: 'POST', url: '/api/v1/punches/offline-local', headers: auth, payload: data });
+      expect((await syncLocal(localEvent, {})).statusCode).toBe(401);
+      expect((await syncLocal({ ...localEvent, photo: frame(120) })).statusCode).toBe(400);
+      const [localA, localB] = await Promise.all([syncLocal(localEvent), syncLocal(localEvent)]);
+      expect([localA.statusCode, localB.statusCode].sort()).toEqual([200, 201]);
+      expect(localA.json().punch.id).toBe(localB.json().punch.id);
+      expect(localA.json()).toMatchObject({ eventId: localEvent.offlineId, punch: { status: 'OK', reason: null, hasReviewPhoto: false } });
+      expect((await syncLocal({ ...localEvent, type: 'OUT' })).statusCode).toBe(409);
+      expect((await syncLocal(localEvent, { 'x-device-token': secondToken })).statusCode).toBe(409);
+      expect((await syncLocal({ ...localEvent, offlineId: randomUUID(), capturedAt: new Date(Date.now() + 600_000).toISOString() })).statusCode).toBe(400);
+      const noLocation = await syncLocal({ ...localEvent, offlineId: randomUUID(), location: null });
+      expect(noLocation.statusCode, noLocation.body).toBe(201);
+      expect(noLocation.json()).toMatchObject({ punch: { status: 'REVIEW', reason: 'OFFLINE_LOCATION_UNAVAILABLE', lat: null } });
+      const outsideLocal = await syncLocal({ ...localEvent, offlineId: randomUUID(), location: { ...localEvent.location, lat: 20 } });
+      expect(outsideLocal.statusCode, outsideLocal.body).toBe(201);
+      expect(outsideLocal.json()).toMatchObject({ punch: { status: 'REJECTED', reason: 'OUTSIDE_GEOFENCE' } });
+      const review = await station.inject({ method: 'PATCH', url: '/api/v1/punches/offline-review', headers: { authorization: `Bearer ${accessToken}` },
+        payload: { ids: [localA.json<{ punch: { id: string } }>().punch.id], note: 'Intento de aprobación masiva' } });
+      expect(review.statusCode).toBe(409);
+      await db.punch.deleteMany({ where: { id: { in: [localA.json<{ punch: { id: string } }>().punch.id, noLocation.json<{ punch: { id: string } }>().punch.id, outsideLocal.json<{ punch: { id: string } }>().punch.id] } } });
 
       const mobileHeaders = { 'x-mobile-station': '1' };
       const mobileChallenge = async () => {
@@ -249,6 +291,18 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
         offlineFaceProof: { turn: 'LEFT', frames: framesFor('LEFT') } });
       expect(offline.statusCode, offline.body).toBe(201);
       expect(offline.json()).toMatchObject({ status: 'REVIEW', offlineCapturedAt, hasReviewPhoto: true });
+      const offlineId = offline.json<{ id: string }>().id;
+      expect((await db.punch.findUniqueOrThrow({ where: { id: offlineId } })).reviewPhoto).toBeNull();
+      const evidence = await station.inject({ url: `/api/v1/punches/${offlineId}/evidence`, headers: { authorization: `Bearer ${accessToken}` } });
+      expect(evidence.statusCode, evidence.body).toBe(200);
+      expect(evidence.json<{ reviewPhoto: string | null }>().reviewPhoto).toBeTruthy();
+      const restarted = await buildApp({ config, db, users: new PrismaUserRepository(db), biometrics: { vault,
+        analyzer: { async analyze() { return []; } } } });
+      try {
+        const afterRestart = await restarted.inject({ url: `/api/v1/punches/${offlineId}/evidence`, headers: { authorization: `Bearer ${accessToken}` } });
+        expect(afterRestart.statusCode, afterRestart.body).toBe(200);
+        expect(afterRestart.json()).toMatchObject({ reviewPhoto: null });
+      } finally { await restarted.close(); }
       const approve = await station.inject({
         method: 'PATCH', url: '/api/v1/punches/offline-review', headers: { authorization: `Bearer ${accessToken}` },
         payload: { ids: [offline.json<{ id: string }>().id], note: 'Validada en la estación' },

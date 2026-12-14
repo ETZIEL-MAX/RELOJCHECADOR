@@ -1,4 +1,5 @@
-import { CreatePunchRequestSchema, type CreatePunchRequest, type FaceChallenge } from '@relochecador/shared';
+import { CreatePunchRequestSchema, OfflineLocalPunchSchema, OfflineLocalReceiptSchema,
+  type CreatePunchRequest, type FaceChallenge, type OfflineLocalPunch, type OfflineLocalReceipt } from '@relochecador/shared';
 import { api, ApiError } from './api.js';
 
 export const stationDeviceKey = 'relochecador.device';
@@ -70,6 +71,52 @@ async function stationKeys(token: string) {
     owner: `station:${toBase64(new Uint8Array(digest))}`,
     key: await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['encrypt', 'decrypt']),
   };
+}
+
+// Cola para identificación local: solo contiene datos de la checada, nunca imágenes ni plantillas faciales.
+export async function saveLocalRecognizedPunch(token: string, input: OfflineLocalPunch) {
+  const punch = OfflineLocalPunchSchema.parse(input);
+  const { owner, key } = await stationKeys(token);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode(punch.offlineId) },
+    key, encoder.encode(JSON.stringify(punch)));
+  await withQueue('readwrite', (store) => store.add({ id: punch.offlineId, owner: `local:${owner}`,
+    iv: toBase64(iv), data: toBase64(new Uint8Array(data)) } satisfies StationEntry));
+}
+
+export async function listLocalRecognizedPunches(token: string): Promise<OfflineLocalPunch[]> {
+  const { owner, key } = await stationKeys(token);
+  const entries: StationEntry[] = await withQueue('readonly', (store) => store.index('owner').getAll(`local:${owner}`));
+  const punches = await Promise.all(entries.map(async (entry) => {
+    const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(entry.iv), additionalData: encoder.encode(entry.id) },
+      key, fromBase64(entry.data));
+    const punch = OfflineLocalPunchSchema.parse(JSON.parse(decoder.decode(data)));
+    if (punch.offlineId !== entry.id) throw new Error('Checada local inválida');
+    return punch;
+  }));
+  return punches.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt) || a.offlineId.localeCompare(b.offlineId));
+}
+
+const localSyncs = new Map<string, Promise<OfflineLocalReceipt[]>>();
+export async function syncLocalRecognizedPunches(token: string): Promise<OfflineLocalReceipt[]> {
+  const { owner } = await stationKeys(token);
+  const pending = localSyncs.get(owner);
+  if (pending) return pending;
+  const sync = (async () => {
+    const receipts: OfflineLocalReceipt[] = [];
+    for (const punch of await listLocalRecognizedPunches(token)) {
+      const receipt = OfflineLocalReceiptSchema.parse(await api.syncOfflineLocalPunch(punch, token, AbortSignal.timeout(30_000)));
+      if (receipt.eventId !== punch.offlineId || receipt.punch.employeeId !== punch.employeeId || receipt.punch.type !== punch.type ||
+          Date.parse(receipt.punch.offlineCapturedAt ?? '') !== Date.parse(punch.capturedAt)) {
+        throw new Error('El servidor devolvió un comprobante que no corresponde a la checada.');
+      }
+      await removeOfflinePunch(punch.offlineId);
+      receipts.push(receipt);
+    }
+    return receipts;
+  })();
+  localSyncs.set(owner, sync);
+  try { return await sync; } finally { localSyncs.delete(owner); }
 }
 
 export async function saveStationPunch(token: string, punch: StationPunch) {

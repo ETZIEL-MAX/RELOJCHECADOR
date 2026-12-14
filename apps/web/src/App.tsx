@@ -49,7 +49,7 @@ function PrivacyPage() {
     <h1>Cómo se guardan tus datos</h1>
     <p>Esta página explica el funcionamiento del sistema y no sustituye al aviso de privacidad completo de la empresa.</p>
     <h2>Datos biométricos</h2>
-    <p>Al registrar tu rostro, el sistema crea una plantilla numérica para compararla con la cámara cuando checas. La plantilla y una foto de referencia se guardan cifradas en la base de datos. Si una checada requiere revisión, puede guardarse temporalmente una imagen cifrada para que la revise RH.</p>
+    <p>Al registrar tu rostro, el sistema crea una plantilla numérica para compararla con la cámara cuando checas. La plantilla y una foto de referencia se guardan cifradas en la base de datos. Las nuevas imágenes de checadas en revisión se conservan cifradas solo en la memoria del servidor: desaparecen al reiniciar o al revisar la checada, y tienen un límite de tiempo y espacio. Las imágenes de revisión guardadas antes de este cambio siguen sujetas a su eliminación programada.</p>
     <Link to="/">Volver al inicio</Link>
   </article></main>;
 }
