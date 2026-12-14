@@ -10,8 +10,10 @@ La instalación de herramientas, la compatibilidad del servidor Node y la infere
 
 ## Estado técnico
 
-El módulo `offline` contiene un primer borrador de cola SQLite con datos cifrados por Android Keystore y un sincronizador HTTPS que conserva el comprobante antes de marcar el evento como enviado. Todavía no están conectados a la cámara ni a las pantallas y no se han ejecutado en un dispositivo Android. Se comprobó que el código Java compila contra interfaces Android; eso no verifica su comportamiento.
+El módulo `offline` contiene la cola SQLite cifrada, el almacén cifrado de plantillas, la comparación de descriptores y sincronizadores HTTPS. Las pruebas pasaron en un emulador Android 15 para cifrado, persistencia, actualizaciones inválidas y revocación simulada; falta probar cámara, servidor HTTPS real y dispositivos físicos. Estos componentes todavía no están conectados a la cámara ni a las pantallas.
 
 Las dos aplicaciones de desarrollo y el paquete de pruebas instrumentadas ya compilan con el SDK de Android. Sus pantallas todavía no son funcionales. La app de nómina todavía no incluye el servidor Node, sus componentes nativos ni la base de datos; la app de checador todavía no identifica rostros ni funciona sin conexión para el usuario.
 
 El servidor actual declara Node.js 22 o posterior y usa Prisma 7, SQLite con módulo nativo y Argon2. La última versión estable publicada por el proyecto original Node.js Mobile es Node 18, por lo que no se puede incorporar directamente como servidor compatible. Existe una compilación no oficial más reciente que debe evaluarse y probarse, junto con sus módulos nativos, antes de usar datos reales.
+
+La API del proyecto incorpora una ruta para entregar plantillas a dispositivos autorizados y la aplicación incluye código para recibirlas. Ninguno de estos cambios está desplegado en producción. La revocación no llega a un dispositivo desconectado hasta que vuelva a comunicarse con el servidor.
