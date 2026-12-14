@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { FaceFrame, readGuide, type FaceGuide } from './face-guide.js';
 
 // Con `auto` toma tres fotos de frente por sí sola; sin `auto`, una sola foto al pulsar el botón.
 export function FaceCapture({ onComplete, onCancel, auto = false }: {
@@ -10,6 +11,8 @@ export function FaceCapture({ onComplete, onCancel, auto = false }: {
   const [step, setStep] = useState(0);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
+  const [guide, setGuide] = useState<FaceGuide>();
+  const [aligned, setAligned] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -76,19 +79,35 @@ export function FaceCapture({ onComplete, onCancel, auto = false }: {
     }
   }
 
+  // Guía con flechas hasta que el rostro queda centrado. Nunca bloquea: tras varios intentos, sigue.
   useEffect(() => {
-    if (!auto || !ready) return;
-    // La primera toma espera un poco más para que la persona se acomode y la cámara ajuste la luz.
-    const timer = window.setTimeout(capture, step ? 1_000 : 2_000);
+    if (!auto || !ready || aligned) return;
+    const controller = new AbortController();
+    let timer = 0;
+    let tries = 0;
+    async function look() {
+      const next = preview.current ? await readGuide(preview.current, controller.signal) : undefined;
+      if (controller.signal.aborted) return;
+      setGuide(next);
+      if (!next || next === 'OK' || ++tries >= 8) setAligned(true);
+      else timer = window.setTimeout(() => void look(), 600);
+    }
+    timer = window.setTimeout(() => void look(), 800);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [auto, ready, aligned]);
+
+  useEffect(() => {
+    if (!auto || !ready || !aligned) return;
+    const timer = window.setTimeout(capture, step ? 1_000 : 500);
     return () => window.clearTimeout(timer);
-  }, [auto, ready, step]);
+  }, [auto, ready, aligned, step]);
 
   return <section className="stack face-capture" aria-label="Captura facial">
     <div className="camera-guide" role="status">
       {auto && <span>Foto {step + 1} de 3</span>}
       <strong>{auto ? 'Mira de frente y no te muevas' : 'Mira de frente a la cámara'}</strong>
     </div>
-    <video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" />
+    <FaceFrame guide={guide}><video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" /></FaceFrame>
     {!ready && !error && <p role="status">Abriendo cámara…</p>}
     {error && <p className="error feedback" role="alert">{error}</p>}
     <div className="toolbar">

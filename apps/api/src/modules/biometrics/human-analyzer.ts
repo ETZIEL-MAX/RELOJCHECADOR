@@ -46,7 +46,7 @@ export interface FaceAnalyzer {
 /** Analiza JPEG locales. Mantiene una sola inferencia en curso porque Human conserva estado por instancia. */
 export class HumanFaceAnalyzer implements FaceAnalyzer {
   private human?: Promise<Human>;
-  private busy = false;
+  private queue: Promise<unknown> = Promise.resolve();
 
   private async init() {
     const entry = resolve(dirname(require.resolve('@vladmandic/human')), 'human.node-wasm.js');
@@ -77,38 +77,39 @@ export class HumanFaceAnalyzer implements FaceAnalyzer {
     return human;
   }
 
-  async analyze(images: Buffer[]): Promise<(FaceSample | null)[]> {
+  // Las peticiones esperan su turno: la guía en pantalla no debe hacer fallar una checada.
+  analyze(images: Buffer[]): Promise<(FaceSample | null)[]> {
+    const result = this.queue.then(() => this.detect(images));
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  private async detect(images: Buffer[]): Promise<(FaceSample | null)[]> {
     if (!images.length || images.length > 5) throw new Error('Número de capturas inválido');
-    if (this.busy) throw new Error('El motor facial está ocupado');
-    this.busy = true;
-    try {
-      this.human ??= this.init().catch((error: unknown) => {
-        delete this.human;
-        throw error;
-      });
-      const human = await this.human;
-      const result: (FaceSample | null)[] = [];
-      for (const image of images) {
-        const pixels = decodeJpeg(image);
-        if (!pixels) {
-          result.push(null);
-          continue;
-        }
-        const tensor = human.tf.tensor3d(pixels.data, [pixels.height, pixels.width, 3], 'int32');
-        try {
-          const { face } = await human.detect(tensor);
-          const match = face.length === 1 ? face[0] : undefined;
-          const embedding = match?.embedding && normalizeEmbedding(match.embedding);
-          result.push(embedding && match?.rotation
-            ? { embedding, yaw: match.rotation.angle.yaw, live: match.live ?? 0, real: match.real ?? 0 } : null);
-        } finally {
-          tensor.dispose();
-        }
+    this.human ??= this.init().catch((error: unknown) => {
+      delete this.human;
+      throw error;
+    });
+    const human = await this.human;
+    const result: (FaceSample | null)[] = [];
+    for (const image of images) {
+      const pixels = decodeJpeg(image);
+      if (!pixels) {
+        result.push(null);
+        continue;
       }
-      return result;
-    } finally {
-      this.busy = false;
+      const tensor = human.tf.tensor3d(pixels.data, [pixels.height, pixels.width, 3], 'int32');
+      try {
+        const { face } = await human.detect(tensor);
+        const match = face.length === 1 ? face[0] : undefined;
+        const embedding = match?.embedding && normalizeEmbedding(match.embedding);
+        result.push(embedding && match?.rotation
+          ? { embedding, yaw: match.rotation.angle.yaw, live: match.live ?? 0, real: match.real ?? 0, box: match.boxRaw } : null);
+      } finally {
+        tensor.dispose();
+      }
     }
+    return result;
   }
 }
 

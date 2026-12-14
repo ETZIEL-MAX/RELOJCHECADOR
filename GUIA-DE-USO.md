@@ -16,7 +16,7 @@ Abre la dirección HTTPS de tu empresa terminada en `/checar`. Pulsa **Usar mi t
 
 No se pide un código de dispositivo en este modo. Necesitas internet y permitir ubicación y cámara. Para personal de varias sucursales, configura sus sucursales permitidas en el expediente. Para personal de campo, revisa la modalidad de trabajo, pues sus reglas de ubicación son diferentes. La ubicación puede ser imprecisa o manipulada; el reconocimiento facial tampoco garantiza por sí solo la presencia.
 
-De forma ocasional, al completar 99 checadas aprobadas, el sistema te pedirá seguir mirando de frente un momento; no hay que mover la cabeza. Si encuentra dos rostros parecidos, mostrará **identidad por confirmar** y enviará la checada a RH; no significa que ya esté aprobada. RH debe revisar la imagen y rechazarla si corresponde a otra persona.
+De forma ocasional, al completar 99 checadas aprobadas, el sistema te pedirá seguir mirando de frente un momento; no hay que mover la cabeza. El rostro ya no manda checadas a revisión de RH. Se aprueba desde 0.55 de parecido; por debajo se pide repetir. Si dos registros se parecen, se toma el más cercano (puede registrarse a la persona equivocada). La cámara muestra un óvalo y flechas para acomodar el rostro. La revisión por GPS sospechoso y por checadas sin conexión no cambió.
 
 ## Checar desde una tablet fija
 

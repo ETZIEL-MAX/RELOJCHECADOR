@@ -5,6 +5,8 @@ export type FaceSample = {
   yaw: number;
   live: number;
   real: number;
+  /** Caja del rostro [x, y, ancho, alto] en proporción de la imagen. */
+  box?: [number, number, number, number];
 };
 
 export type FaceDecision =
@@ -21,7 +23,9 @@ export const defaultFacePolicy = {
 // No sustituyen una prueba de presencia robusta.
 export const quickPresencePolicy = { liveMin: .2, realMin: .25 };
 // Checada de tres tomas (tablet y empleado): solo se mira de frente, sin mover la cabeza.
-export const stationPresencePolicy = { ...defaultFacePolicy, ...quickPresencePolicy, frontalRadians: .25, ambiguousReview: true };
+export const stationPresencePolicy = { ...defaultFacePolicy, ...quickPresencePolicy, frontalRadians: .25,
+  // Sin revisión de RH: aprueba o pide repetir, y entre dos rostros parecidos toma el más cercano.
+  matchMin: .55, reviewMin: .55, marginMin: 0 };
 
 type FacePolicy = typeof defaultFacePolicy;
 
@@ -33,6 +37,27 @@ export function normalizeEmbedding(values: number[]) {
 
 function similarity(a: number[], b: number[]) {
   return Math.max(-1, Math.min(1, a.reduce((sum, value, index) => sum + value * b[index]!, 0)));
+}
+
+export type FaceGuide = 'OK' | 'NONE' | 'CLOSER' | 'BACK' | 'LEFT' | 'RIGHT' | 'UP' | 'DOWN' | 'TURN_LEFT' | 'TURN_RIGHT';
+
+// Las direcciones son las que la persona ve en la vista previa, que está en espejo.
+export function guideFace(sample: FaceSample | null | undefined): FaceGuide {
+  if (!sample) return 'NONE';
+  if (sample.box) {
+    const [x, y, width, height] = sample.box;
+    if (height < .25) return 'CLOSER';
+    if (height > .9) return 'BACK';
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+    if (centerX < .35) return 'LEFT';
+    if (centerX > .65) return 'RIGHT';
+    if (centerY < .3) return 'DOWN';
+    if (centerY > .7) return 'UP';
+  }
+  if (sample.yaw < -.22) return 'TURN_RIGHT';
+  if (sample.yaw > .22) return 'TURN_LEFT';
+  return 'OK';
 }
 
 export function assessEnrollment(frames: (FaceSample | null)[], policy: FacePolicy = defaultFacePolicy) {
@@ -103,7 +128,7 @@ export type FaceIdentification1toN =
 export function identifyFace1toN(
   frames: [FaceSample, FaceSample, FaceSample],
   candidates: ReadonlyArray<FaceCandidate1toN>,
-  policy: FacePolicy & { marginMin?: number; ambiguousReview?: boolean } = defaultFacePolicy,
+  policy: FacePolicy & { marginMin?: number } = defaultFacePolicy,
 ): FaceIdentification1toN {
   const [start, middle, end] = frames;
   const liveness = Math.min(...frames.flatMap(({ live, real }) => [live, real]).map((value) =>
@@ -135,11 +160,7 @@ export function identifyFace1toN(
   if (!top || top.score < policy.reviewMin) return { kind: 'NO_MATCH' };
   const runnerUp = scored[1];
   const marginMin = policy.marginMin ?? 0.08;
-  if (runnerUp && top.score - runnerUp.score < marginMin) {
-    if (!policy.ambiguousReview) return { kind: 'AMBIGUOUS' };
-    return { kind: 'MATCHED', employeeId: top.employeeId, profileId: top.profileId,
-      decision: { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN', score: top.score, liveness } };
-  }
+  if (runnerUp && top.score - runnerUp.score < marginMin) return { kind: 'AMBIGUOUS' };
   return {
     kind: 'MATCHED',
     employeeId: top.employeeId,

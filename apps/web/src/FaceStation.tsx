@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { FaceChallengeSchema, type PunchDto } from '@relochecador/shared';
 import { api, ApiError, temporaryPunchError } from './api.js';
 import { punchLabels, punchReason } from './Checador.js';
+import { FaceFrame, readGuide, type FaceGuide } from './face-guide.js';
 import { currentLocation } from './location.js';
 import {
   clearPunchSync, exportStationPunches, importStationPunches, listStationPunches, removeOfflinePunch,
@@ -199,17 +200,25 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
 }) {
   const preview = useRef<HTMLVideoElement>(null);
   const [message, setMessage] = useState('Abriendo cámara…');
+  const [guide, setGuide] = useState<FaceGuide>();
   useEffect(() => {
     let active = true;
     let camera: MediaStream | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let latestPosition = position;
     let positionAt = Date.now();
+    let tries = 0;
     const controller = new AbortController();
     const delay = (ms: number) => new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); });
     async function scan() {
       const video = preview.current;
       if (!active || !video) return;
+      const next = await readGuide(video, controller.signal);
+      if (!active) return;
+      setGuide(next);
+      // Espera a que el rostro esté centrado, pero nunca bloquea la checada.
+      if (next && next !== 'OK' && ++tries < 8) { timer = setTimeout(() => void scan(), 600); return; }
+      tries = 0;
       if (video.videoWidth && video.videoHeight) {
         const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
         const canvas = document.createElement('canvas');
@@ -272,7 +281,7 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
   }, [onRecognized, position, token]);
   return <main className="camera-screen"><section className="face-capture camera-fullscreen" aria-label="Reconocimiento facial">
     <div className="camera-guide" role="status"><strong>{message}</strong></div>
-    <video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" />
+    <FaceFrame guide={guide}><video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" /></FaceFrame>
     <div className="camera-actions"><button type="button" className="btn" onClick={onCancel}>Cancelar</button></div>
   </section></main>;
 }

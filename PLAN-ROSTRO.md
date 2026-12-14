@@ -45,3 +45,5 @@ Al menos 9 de 10 checadas de la persona registrada pasan al primer intento, y ot
 ## Paso 7 — Pendiente si se necesita seguridad más fuerte
 
 El anti-foto de esta librería no es confiable por sí solo. Para resistir fotos y pantallas hace falta otro modelo de prueba de presencia o revisar por muestreo las fotos en el panel.
+
+Actualización: el rostro ya no manda checadas a revisión de RH. Se aprueba desde 0.55 de parecido; por debajo se pide repetir. Si dos registros se parecen, se toma el más cercano (puede registrarse a la persona equivocada). La cámara muestra un óvalo y flechas para acomodar el rostro. La revisión por GPS sospechoso y por checadas sin conexión no cambió.

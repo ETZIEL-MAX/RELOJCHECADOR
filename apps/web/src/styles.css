@@ -61,11 +61,22 @@ input, select { min-width: 0; max-width: 100%; min-height: 46px; padding: .65rem
 .camera-guide span { font-size: .95rem; }
 .camera-guide strong { font-size: 1.2rem; }
 .face-preview { display: block; width: 100%; max-width: 32rem; aspect-ratio: 4 / 3; object-fit: contain; background: #081715; border-radius: 8px; transform: scaleX(-1); }
+.face-frame { position: relative; width: 100%; max-width: 32rem; }
+.face-oval { position: absolute; top: 50%; left: 50%; height: 74%; aspect-ratio: 3 / 4; transform: translate(-50%, -50%); border: 4px dashed #fff; border-radius: 50%; pointer-events: none; }
+.face-frame.aligned .face-oval { border-style: solid; border-color: #6fdc8c; }
+.face-arrow { position: absolute; font-size: 4.5rem; line-height: 1; color: #ffd84d; text-shadow: 0 0 8px #000; pointer-events: none; }
+.face-arrow.left { left: 2%; top: 42%; }
+.face-arrow.right { right: 2%; top: 42%; }
+.face-arrow.top { top: 2%; left: 50%; transform: translateX(-50%); }
+.face-arrow.bottom { bottom: 14%; left: 50%; transform: translateX(-50%); }
+.face-arrow.center { top: 42%; left: 50%; transform: translateX(-50%); opacity: .7; }
+.face-hint { position: absolute; bottom: .5rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: 95%; padding: .35rem .8rem; border-radius: 999px; background: #081715d9; color: #fff; font-size: 1.15rem; text-align: center; }
 .camera-screen { min-height: 100dvh; background: #081715; color: #fff; }
 .camera-fullscreen { display: grid; min-height: 100dvh; grid-template-rows: auto minmax(0, 1fr) auto; align-items: center; text-align: center; }
 .camera-fullscreen .camera-guide { grid-area: 1 / 1; z-index: 1; padding: max(.9rem, env(safe-area-inset-top)) 1rem .8rem; background: #081715; }
 .camera-fullscreen .camera-guide strong { font-size: clamp(1.2rem, 4vw, 1.8rem); }
 .camera-fullscreen .face-preview { grid-area: 2 / 1; width: 100%; height: min(68dvh, 56rem); max-width: none; aspect-ratio: auto; border-radius: 0; }
+.camera-fullscreen .face-frame { grid-area: 2 / 1; max-width: none; }
 .camera-fullscreen > p { grid-area: 2 / 1; z-index: 1; justify-self: center; margin: 1rem; }
 .camera-actions { grid-area: 3 / 1; display: flex; justify-content: center; flex-wrap: wrap; gap: .65rem; padding: .75rem 1rem max(1rem, env(safe-area-inset-bottom)); }
 .camera-actions .primary { min-height: 52px; min-width: min(13rem, 100%); }

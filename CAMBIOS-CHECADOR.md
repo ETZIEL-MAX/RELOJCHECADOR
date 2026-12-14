@@ -12,3 +12,5 @@ Actualización: `/checar` toma una imagen automáticamente y analiza señales de
 Actualización posterior: el filtro rápido usa umbrales más tolerantes y envía a revisión las coincidencias débiles o ambiguas, con foto de revisión cifrada. Por empleado, cada 100.ª checada aprobable exige un reto de movimiento. La validación ocasional no evita que una suplantación se intente en las demás checadas y necesita pruebas reales.
 
 Actualización: se quitó el giro de cabeza en todas las checadas. `/checador` toma tres fotos de frente por sí solo. Sin el giro, una foto o un video del empleado puede pasar con más facilidad.
+
+Actualización: el rostro ya no manda checadas a revisión de RH. Se aprueba desde 0.55 de parecido; por debajo se pide repetir. Si dos registros se parecen, se toma el más cercano (puede registrarse a la persona equivocada). La cámara muestra un óvalo y flechas para acomodar el rostro. La revisión por GPS sospechoso y por checadas sin conexión no cambió.

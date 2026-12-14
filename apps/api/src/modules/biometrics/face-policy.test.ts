@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { identifyFace1toN, stationPresencePolicy, verifyFace, type FaceSample } from './face-policy.js';
+import { guideFace, identifyFace1toN, stationPresencePolicy, verifyFace, type FaceSample } from './face-policy.js';
 import { assessEnrollment } from './face-policy.js';
 
 function descriptor(match = 1) {
@@ -84,7 +84,7 @@ describe('política de verificación facial', () => {
     expect(identifyFace1toN(observed, [
       { employeeId: 'e1', profileId: 'p1', templates: [descriptor(0.95)] },
       { employeeId: 'e2', profileId: 'p2', templates: [descriptor(0.92)] },
-    ], stationPresencePolicy)).toMatchObject({ kind: 'MATCHED', employeeId: 'e1', decision: { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN' } });
+    ], stationPresencePolicy)).toMatchObject({ kind: 'MATCHED', employeeId: 'e1', decision: { status: 'OK' } });
 
     const review = identifyFace1toN(observed, [{ employeeId: 'e1', profileId: 'p1', templates: [descriptor(.51)] }]);
     expect(review).toMatchObject({ kind: 'MATCHED', decision: { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN' } });
@@ -94,5 +94,26 @@ describe('política de verificación facial', () => {
       [{ employeeId: 'e2', profileId: 'p2', templates: [descriptor(0)] }],
     );
     expect(none).toEqual({ kind: 'NO_MATCH' });
+  });
+});
+
+describe('checada sin revisión de RH', () => {
+  it('aprueba desde 0.55 de parecido y por debajo pide repetir', () => {
+    const observed = [frame(0), frame(0), frame(0)] as [FaceSample, FaceSample, FaceSample];
+    expect(verifyFace(observed, [descriptor(.56)], stationPresencePolicy)).toMatchObject({ status: 'OK' });
+    expect(verifyFace(observed, [descriptor(.54)], stationPresencePolicy)).toMatchObject({ status: 'REJECTED', reason: 'FACE_MISMATCH' });
+  });
+});
+
+describe('guía en pantalla', () => {
+  it('indica hacia dónde mover el rostro según la vista en espejo', () => {
+    const at = (x: number, y: number, size = .5, yaw = 0) =>
+      guideFace(frame(yaw, { box: [x - size / 2, y - size / 2, size, size] }));
+    expect(guideFace(null)).toBe('NONE');
+    expect(at(.5, .5)).toBe('OK');
+    expect(at(.5, .5, .15)).toBe('CLOSER');
+    expect(at(.5, .5, .95)).toBe('BACK');
+    expect([at(.2, .5), at(.8, .5), at(.5, .2), at(.5, .8)]).toEqual(['LEFT', 'RIGHT', 'DOWN', 'UP']);
+    expect([at(.5, .5, .5, -.4), at(.5, .5, .5, .4)]).toEqual(['TURN_RIGHT', 'TURN_LEFT']);
   });
 });

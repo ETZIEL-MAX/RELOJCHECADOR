@@ -21,7 +21,7 @@ import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { localClock, punchTimes, rangeSchema, type PeriodRange } from '../../period-range.js';
 import { hashDeviceToken } from '../auth/device-token.js';
-import { faceModel, identifyFace1toN, quickPresencePolicy, stationPresencePolicy, verifyFace, type FaceDecision, type FaceSample } from '../biometrics/face-policy.js';
+import { faceModel, guideFace, identifyFace1toN, quickPresencePolicy, stationPresencePolicy, verifyFace, type FaceDecision, type FaceSample } from '../biometrics/face-policy.js';
 import type { Biometrics } from '../biometrics/face.routes.js';
 import { buildPunchesWorkbook } from '../reports/excel.js';
 import { evaluatePunchGeofence } from './geofence.js';
@@ -496,6 +496,19 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     return { approved: ids.size };
   });
 
+  // Solo dice hacia dónde mover el rostro; no identifica a nadie ni guarda la imagen.
+  app.post('/punches/face-guide', {
+    bodyLimit: 300_000,
+    config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+    schema: { body: z.object({ photo: z.base64().min(24).max(240_000) }), response: { 200: z.object({ guide: z.string() }) } },
+  }, async (req, reply) => {
+    if (!biometrics) throw app.httpErrors.serviceUnavailable('La biometría no está habilitada');
+    let sample;
+    try { [sample] = await biometrics.analyzer.analyze([Buffer.from(req.body.photo, 'base64')]); }
+    catch { throw app.httpErrors.serviceUnavailable('No se pudo analizar el rostro. Intenta de nuevo.'); }
+    return reply.header('Cache-Control', 'no-store').send({ guide: guideFace(sample) });
+  });
+
   // Análisis facial rápido con una imagen y comprobación pasiva de presencia.
   app.post('/punches/automatic-face', {
     bodyLimit: 300_000,
@@ -536,7 +549,6 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     }).sort((a, b) => b.score - a.score);
     const match = scores[0];
     if (!match || match.score < .55) throw app.httpErrors.conflict('No se encontró un rostro registrado que coincida.');
-    const ambiguous = Boolean(scores[1] && match.score - scores[1].score < .08);
     const count = await db.punch.count({ where: { companyId, employeeId: match.employeeId, status: 'OK' } });
     if (count % 100 === 99) {
       const turn = randomInt(2) ? 'LEFT' : 'RIGHT';
@@ -576,12 +588,12 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           ? [{ ...item, lat: lat.toNumber(), lng: lng.toNumber(), ...(accuracy !== null && { accuracy }) }] : []) });
       if (gps.status === 'REJECTED') throw app.httpErrors.forbidden(gps.reason === 'LOW_GPS_ACCURACY'
         ? 'La ubicación es poco precisa. Activa el GPS y vuelve a intentar.' : 'No se pudo validar la ubicación en la sucursal.');
-      const needsReview = gps.status === 'REVIEW' || match.score < .6 || ambiguous;
+      const needsReview = gps.status === 'REVIEW';
       const reviewPhoto = needsReview ? Uint8Array.from(biometrics.vault.sealReviewPhoto({ companyId, employeeId: employee.id }, photo)) : null;
       const created = await tx.punch.create({ data: { companyId, employeeId: employee.id, branchId: branch.id,
         deviceId: located?.device.id ?? null, type, at: now, lat: req.body.lat, lng: req.body.lng, accuracy: req.body.accuracy,
         distanceM: gps.distanceM, status: needsReview ? 'REVIEW' : 'OK',
-        reason: match.score < .6 || ambiguous ? 'FACE_MATCH_UNCERTAIN' : gps.reason,
+        reason: gps.reason,
         reviewPhoto, faceScore: match.score, livenessScore: Math.min(sample.live, sample.real) } });
       if (located) await tx.device.update({ where: { id: located.device.id }, data: { lastSeenAt: now } });
       await tx.outboxEvent.create({ data: { companyId, type: 'punch.recorded', payload: { punchId: created.id, employeeId: employee.id, status: created.status } } });

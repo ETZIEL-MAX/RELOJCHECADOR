@@ -231,7 +231,7 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       await db.punch.deleteMany({ where: { note: 'test-contador-100' } });
       const weakMatch = await auto({ ...autoPayload, photo: frame(18) });
       expect(weakMatch.statusCode, weakMatch.body).toBe(201);
-      expect(weakMatch.json()).toMatchObject({ status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN', hasReviewPhoto: true });
+      expect(weakMatch.json()).toMatchObject({ status: 'OK', reason: null, hasReviewPhoto: false });
       await db.punch.delete({ where: { id: weakMatch.json<{ id: string }>().id } });
       const secondIdentity = { companyId: company.id, employeeId: employee.id, model: faceModel };
       await db.faceProfile.create({ data: { ...secondIdentity, noticeVersion: 'prueba',
@@ -240,7 +240,7 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
         referencePhoto: Uint8Array.from(vault.sealReference(secondIdentity, jpeg(120))) } });
       const uncertain = await auto(autoPayload);
       expect(uncertain.statusCode, uncertain.body).toBe(201);
-      expect(uncertain.json()).toMatchObject({ status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN', hasReviewPhoto: true });
+      expect(uncertain.json()).toMatchObject({ status: 'OK', reason: null, hasReviewPhoto: false });
       await db.punch.delete({ where: { id: uncertain.json<{ id: string }>().id } });
       await db.faceProfile.delete({ where: { employeeId: employee.id } });
 
