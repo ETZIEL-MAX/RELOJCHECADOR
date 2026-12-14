@@ -25,15 +25,6 @@ async function pose(page: Page, red: number, green = 55) {
   await button.click();
 }
 
-async function automaticPresence(page: Page, green = 55) {
-  const turn = page.getByText(/Gira un poco hacia tu (izquierda|derecha)/);
-  await expect(turn).toBeVisible({ timeout: 15_000 });
-  const red = (await turn.textContent())?.includes('izquierda') ? left : right;
-  await page.evaluate(([r, g]) => window.dispatchEvent(new CustomEvent('camera-pose', { detail: [r, g] })), [red, green]);
-  await expect(page.getByText('Vuelve a mirar de frente.')).toBeVisible({ timeout: 10_000 });
-  await page.evaluate((g) => window.dispatchEvent(new CustomEvent('camera-pose', { detail: [125, g] })), green);
-}
-
 async function capturePunch(page: Page, green = 55) {
   await page.getByRole('button', { name: 'Checar con cámara y GPS' }).click();
   await expect(page.getByText('Mira de frente', { exact: true })).toBeVisible();
@@ -100,8 +91,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.goto('/checar');
   await page.getByRole('button', { name: 'Usar mi teléfono' }).click();
   await page.getByRole('button', { name: 'Abrir cámara' }).click();
-  await automaticPresence(page);
-  await expect(page.getByRole('status')).toContainText('fuera del área permitida', { timeout: 15_000 });
+  await expect(page.getByRole('status')).toContainText('validar la ubicación', { timeout: 15_000 });
   await context.setGeolocation(inside);
   await page.goto('/panel');
 
@@ -251,9 +241,8 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await expect(page.getByLabel('Número de empleado')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Abrir cámara' })).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('test-camera-green', '150'));
-  const firstStationRequest = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/api/v1/punches'));
+  const firstStationRequest = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/api/v1/punches/automatic-face'));
   await page.getByRole('button', { name: 'Abrir cámara' }).click();
-  await automaticPresence(page, 150);
   const firstStation = await firstStationRequest;
   expect(firstStation.status()).toBe(201);
   expect(firstStation.request().postDataJSON()).not.toHaveProperty('employeeNumber');
@@ -262,7 +251,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   const stationReplay = await page.request.post(firstStation.url(), {
     headers: { 'x-device-token': deviceToken }, data: firstStation.request().postDataJSON(),
   });
-  expect(stationReplay.status()).toBe(200);
+  expect(stationReplay.status()).toBe(409);
   await expect(page.getByText('Checada registrada')).toBeVisible();
 
   await page.goto('/panel');

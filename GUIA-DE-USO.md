@@ -12,7 +12,7 @@ La aplicación tiene un panel para administrar empleados, sucursales y checadas,
 
 ## Checar desde un teléfono
 
-Abre la dirección HTTPS de tu empresa terminada en `/checar`. Pulsa **Usar mi teléfono** y después **Abrir cámara**. Permite la ubicación y la cámara, mira de frente y gira un poco la cabeza hacia el lado indicado; después vuelve al frente. Las imágenes se toman automáticamente. El sistema comprueba el rostro, el movimiento y la ubicación. Necesita conexión. Una prueba de presencia reduce el riesgo de fotos y videos, pero no garantiza evitar todas las suplantaciones.
+Abre la dirección HTTPS de tu empresa terminada en `/checar`. Pulsa **Usar mi teléfono** y después **Abrir cámara**. Permite la ubicación y la cámara y mira de frente. La imagen se toma automáticamente; el sistema revisa el rostro, señales de presencia y la ubicación. Necesita conexión. Al usar una sola foto, la comprobación puede equivocarse y aceptar fotos o videos: no garantiza impedir suplantaciones.
 
 No se pide un código de dispositivo en este modo. Necesitas internet y permitir ubicación y cámara. Para personal de varias sucursales, configura sus sucursales permitidas en el expediente. Para personal de campo, revisa la modalidad de trabajo, pues sus reglas de ubicación son diferentes. La ubicación puede ser imprecisa o manipulada; el reconocimiento facial tampoco garantiza por sí solo la presencia.
 
