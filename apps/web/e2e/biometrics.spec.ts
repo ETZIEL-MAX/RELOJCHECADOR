@@ -88,6 +88,19 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await expect(page.getByText('Rostro registrado.')).toBeVisible();
   await page.getByRole('button', { name: 'Cerrar registro facial' }).click();
 
+  await context.setGeolocation(outside);
+  await page.goto('/checar');
+  await page.getByRole('button', { name: 'Usar mi teléfono' }).click();
+  await page.getByRole('button', { name: 'Abrir cámara' }).click();
+  await pose(page, front);
+  const mobileTurn = page.getByText(/Gira el rostro hacia tu (izquierda|derecha)/);
+  await expect(mobileTurn).toBeVisible();
+  await pose(page, (await mobileTurn.textContent())?.includes('izquierda') ? left : right);
+  await pose(page, front);
+  await expect(page.getByRole('status')).toContainText('fuera del área permitida');
+  await context.setGeolocation(inside);
+  await page.goto('/panel');
+
   await openSetting(page, 'Tablets');
   await page.getByLabel('Nombre').fill('Kiosco biométrico');
   await page.getByRole('combobox', { name: /Sucursal/ }).selectOption({ label: 'Matriz' });
@@ -97,6 +110,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await expect(page.getByRole('button', { name: 'Abrir cámara' })).toBeVisible();
   await page.getByText('Opciones de RH').click();
   await page.getByRole('button', { name: 'Desvincular dispositivo' }).click();
+  await page.getByText('Vincular equipo fijo de la sucursal').click();
   await page.getByRole('link', { name: 'Vincular desde el panel' }).click();
   await expect(page.getByRole('heading', { name: 'Tablets y dispositivos' })).toBeVisible();
   await page.getByRole('button', { name: 'Salir' }).click();
@@ -227,6 +241,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await expect(page.getByText('Rostro registrado.')).toBeVisible();
 
   await page.goto('/checar');
+  await page.getByText('Vincular equipo fijo de la sucursal').click();
   await page.getByLabel('Código del dispositivo').fill(deviceToken);
   await page.getByRole('button', { name: 'Vincular dispositivo' }).click();
   await expect(page.getByLabel('Número de empleado')).toHaveCount(0);

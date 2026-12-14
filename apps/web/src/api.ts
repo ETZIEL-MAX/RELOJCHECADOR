@@ -20,7 +20,7 @@ export interface Device {
   active: boolean;
   lastSeenAt: string | null;
 }
-export type PunchCredentials = { token: string } | { deviceToken: string };
+export type PunchCredentials = { token: string } | { deviceToken: string } | { mobileStation: true };
 export const browserSession = 'cookie';
 
 export class ApiError extends Error {
@@ -54,8 +54,9 @@ async function request<T>(path: string, init?: RequestInit & { token?: string | 
 
 const query = (range: PeriodRangeQuery) => new URLSearchParams(range).toString();
 const json = (method: string, body: object, token?: string | null) => ({ method, body: JSON.stringify(body), token });
-const punchAuth = (credentials: PunchCredentials) => 'token' in credentials
-  ? { token: credentials.token } : { headers: { 'x-device-token': credentials.deviceToken } };
+const punchAuth = (credentials: PunchCredentials): { token?: string; headers?: HeadersInit } => 'token' in credentials
+  ? { token: credentials.token } : 'deviceToken' in credentials
+    ? { headers: { 'x-device-token': credentials.deviceToken } } : { headers: { 'x-mobile-station': '1' } };
 
 export const api = {
   login: (email: string, password: string) =>

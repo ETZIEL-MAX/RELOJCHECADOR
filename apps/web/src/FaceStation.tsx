@@ -21,6 +21,7 @@ const messageFor = (error: unknown) => error instanceof Error ? error.message : 
 
 export function FaceStation() {
   const [token, setToken] = useState(() => localStorage.getItem(deviceKey) ?? sessionStorage.getItem(deviceKey) ?? '');
+  const [mobile, setMobile] = useState(false);
   const [pending, setPending] = useState(0);
   const [busy, setBusy] = useState(false);
   const [capture, setCapture] = useState<Capture>();
@@ -127,9 +128,10 @@ export function FaceStation() {
       const at = new Date(performance.timeOrigin + performance.now()).toISOString();
       const [position, challenge] = await Promise.all([
         currentLocation('Permite usar tu ubicación para registrar la checada.'),
-        navigator.onLine ? api.punchChallenge({ deviceToken: token }, undefined, AbortSignal.timeout(5_000))
+        navigator.onLine ? api.punchChallenge(mobile ? { mobileStation: true } : { deviceToken: token }, undefined, AbortSignal.timeout(15_000))
           .catch((failure: unknown) => { if (!temporaryPunchError(failure)) throw failure; return undefined; }) : undefined,
       ]);
+      if (mobile && !challenge) throw new Error('Necesitas conexión a internet para checar desde tu teléfono.');
       const turn = challenge?.turn ?? (crypto.getRandomValues(new Uint8Array(1))[0]! % 2 ? 'LEFT' : 'RIGHT');
       setCapture({ id, at, position, turn, ...(challenge && { challenge }) });
     } catch (failure) {
@@ -145,14 +147,21 @@ export function FaceStation() {
     setCapture(undefined);
     setBusy(true);
     try {
+      if (mobile) {
+        if (!challenge) throw new Error('Inicia nuevamente la cámara.');
+        const receipt = await api.punch({ type: 'IN', automatic: true, lat: position.latitude, lng: position.longitude,
+          accuracy: position.accuracy, offlineId: id, faceProof: { challengeId: challenge.id, frames } }, { mobileStation: true });
+        setResult(receipt);
+        return;
+      }
       await saveStationPunch(token, { input: {
         type: 'IN', automatic: true, lat: position.latitude, lng: position.longitude, accuracy: position.accuracy,
         offlineId: id, offlineCapturedAt: at, offlineFaceProof: { turn, frames },
       }, ...(challenge && { challenge }) });
       setPending((count) => count + 1);
       if (!(await sync())) void schedulePunchSync('station', token).catch(() => undefined);
-    } catch {
-      setError('No se pudo guardar la checada en este dispositivo. Libera espacio y vuelve a intentar.');
+    } catch (failure) {
+      setError(messageFor(failure));
     } finally {
       setBusy(false);
     }
@@ -177,15 +186,17 @@ export function FaceStation() {
     <div className="station-wrap">
       <section className="card station-card stack">
         <h1>Checar con cámara</h1>
-        {!token ? <form className="stack" onSubmit={(event) => void pair(event)}>
-          <p>RH vincula este dispositivo una sola vez.</p>
+        {!token && !mobile ? <div className="stack"><button type="button" className="btn primary" onClick={() => setMobile(true)}>Usar mi teléfono</button>
+          <details><summary>Vincular equipo fijo de la sucursal</summary><form className="stack" onSubmit={(event) => void pair(event)}>
+          <p>RH vincula este equipo una sola vez con el código del dispositivo.</p>
           <label>Código del dispositivo<input type="password" name="token" required autoComplete="off" /></label>
           <button className="btn primary" disabled={busy}>Vincular dispositivo</button>
           {['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
             <Link to="/panel?seccion=tablets">Vincular desde el panel</Link>}
-        </form> : <button type="button" className="btn primary check-button" disabled={busy} onClick={() => void start()}>
+        </form></details></div> : <button type="button" className="btn primary check-button" disabled={busy} onClick={() => void start()}>
             {busy ? 'Preparando checada…' : 'Abrir cámara'}
           </button>}
+        {mobile && !token && <button type="button" className="text-button" onClick={() => setMobile(false)}>Volver</button>}
         {result && <div className={`feedback status-${result.status.toLowerCase()}`} role="status">
           <strong>{result.status === 'OK' ? 'Checada registrada' : result.status === 'REVIEW' ? 'Checada recibida para revisión' : 'Checada rechazada'}</strong>
           <span>{punchLabels[result.type]} · {new Date(result.offlineCapturedAt ?? result.at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}

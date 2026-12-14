@@ -171,6 +171,36 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       expect(replay.json()).toEqual(recorded.json());
       expect(await db.punch.count({ where: { deviceId: device.id } })).toBe(1);
 
+      const mobileHeaders = { 'x-mobile-station': '1' };
+      const mobileChallenge = async () => {
+        const response = await station.inject({ method: 'POST', url: '/api/v1/punches/challenge', headers: mobileHeaders, payload: {} });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json<{ id: string; turn: string }>();
+      };
+      const outsideChallenge = await mobileChallenge();
+      const mobileSend = (data: object) => station.inject({ method: 'POST', url: '/api/v1/punches', headers: mobileHeaders, payload: data });
+      const outside = await mobileSend({ ...location, lat: 20, offlineId: randomUUID(),
+        faceProof: { challengeId: outsideChallenge.id, frames: framesFor(outsideChallenge.turn) } });
+      expect(outside.statusCode, outside.body).toBe(201);
+      expect(outside.json()).toMatchObject({ status: 'REJECTED', reason: 'OUTSIDE_GEOFENCE' });
+      const reused = await mobileSend({ ...location, offlineId: randomUUID(),
+        faceProof: { challengeId: outsideChallenge.id, frames: framesFor(outsideChallenge.turn) } });
+      expect(reused.statusCode).toBe(409);
+      await db.punch.update({ where: { id: recorded.json<{ id: string }>().id }, data: { at: new Date(Date.now() - 180_000) } });
+      const insideChallenge = await mobileChallenge();
+      const inside = await mobileSend({ ...location, offlineId: randomUUID(),
+        faceProof: { challengeId: insideChallenge.id, frames: framesFor(insideChallenge.turn) } });
+      expect(inside.statusCode, inside.body).toBe(201);
+      expect(inside.json()).toMatchObject({ status: 'OK', employeeId: stationEmployee.id });
+      const missingProof = await mobileSend({ ...location, offlineId: randomUUID() });
+      expect(missingProof.statusCode).toBe(400);
+      const failedChallenge = await mobileChallenge();
+      const noTurn = await mobileSend({ ...location, offlineId: randomUUID(),
+        faceProof: { challengeId: failedChallenge.id, frames: [frame(120), frame(120), frame(120)] } });
+      expect(noTurn.statusCode).toBe(400);
+      const anonymous = await station.inject({ method: 'POST', url: '/api/v1/punches/challenge', payload: {} });
+      expect(anonymous.statusCode).toBe(401);
+
       const offlineCapturedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
       const offline = await send({ ...location, offlineId: randomUUID(), offlineCapturedAt,
         offlineFaceProof: { turn: 'LEFT', frames: framesFor('LEFT') } });
@@ -191,7 +221,7 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
     const restored = createPrisma(pathToFileURL(snapshot).href);
     try {
       expect(await restored.company.count()).toBe(1);
-      expect(await restored.punch.count()).toBe(3);
+      expect(await restored.punch.count()).toBe(5);
     } finally { await restored.$disconnect(); }
   } finally {
     await app.close();

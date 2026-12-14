@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const webDir = resolve(here, '..');
 const apiDir = resolve(webDir, '../api');
-const apiPort = 3100;
-const webPort = 5174;
+const apiPort = Number(process.env.E2E_API_PORT ?? 3100);
+const webPort = Number(process.env.E2E_WEB_PORT ?? 5174);
 
 async function waitForHttp(url, process, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;

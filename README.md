@@ -21,7 +21,7 @@ Desde **Empleados → Registro facial**, RH indica la versión del aviso aceptad
 
 ### Checar en el dispositivo
 
-Para habilitar **/checar**, registra el dispositivo en **Configuración → Tablets** y copia el código que muestra el panel. Abre **/checar** en el celular o la computadora de la empresa y vincúlalo una sola vez. Cada empleado pulsa **Abrir cámara**, permite cámara y ubicación y sigue los tres pasos que aparecen sobre la cámara. El rostro identifica al empleado y el historial del día determina el movimiento. **/checador** admite el acceso móvil individual y ofrece los movimientos de comida y visita configurados por RH.
+En **/checar**, elige **Usar mi teléfono** para checar sin código de dispositivo, o registra un equipo fijo en **Configuración → Tablets** y vincúlalo con el código mostrado. El teléfono necesita conexión. Cada empleado pulsa **Abrir cámara**, permite cámara y ubicación y sigue los tres pasos indicados. El rostro identifica al empleado, se comprueba su ubicación según las sucursales y modalidad configuradas, y el historial determina el movimiento. **/checador** también admite el acceso móvil individual y ofrece los movimientos de comida y visita configurados por RH.
 
 La estación conserva las capturas pendientes cifradas en el dispositivo hasta recibir el comprobante del servidor. Con la versión instalada de la PWA, puede abrirse durante un corte después de la primera visita con conexión. En **Opciones de RH** se puede exportar o recuperar un respaldo cifrado de la cola de la estación usando el mismo código de vinculación. **Cola sin conexión** habilita también el registro individual con GPS para revisión. Cada reenvío usa el identificador de la checada original.
 
@@ -73,6 +73,8 @@ Para exponer el servidor físico por HTTPS válido sin abrir puertos `80`/`443` 
 ```sh
 docker compose -f compose.production.yaml --profile tunnel up -d --build --wait
 ```
+
+El dominio debe estar configurado en Cloudflare y el túnel debe dirigir ese nombre a `http://web:80` dentro de la red de Compose. En este modo, el navegador usa `https://tu-subdominio.tudominio.mx`, mientras Caddy recibe HTTP internamente. `CORS_ORIGIN` debe coincidir exactamente con el origen HTTPS público. El token del túnel es una credencial del servidor, no el código de una tablet: no lo incluyas en Git ni lo compartas con los empleados. Si no necesitas publicar Caddy directamente, puedes ajustar `HTTP_BIND=127.0.0.1:8080` y `HTTPS_BIND=127.0.0.1:8443` en el `.env` de Compose para limitar los puertos publicados al propio servidor. Revisa la configuración de red del servidor y prueba el acceso desde un teléfono externo. La puesta en marcha requiere un dominio, cuenta y token de túnel reales; estos no se crean automáticamente.
 
 ### Respaldos
 
