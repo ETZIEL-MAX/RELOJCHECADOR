@@ -19,7 +19,9 @@ export const defaultFacePolicy = {
 };
 
 // El giro es más pequeño que en el flujo original, pero sigue siendo obligatorio y aleatorio.
-export const stationPresencePolicy = { ...defaultFacePolicy, liveMin: .45, realMin: .5, frontalRadians: .25, turnRadians: .16 };
+export const stationPresencePolicy = { ...defaultFacePolicy, liveMin: .45, realMin: .5, frontalRadians: .25, turnRadians: .16, ambiguousReview: true };
+// En el modo rápido se usan umbrales menores; no sustituyen una prueba de presencia robusta.
+export const quickPresencePolicy = { liveMin: .2, realMin: .25 };
 
 type FacePolicy = typeof defaultFacePolicy;
 
@@ -104,7 +106,7 @@ export function identifyFace1toN(
   frames: [FaceSample, FaceSample, FaceSample],
   candidates: ReadonlyArray<FaceCandidate1toN>,
   turn: FaceTurn,
-  policy: FacePolicy & { marginMin?: number } = defaultFacePolicy,
+  policy: FacePolicy & { marginMin?: number; ambiguousReview?: boolean } = defaultFacePolicy,
 ): FaceIdentification1toN {
   const [start, challenge, end] = frames;
   const liveness = Math.min(...frames.flatMap(({ live, real }) => [live, real]).map((value) =>
@@ -138,7 +140,11 @@ export function identifyFace1toN(
   if (!top || top.score < policy.reviewMin) return { kind: 'NO_MATCH' };
   const second = scored[1];
   const marginMin = policy.marginMin ?? 0.08;
-  if (second && top.score - second.score < marginMin) return { kind: 'AMBIGUOUS' };
+  if (second && top.score - second.score < marginMin) {
+    if (!policy.ambiguousReview) return { kind: 'AMBIGUOUS' };
+    return { kind: 'MATCHED', employeeId: top.employeeId, profileId: top.profileId,
+      decision: { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN', score: top.score, liveness } };
+  }
   return {
     kind: 'MATCHED',
     employeeId: top.employeeId,

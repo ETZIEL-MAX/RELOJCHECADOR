@@ -568,6 +568,8 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
       },
     },
     punch: {
+      count: async ({ where }: { where: { companyId: string; employeeId: string; status: string } }) =>
+        punches.filter((row) => row.companyId === where.companyId && row.employeeId === where.employeeId && row.status === where.status).length,
       findFirst: async ({ where }: { where: { id: string; companyId: string } }) =>
         punches.find((row) => row.id === where.id && row.companyId === where.companyId) ?? null,
       findUnique: async ({ where }: { where:

@@ -8,3 +8,5 @@
 Este cambio no reemplaza la configuración y validación de producción. El análisis facial se sigue haciendo en el servidor; el modo móvil es accesible sin iniciar sesión y depende de las verificaciones biométricas, geográficas y los límites de solicitudes. La posición del cliente puede ser manipulada. Prueba con dispositivos reales y la configuración de cada sucursal antes de utilizarlo para asistencia real.
 
 Actualización: `/checar` toma una imagen automáticamente y analiza señales de presencia sin pedir movimiento; no crea nuevas checadas sin conexión. Una imagen puede ser suplantada mediante foto o video. Se conserva la validación de ubicación y el límite de solicitudes. El registro facial por cámara usa una foto. Se añadió información de privacidad y ayudas en configuración, y MFA dejó de ser obligatorio por defecto.
+
+Actualización posterior: el filtro rápido usa umbrales más tolerantes y envía a revisión las coincidencias débiles o ambiguas, con foto de revisión cifrada. Por empleado, cada 100.ª checada aprobable exige un reto de movimiento. La validación ocasional no evita que una suplantación se intente en las demás checadas y necesita pruebas reales.

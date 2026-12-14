@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import type { PunchDto } from '@relochecador/shared';
+import { FaceChallengeSchema, type PunchDto } from '@relochecador/shared';
 import { api, ApiError, temporaryPunchError } from './api.js';
 import { punchLabels, punchReason } from './Checador.js';
 import { currentLocation } from './location.js';
@@ -156,7 +156,7 @@ export function FaceStation() {
         {result && <div className={`feedback status-${result.status.toLowerCase()}`} role="status">
           <strong>{result.status === 'OK' ? 'Checada registrada' : result.status === 'REVIEW' ? 'Checada recibida para revisión' : 'Checada rechazada'}</strong>
           <span>{punchLabels[result.type]} · {new Date(result.offlineCapturedAt ?? result.at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
-            {result.employeeName ? ` · ${result.employeeName}` : ''}</span>
+            {result.reason === 'FACE_MATCH_UNCERTAIN' ? ' · Identidad por confirmar' : result.employeeName ? ` · ${result.employeeName}` : ''}</span>
           {result.reason && <span>{punchReason(result.reason)}</span>}
         </div>}
         {pending > 0 && <p className="feedback status-review" role="status">
@@ -206,6 +206,7 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
     let latestPosition = position;
     let positionAt = Date.now();
     const controller = new AbortController();
+    const delay = (ms: number) => new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); });
     async function scan() {
       const video = preview.current;
       if (!active || !video) return;
@@ -230,6 +231,28 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
             const result = await response.json();
             if (!active) return;
             if (response.ok) { onRecognized(result as PunchDto); return; }
+            if (response.status === 428) {
+              const challenge = FaceChallengeSchema.parse(result.challenge);
+              setMessage(challenge.turn === 'LEFT' ? 'Gira un poco hacia tu izquierda.' : 'Gira un poco hacia tu derecha.');
+              await delay(3500); if (!active) return;
+              context.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const turned = [.82, .62, .48].map((quality) => canvas.toDataURL('image/jpeg', quality).split(',')[1])
+                .find((image) => image && image.length <= 240_000);
+              if (!turned) throw new Error('No se pudo tomar la imagen.');
+              setMessage('Vuelve a mirar de frente.');
+              await delay(2500); if (!active) return;
+              context.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const front = [.82, .62, .48].map((quality) => canvas.toDataURL('image/jpeg', quality).split(',')[1])
+                .find((image) => image && image.length <= 240_000);
+              if (!front) throw new Error('No se pudo tomar la imagen.');
+              latestPosition = await currentLocation('Permite usar tu ubicación para registrar la checada.');
+              if (!active) return;
+              const credentials = token ? { deviceToken: token } : { mobileStation: true as const };
+              const receipt = await api.punch({ type: 'IN', automatic: true, lat: latestPosition.latitude, lng: latestPosition.longitude,
+                accuracy: latestPosition.accuracy, offlineId: crypto.randomUUID(), faceProof: { challengeId: challenge.id, frames: [photo, turned, front] } }, credentials, controller.signal);
+              if (active) onRecognized(receipt);
+              return;
+            }
             setMessage(result.message ?? 'Mira de frente y acércate a la cámara.');
           } catch (failure) { if (active) setMessage(messageFor(failure)); }
         }

@@ -76,6 +76,10 @@ describe('política de verificación facial', () => {
       'LEFT',
     );
     expect(close).toEqual({ kind: 'AMBIGUOUS' });
+    expect(identifyFace1toN(observed, [
+      { employeeId: 'e1', profileId: 'p1', templates: [descriptor(0.95)] },
+      { employeeId: 'e2', profileId: 'p2', templates: [descriptor(0.92)] },
+    ], 'LEFT', stationPresencePolicy)).toMatchObject({ kind: 'MATCHED', employeeId: 'e1', decision: { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN' } });
 
     const review = identifyFace1toN(observed, [{ employeeId: 'e1', profileId: 'p1', templates: [descriptor(.51)] }], 'LEFT');
     expect(review).toMatchObject({ kind: 'MATCHED', decision: { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN' } });

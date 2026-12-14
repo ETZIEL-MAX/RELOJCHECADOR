@@ -87,6 +87,23 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await expect(page.getByText('Rostro registrado.')).toBeVisible();
   await page.getByRole('button', { name: 'Cerrar registro facial' }).click();
 
+  await page.route('**/api/v1/punches/automatic-face', async (route) => route.fulfill({ status: 428, json: {
+    message: 'Sigue la indicación', challenge: { id: crypto.randomUUID(), turn: 'LEFT', expiresAt: new Date(Date.now() + 90_000).toISOString() },
+  } }));
+  await page.route('**/api/v1/punches', async (route) => route.fulfill({ status: 201, json: {
+    id: crypto.randomUUID(), status: 'OK', type: 'IN', at: new Date().toISOString(), employeeName: 'Ana', reason: null,
+  } }));
+  await page.goto('/checar');
+  await page.getByRole('button', { name: 'Usar mi teléfono' }).click();
+  await page.getByRole('button', { name: 'Abrir cámara' }).click();
+  await expect(page.getByText('Gira un poco hacia tu izquierda.')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('camera-pose', { detail: [20, 55] })));
+  await expect(page.getByText('Vuelve a mirar de frente.')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('camera-pose', { detail: [125, 55] })));
+  await expect(page.getByText('Checada registrada')).toBeVisible();
+  await page.unroute('**/api/v1/punches/automatic-face');
+  await page.unroute('**/api/v1/punches');
+
   await context.setGeolocation(outside);
   await page.goto('/checar');
   await page.getByRole('button', { name: 'Usar mi teléfono' }).click();

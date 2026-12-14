@@ -148,7 +148,8 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       vault, analyzer: { async analyze(frames) {
         return frames.map((image) => {
           const red = decode(image).data[0]!;
-          return { embedding: red < 10 ? [0, 1, ...Array<number>(1022).fill(0)] : embedding,
+          const weak = [.57, Math.sqrt(1 - .57 ** 2), ...Array<number>(1022).fill(0)];
+          return { embedding: red < 10 ? [0, 1, ...Array<number>(1022).fill(0)] : red >= 16 && red < 20 ? weak : embedding,
             live: red >= 10 && red < 16 ? .1 : .95, real: .95, yaw: red < 80 ? -.35 : red > 175 ? .35 : 0 };
         });
       } },
@@ -214,6 +215,34 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       expect(autoResult.statusCode, autoResult.body).toBe(201);
       expect(autoResult.json()).toMatchObject({ status: 'OK', employeeId: stationEmployee.id });
       expect((await auto(autoPayload)).statusCode).toBe(409);
+      const beforeHundred = await db.punch.count({ where: { companyId: company.id, employeeId: stationEmployee.id, status: 'OK' } });
+      const historical = Array.from({ length: 99 - beforeHundred }, () => ({ companyId: company.id, employeeId: stationEmployee.id,
+        branchId: branch.id, type: 'IN' as const, status: 'OK' as const, at: new Date(Date.now() - 86400_000), note: 'test-contador-100' }));
+      await db.punch.createMany({ data: historical });
+      await db.punch.update({ where: { id: autoResult.json<{ id: string }>().id }, data: { at: new Date(Date.now() - 180_000) } });
+      const hundredth = await auto(autoPayload);
+      expect(hundredth.statusCode, hundredth.body).toBe(428);
+      const hundredChallenge = hundredth.json<{ challenge: { id: string; turn: string } }>().challenge;
+      const completedHundred = await mobileSend({ ...location, offlineId: randomUUID(),
+        faceProof: { challengeId: hundredChallenge.id, frames: framesFor(hundredChallenge.turn) } });
+      expect(completedHundred.statusCode, completedHundred.body).toBe(201);
+      expect(completedHundred.json()).toMatchObject({ status: 'OK', employeeId: stationEmployee.id });
+      await db.punch.delete({ where: { id: completedHundred.json<{ id: string }>().id } });
+      await db.punch.deleteMany({ where: { note: 'test-contador-100' } });
+      const weakMatch = await auto({ ...autoPayload, photo: frame(18) });
+      expect(weakMatch.statusCode, weakMatch.body).toBe(201);
+      expect(weakMatch.json()).toMatchObject({ status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN', hasReviewPhoto: true });
+      await db.punch.delete({ where: { id: weakMatch.json<{ id: string }>().id } });
+      const secondIdentity = { companyId: company.id, employeeId: employee.id, model: faceModel };
+      await db.faceProfile.create({ data: { ...secondIdentity, noticeVersion: 'prueba',
+        enrolledBy: (await db.user.findUniqueOrThrow({ where: { email: 'rh@demo.test' } })).id,
+        sealed: Uint8Array.from(vault.seal(secondIdentity, [embedding])),
+        referencePhoto: Uint8Array.from(vault.sealReference(secondIdentity, jpeg(120))) } });
+      const uncertain = await auto(autoPayload);
+      expect(uncertain.statusCode, uncertain.body).toBe(201);
+      expect(uncertain.json()).toMatchObject({ status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN', hasReviewPhoto: true });
+      await db.punch.delete({ where: { id: uncertain.json<{ id: string }>().id } });
+      await db.faceProfile.delete({ where: { employeeId: employee.id } });
 
       const offlineCapturedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
       const offline = await send({ ...location, offlineId: randomUUID(), offlineCapturedAt,
@@ -247,4 +276,4 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
     }
     await rmdir(directory);
   }
-}, 20_000);
+}, 45_000);

@@ -21,7 +21,7 @@ import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { localClock, punchTimes, rangeSchema, type PeriodRange } from '../../period-range.js';
 import { hashDeviceToken } from '../auth/device-token.js';
-import { faceModel, identifyFace1toN, stationPresencePolicy, verifyFace, type FaceDecision } from '../biometrics/face-policy.js';
+import { faceModel, identifyFace1toN, quickPresencePolicy, stationPresencePolicy, verifyFace, type FaceDecision } from '../biometrics/face-policy.js';
 import type { Biometrics } from '../biometrics/face.routes.js';
 import { buildPunchesWorkbook } from '../reports/excel.js';
 import { evaluatePunchGeofence } from './geofence.js';
@@ -497,7 +497,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     bodyLimit: 300_000,
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     schema: { body: z.object({ photo: z.base64().min(24).max(240_000), lat: z.number().min(-90).max(90),
-      lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100_000) }), response: { 201: PunchSchema } },
+      lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100_000) }),
+      response: { 201: PunchSchema, 428: z.object({ message: z.string(), challenge: FaceChallengeSchema }) } },
   }, async (req, reply) => {
     if (!biometrics) throw app.httpErrors.serviceUnavailable('La biometría no está habilitada');
     const token = req.headers['x-device-token'];
@@ -508,11 +509,12 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     const companyId = located?.device.companyId ?? company?.id;
     if (!companyId) throw app.httpErrors.notFound('Empresa no disponible');
     let sample;
-    try { [sample] = await biometrics.analyzer.analyze([Buffer.from(req.body.photo, 'base64')]); }
+    const photo = Buffer.from(req.body.photo, 'base64');
+    try { [sample] = await biometrics.analyzer.analyze([photo]); }
     catch { throw app.httpErrors.serviceUnavailable('No se pudo analizar el rostro. Intenta de nuevo.'); }
     if (!sample) throw app.httpErrors.badRequest('No se detectó un rostro. Mira de frente y acércate.');
     if (![sample.live, sample.real].every((value) => Number.isFinite(value) && value >= 0 && value <= 1) ||
-        sample.live < stationPresencePolicy.liveMin || sample.real < stationPresencePolicy.realMin) {
+        sample.live < quickPresencePolicy.liveMin || sample.real < quickPresencePolicy.realMin) {
       throw app.httpErrors.badRequest('No se pudo confirmar la presencia. Mira de frente con buena luz e intenta otra vez.');
     }
     const [employees, profiles] = await Promise.all([
@@ -528,8 +530,19 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       } catch { return []; }
     }).sort((a, b) => b.score - a.score);
     const match = scores[0];
-    if (!match || match.score < .6) throw app.httpErrors.conflict('No se encontró un rostro registrado que coincida.');
-    if (scores[1] && match.score - scores[1].score < .08) throw app.httpErrors.conflict('Hay rostros similares. Pide ayuda a RH.');
+    if (!match || match.score < .55) throw app.httpErrors.conflict('No se encontró un rostro registrado que coincida.');
+    const ambiguous = Boolean(scores[1] && match.score - scores[1].score < .08);
+    const count = await db.punch.count({ where: { companyId, employeeId: match.employeeId, status: 'OK' } });
+    if (count % 100 === 99) {
+      const turn = randomInt(2) ? 'LEFT' : 'RIGHT';
+      const expiresAt = new Date(Date.now() + 90_000);
+      const subject = located?.subject ?? `mobile:${companyId}`;
+      const challenge = await db.faceChallenge.create({ data: { companyId, employeeId: null, profileId: null, subject, turn, expiresAt } });
+      return reply.code(428).header('Cache-Control', 'no-store').send({
+        message: 'Para esta checada, sigue la indicación de movimiento.',
+        challenge: { id: challenge.id, turn, expiresAt: expiresAt.toISOString() },
+      });
+    }
     const row = await db.$transaction(async (tx) => {
       const employee = await tx.employee.findFirst({ where: { id: match.employeeId, companyId, active: true }, include: { branch: true } });
       const profile = await tx.faceProfile.findUnique({ where: { companyId, employeeId: match.employeeId }, select: { id: true } });
@@ -558,9 +571,13 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           ? [{ ...item, lat: lat.toNumber(), lng: lng.toNumber(), ...(accuracy !== null && { accuracy }) }] : []) });
       if (gps.status === 'REJECTED') throw app.httpErrors.forbidden(gps.reason === 'LOW_GPS_ACCURACY'
         ? 'La ubicación es poco precisa. Activa el GPS y vuelve a intentar.' : 'No se pudo validar la ubicación en la sucursal.');
+      const needsReview = gps.status === 'REVIEW' || match.score < .6 || ambiguous;
+      const reviewPhoto = needsReview ? Uint8Array.from(biometrics.vault.sealReviewPhoto({ companyId, employeeId: employee.id }, photo)) : null;
       const created = await tx.punch.create({ data: { companyId, employeeId: employee.id, branchId: branch.id,
         deviceId: located?.device.id ?? null, type, at: now, lat: req.body.lat, lng: req.body.lng, accuracy: req.body.accuracy,
-        distanceM: gps.distanceM, status: gps.status, reason: gps.reason, faceScore: match.score, livenessScore: Math.min(sample.live, sample.real) } });
+        distanceM: gps.distanceM, status: needsReview ? 'REVIEW' : 'OK',
+        reason: match.score < .6 || ambiguous ? 'FACE_MATCH_UNCERTAIN' : gps.reason,
+        reviewPhoto, faceScore: match.score, livenessScore: Math.min(sample.live, sample.real) } });
       if (located) await tx.device.update({ where: { id: located.device.id }, data: { lastSeenAt: now } });
       await tx.outboxEvent.create({ data: { companyId, type: 'punch.recorded', payload: { punchId: created.id, employeeId: employee.id, status: created.status } } });
       return { ...formatPunch(created), employeeName: employee.name, employeeNumber: employee.number, branchName: branch.name };
