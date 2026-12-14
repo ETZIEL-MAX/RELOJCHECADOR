@@ -12,7 +12,7 @@ const config = loadConfig({
   HOST: '127.0.0.1',
   PORT: '3003',
   DATABASE_URL: 'file:./data/pruebas-sin-verificacion.sqlite',
-  CORS_ORIGIN: 'http://127.0.0.2:5177',
+  CORS_ORIGIN: ['http://127.0.0.2:5177', process.env.TEST_WIFI_ORIGIN].filter(Boolean).join(','),
   JWT_SECRET: randomBytes(32).toString('base64url'),
 });
 const db = createPrisma(config.DATABASE_URL);

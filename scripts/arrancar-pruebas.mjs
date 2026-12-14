@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { networkInterfaces } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +12,8 @@ const pnpm = process.env.npm_execpath;
 if (!pnpm) throw new Error('Ejecuta pnpm dev:pruebas desde el repositorio');
 
 const password = 'Prueba-Local-5177';
+const wifiAddress = Object.values(networkInterfaces()).flat().find((item) =>
+  item?.family === 'IPv4' && !item.internal && item.address.startsWith('192.168.'))?.address;
 const env = {
   ...process.env,
   NODE_ENV: 'development',
@@ -22,6 +25,7 @@ const env = {
   VITE_API_ORIGIN: 'http://127.0.0.1:3003',
   VITE_STATION_DEMO: '1',
   VITE_STATION_DEMO_PASSWORD: password,
+  TEST_WIFI_ORIGIN: wifiAddress ? `http://${wifiAddress}:5177` : '',
 };
 
 function setup(args) {
@@ -80,4 +84,5 @@ if (!ready) {
   stop();
   throw new Error('La API de pruebas no arrancó');
 }
-launch(web, ['./node_modules/vite/bin/vite.js', '--host', '127.0.0.2', '--port', '5177', '--strictPort']);
+launch(web, ['./node_modules/vite/bin/vite.js', '--host', '0.0.0.0', '--port', '5177', '--strictPort']);
+if (wifiAddress) console.log(`Celular en la misma red: http://${wifiAddress}:5177/checar`);
