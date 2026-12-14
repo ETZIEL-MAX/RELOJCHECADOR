@@ -286,11 +286,12 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       await db.punch.delete({ where: { id: uncertain.json<{ id: string }>().id } });
       await db.faceProfile.delete({ where: { employeeId: employee.id } });
 
+      await db.companySettings.upsert({ where: { companyId: company.id }, create: { companyId: company.id, optionalModules: { fakeGpsHeuristics: true } }, update: { optionalModules: { fakeGpsHeuristics: true } } });
       const offlineCapturedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
-      const offline = await send({ ...location, offlineId: randomUUID(), offlineCapturedAt,
+      const offline = await send({ ...location, accuracy: 0, offlineId: randomUUID(), offlineCapturedAt,
         offlineFaceProof: { turn: 'LEFT', frames: framesFor('LEFT') } });
       expect(offline.statusCode, offline.body).toBe(201);
-      expect(offline.json()).toMatchObject({ status: 'REVIEW', offlineCapturedAt, hasReviewPhoto: true });
+      expect(offline.json()).toMatchObject({ status: 'REVIEW', reason: 'SUSPICIOUS_GPS', offlineCapturedAt, hasReviewPhoto: true });
       const offlineId = offline.json<{ id: string }>().id;
       expect((await db.punch.findUniqueOrThrow({ where: { id: offlineId } })).reviewPhoto).toBeNull();
       const evidence = await station.inject({ url: `/api/v1/punches/${offlineId}/evidence`, headers: { authorization: `Bearer ${accessToken}` } });
@@ -304,11 +305,11 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
         expect(afterRestart.json()).toMatchObject({ reviewPhoto: null });
       } finally { await restarted.close(); }
       const approve = await station.inject({
-        method: 'PATCH', url: '/api/v1/punches/offline-review', headers: { authorization: `Bearer ${accessToken}` },
-        payload: { ids: [offline.json<{ id: string }>().id], note: 'Validada en la estación' },
+        method: 'PATCH', url: `/api/v1/punches/${offlineId}/review`, headers: { authorization: `Bearer ${accessToken}` },
+        payload: { status: 'OK', note: 'Ubicación validada en la estación' },
       });
       expect(approve.statusCode, approve.body).toBe(200);
-      expect(approve.json()).toEqual({ approved: 1 });
+      expect(approve.json()).toMatchObject({ status: 'OK' });
     } finally {
       await station.close();
     }

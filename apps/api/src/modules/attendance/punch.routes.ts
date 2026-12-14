@@ -935,17 +935,17 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           }
           let result = { ...gps, faceScore: null as number | null, livenessScore: null as number | null };
           if (gps.status !== 'REJECTED') {
-            if (offlineCapturedAt) {
-              const reason = face?.result.status === 'REVIEW' ? face.result.reason : gps.reason ?? 'OFFLINE_SYNC';
-              result = { ...result, status: 'REVIEW', reason,
-                faceScore: face?.result.score ?? null, livenessScore: face?.result.liveness ?? null };
+            if (offlineCapturedAt && face) {
+              result = { ...result, status: face.result.status === 'OK' ? gps.status : 'REJECTED',
+                reason: face.result.status === 'OK' ? gps.reason : face.result.reason,
+                faceScore: face.result.score, livenessScore: face.result.liveness };
             } else if (biometrics) {
               if (!face) {
                 throw app.httpErrors.conflict('La identidad cambió o aún no está verificada. Inicia otro reto facial');
               }
               result = {
                 distanceM: gps.distanceM,
-                status: gps.status === 'REVIEW' && face.result.status === 'OK' ? 'REVIEW' : face.result.status,
+                status: face.result.status === 'OK' ? gps.status : 'REJECTED',
                 reason: gps.status === 'REVIEW' && face.result.status === 'OK' ? gps.reason : face.result.reason,
                 faceScore: face.result.score,
                 livenessScore: face.result.liveness,
