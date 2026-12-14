@@ -378,6 +378,23 @@ function Incidents({ token, range, hr }: RangeProps & { hr: boolean }) {
   </section>;
 }
 
+function AttendanceSummary({ token, range }: RangeProps) {
+  const data = useRows((signal) => api.punches(token, range, signal));
+  const rows = data.value ?? [];
+  const locationReasons = new Set(['OFFLINE_LOCATION_UNAVAILABLE', 'SUSPICIOUS_GPS', 'INVALID_LOCATION', 'LOW_GPS_ACCURACY', 'OUTSIDE_GEOFENCE', 'OUTSIDE_CLIENT_GEOFENCE', 'IMPOSSIBLE_JUMP']);
+  return <section className="inline-form stack" aria-label="Resumen de asistencia">
+    <h3>Resumen de asistencia</h3>
+    <p className="muted">Del {range.start} al {range.end}. Estos números son checadas, no faltas ni pagos calculados.</p>
+    <Feedback error={data.error} />
+    {!data.value && !data.error && <p role="status">Cargando asistencia…</p>}
+    {data.value && <div className="toolbar">
+      <p><strong>{rows.length}</strong> checadas</p>
+      <p><strong>{new Set(rows.map((row) => row.employeeId)).size}</strong> personas con checadas</p>
+      <p><strong>{rows.filter((row) => row.reason && locationReasons.has(row.reason)).length}</strong> con problemas de ubicación</p>
+    </div>}
+  </section>;
+}
+
 function Payroll({ token, range, openIncidents }: RangeProps & { openIncidents: () => void }) {
   const action = useAction();
   const periods = useRows((signal) => api.periods(token, range, signal));
@@ -400,6 +417,7 @@ function Payroll({ token, range, openIncidents }: RangeProps & { openIncidents: 
       <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.download(token, 'prenomina', range))}>Descargar borrador Excel</button>
     </div></div>
     <Feedback error={action.error || periods.error || settings.error} message={action.message} />
+    <AttendanceSummary token={token} range={range} />
     <div className="toolbar period">
       <label>Periodicidad del cierre<select value={frequency} disabled={action.pending || showFiscal} onChange={(event) => {
         setFrequency(event.target.value === 'BIWEEKLY' ? 'BIWEEKLY' : 'WEEKLY');
