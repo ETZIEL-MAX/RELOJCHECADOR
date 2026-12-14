@@ -139,3 +139,8 @@ td .btn { padding: .55rem .7rem; white-space: nowrap; }
 }
 .mfa-key { overflow-wrap: anywhere; user-select: all; }
 .recovery-codes { display: grid; gap: .35rem; padding-inline-start: 1.5rem; }
+.settings-help { margin: 1rem 0; padding: .85rem 1rem; border: 1px solid #bbd2e2; border-radius: .75rem; background: #f3f8fb; color: #163b52; }
+.settings-help summary { cursor: pointer; font-weight: 700; display: flex; align-items: center; gap: .55rem; }
+.settings-help summary:focus-visible { outline: 3px solid #216c98; outline-offset: 4px; }
+.settings-help-icon { display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #216c98; color: white; font-family: Georgia, serif; font-weight: 700; flex: none; }
+.settings-help p { margin: .7rem 0 0; line-height: 1.5; }

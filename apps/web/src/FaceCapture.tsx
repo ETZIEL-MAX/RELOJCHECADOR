@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
-export function FaceCapture({ poses, onComplete, onCancel, fullscreen = false }: {
+export function FaceCapture({ poses, onComplete, onCancel, fullscreen = false, single = false }: {
   poses: readonly [string, string, string]; onComplete: (frames: [string, string, string]) => void; onCancel: () => void;
-  fullscreen?: boolean;
+  fullscreen?: boolean; single?: boolean;
 }) {
   const preview = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | undefined>(undefined);
@@ -66,11 +66,11 @@ export function FaceCapture({ poses, onComplete, onCancel, fullscreen = false }:
     setError('');
     frames.current.push(jpeg);
     const [first, second, third] = frames.current;
-    if (first && second && third) {
+    if (first && (single || (second && third))) {
       setReady(false);
       stream.current?.getTracks().forEach((track) => track.stop());
       frames.current = [];
-      onComplete([first, second, third]);
+      onComplete([first, second ?? first, third ?? first]);
     } else {
       setStep(frames.current.length);
     }
@@ -78,8 +78,8 @@ export function FaceCapture({ poses, onComplete, onCancel, fullscreen = false }:
 
   return <section className={fullscreen ? 'face-capture camera-fullscreen' : 'stack face-capture'} aria-label="Captura facial">
     <div className="camera-guide" role="status">
-      <span>Foto {step + 1} de {poses.length}</span>
-      <strong>{poses[step]}</strong>
+      {!single && <span>Foto {step + 1} de {poses.length}</span>}
+      <strong>{single ? 'Mira de frente a la cámara' : poses[step]}</strong>
     </div>
     <video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" />
     {!ready && !error && <p role="status">Abriendo cámara…</p>}

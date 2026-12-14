@@ -419,6 +419,7 @@ export function Checador() {
                 <details className="form-disclosure">
                   <summary>Aviso de privacidad y protección de datos</summary>
                   <div className="stack">
+                    <Link to="/privacidad" target="_blank" rel="noreferrer">Leer información de privacidad</Link>
                     <p className="muted">
                       Tu ubicación GPS se consulta únicamente al pulsar Checar (sin rastreo continuo). Las capturas faciales se verifican en memoria RAM y se descartan al instante; solo se conserva 1 referencia cifrada (AES-256-GCM) y evidencia temporal cifrada si una checada pasa a revisión de RH.
                     </p>

@@ -1,22 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import type { FaceChallenge, PunchDto } from '@relochecador/shared';
+import type { PunchDto } from '@relochecador/shared';
 import { api, ApiError, temporaryPunchError } from './api.js';
 import { punchLabels, punchReason } from './Checador.js';
-import { FaceCapture } from './FaceCapture.js';
 import { currentLocation } from './location.js';
 import {
   clearPunchSync, exportStationPunches, importStationPunches, listStationPunches, removeOfflinePunch,
-  saveStationPunch, schedulePunchSync, sendStationPunch, stationDeviceKey as deviceKey,
+  schedulePunchSync, sendStationPunch, stationDeviceKey as deviceKey,
 } from './offline-punches.js';
 
-type Capture = {
-  id: string;
-  at: string;
-  position: GeolocationCoordinates;
-  turn: FaceChallenge['turn'];
-  challenge?: FaceChallenge;
-};
 const messageFor = (error: unknown) => error instanceof Error ? error.message : 'No se pudo completar la checada.';
 
 export function FaceStation() {
@@ -24,7 +16,7 @@ export function FaceStation() {
   const [mobile, setMobile] = useState(false);
   const [pending, setPending] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [capture, setCapture] = useState<Capture>();
+  const [capture, setCapture] = useState<GeolocationCoordinates>();
   const [result, setResult] = useState<PunchDto>();
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -124,42 +116,8 @@ export function FaceStation() {
     setError('');
     setMessage('');
     try {
-      const id = crypto.randomUUID();
-      const at = new Date(performance.timeOrigin + performance.now()).toISOString();
-      const [position, challenge] = await Promise.all([
-        currentLocation('Permite usar tu ubicación para registrar la checada.'),
-        navigator.onLine ? api.punchChallenge(mobile ? { mobileStation: true } : { deviceToken: token }, undefined, AbortSignal.timeout(15_000))
-          .catch((failure: unknown) => { if (!temporaryPunchError(failure)) throw failure; return undefined; }) : undefined,
-      ]);
-      if (mobile && !challenge) throw new Error('Necesitas conexión a internet para checar desde tu teléfono.');
-      const turn = challenge?.turn ?? (crypto.getRandomValues(new Uint8Array(1))[0]! % 2 ? 'LEFT' : 'RIGHT');
-      setCapture({ id, at, position, turn, ...(challenge && { challenge }) });
-    } catch (failure) {
-      setError(messageFor(failure));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function finish(frames: [string, string, string]) {
-    if (!capture) return;
-    const { id, at, position, turn, challenge } = capture;
-    setCapture(undefined);
-    setBusy(true);
-    try {
-      if (mobile) {
-        if (!challenge) throw new Error('Inicia nuevamente la cámara.');
-        const receipt = await api.punch({ type: 'IN', automatic: true, lat: position.latitude, lng: position.longitude,
-          accuracy: position.accuracy, offlineId: id, faceProof: { challengeId: challenge.id, frames } }, { mobileStation: true });
-        setResult(receipt);
-        return;
-      }
-      await saveStationPunch(token, { input: {
-        type: 'IN', automatic: true, lat: position.latitude, lng: position.longitude, accuracy: position.accuracy,
-        offlineId: id, offlineCapturedAt: at, offlineFaceProof: { turn, frames },
-      }, ...(challenge && { challenge }) });
-      setPending((count) => count + 1);
-      if (!(await sync())) void schedulePunchSync('station', token).catch(() => undefined);
+      if (!navigator.onLine) throw new Error('Necesitas conexión a internet para checar con la cámara.');
+      setCapture(await currentLocation('Permite usar tu ubicación para registrar la checada.'));
     } catch (failure) {
       setError(messageFor(failure));
     } finally {
@@ -176,11 +134,9 @@ export function FaceStation() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }
 
-  if (capture) return <main className="camera-screen">
-    <FaceCapture fullscreen
-      poses={['Mira de frente', capture.turn === 'LEFT' ? 'Gira el rostro hacia tu izquierda' : 'Gira el rostro hacia tu derecha', 'Vuelve a mirar de frente']}
-      onComplete={(frames) => void finish(frames)} onCancel={() => setCapture(undefined)} />
-  </main>;
+  if (capture) return <AutomaticCamera position={capture} token={token} onCancel={() => setCapture(undefined)} onRecognized={(receipt) => {
+    setResult(receipt); setCapture(undefined);
+  }} />;
 
   return <main className="center station">
     <div className="station-wrap">
@@ -208,6 +164,7 @@ export function FaceStation() {
         </p>}
         {error && <p className="error feedback" role="alert">{error}</p>}
         {message && <p className="feedback" role="status">{message}</p>}
+        <Link to="/privacidad">Cómo se guardan tus datos</Link>
         {token && <details className="form-disclosure">
           <summary>Opciones de RH</summary>
           <div className="stack">
@@ -235,4 +192,58 @@ export function FaceStation() {
       </section>
     </div>
   </main>;
+}
+
+function AutomaticCamera({ position, token, onCancel, onRecognized }: {
+  position: GeolocationCoordinates; token: string; onCancel: () => void; onRecognized: (receipt: PunchDto) => void;
+}) {
+  const preview = useRef<HTMLVideoElement>(null);
+  const [message, setMessage] = useState('Abriendo cámara…');
+  useEffect(() => {
+    let active = true;
+    let camera: MediaStream | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+    async function scan() {
+      const video = preview.current;
+      if (!active || !video) return;
+      if (video.videoWidth && video.videoHeight) {
+        const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+        const context = canvas.getContext('2d');
+        if (context) {
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const photo = [.82, .62, .48].map((quality) => canvas.toDataURL('image/jpeg', quality).split(',')[1])
+            .find((image) => image && image.length <= 240_000);
+          if (photo) try {
+            const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(token ? { 'x-device-token': token } : { 'x-mobile-station': '1' }) };
+            const response = await fetch('/api/v1/punches/automatic-face', { method: 'POST', headers,
+              body: JSON.stringify({ photo, lat: position.latitude, lng: position.longitude, accuracy: position.accuracy }), signal: controller.signal });
+            const result = await response.json();
+            if (!active) return;
+            if (response.ok) { onRecognized(result as PunchDto); return; }
+            setMessage(result.message ?? 'Mira de frente y acércate a la cámara.');
+          } catch { if (active) setMessage('No se pudo conectar. Intentando de nuevo…'); }
+        }
+      }
+      if (active) timer = setTimeout(() => void scan(), 4000);
+    }
+    async function open() {
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { setMessage('La cámara necesita una conexión segura.'); return; }
+      try {
+        camera = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } });
+        if (!active || !preview.current) { camera.getTracks().forEach((track) => track.stop()); return; }
+        preview.current.srcObject = camera; await preview.current.play();
+        if (active) { setMessage('Mira de frente a la cámara.'); void scan(); }
+      } catch { if (active) setMessage('No se pudo abrir la cámara. Revisa el permiso y vuelve a intentar.'); }
+    }
+    void open();
+    return () => { active = false; controller.abort(); if (timer) clearTimeout(timer); camera?.getTracks().forEach((track) => track.stop()); };
+  }, [onRecognized, position, token]);
+  return <main className="camera-screen"><section className="face-capture camera-fullscreen" aria-label="Reconocimiento facial">
+    <div className="camera-guide" role="status"><strong>{message}</strong></div>
+    <video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" />
+    <div className="camera-actions"><button type="button" className="btn" onClick={onCancel}>Cancelar</button></div>
+  </section></main>;
 }

@@ -492,6 +492,78 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     return { approved: ids.size };
   });
 
+  // Identificación automática con una captura; no verifica prueba de vida.
+  app.post('/punches/automatic-face', {
+    bodyLimit: 300_000,
+    config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+    schema: { body: z.object({ photo: z.base64().min(24).max(240_000), lat: z.number().min(-90).max(90),
+      lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100_000) }), response: { 201: PunchSchema } },
+  }, async (req, reply) => {
+    if (!biometrics) throw app.httpErrors.serviceUnavailable('La biometría no está habilitada');
+    const token = req.headers['x-device-token'];
+    const mobile = token === undefined && req.headers['x-mobile-station'] === '1';
+    if (!mobile && token === undefined) throw app.httpErrors.unauthorized('Acceso al checador no válido');
+    const located = mobile ? null : await locateDevice(db, req);
+    const company = mobile ? await db.company.findUnique({ where: { instanceSlot: 1 }, select: { id: true } }) : null;
+    const companyId = located?.device.companyId ?? company?.id;
+    if (!companyId) throw app.httpErrors.notFound('Empresa no disponible');
+    let sample;
+    try { [sample] = await biometrics.analyzer.analyze([Buffer.from(req.body.photo, 'base64')]); }
+    catch { throw app.httpErrors.serviceUnavailable('No se pudo analizar el rostro. Intenta de nuevo.'); }
+    if (!sample) throw app.httpErrors.badRequest('No se detectó un rostro. Mira de frente y acércate.');
+    const [employees, profiles] = await Promise.all([
+      db.employee.findMany({ where: { companyId, active: true }, include: { branch: true } }),
+      db.faceProfile.findMany({ where: { companyId, model: faceModel } }),
+    ]);
+    const allowed = new Map(employees.filter((item) => item.branch.active && (!located || deviceAllowsEmployee(located.device, item))).map((item) => [item.id, item]));
+    const scores = profiles.flatMap((profile) => {
+      if (!allowed.has(profile.employeeId)) return [];
+      try {
+        const vectors = biometrics.vault.open({ companyId, employeeId: profile.employeeId, model: faceModel }, profile.sealed);
+        return [{ employeeId: profile.employeeId, profileId: profile.id, score: Math.max(...vectors.map((vector) => vector.reduce((sum, value, index) => sum + value * sample.embedding[index]!, 0))) }];
+      } catch { return []; }
+    }).sort((a, b) => b.score - a.score);
+    const match = scores[0];
+    if (!match || match.score < .6) throw app.httpErrors.conflict('No se encontró un rostro registrado que coincida.');
+    if (scores[1] && match.score - scores[1].score < .08) throw app.httpErrors.conflict('Hay rostros similares. Pide ayuda a RH.');
+    const row = await db.$transaction(async (tx) => {
+      const employee = await tx.employee.findFirst({ where: { id: match.employeeId, companyId, active: true }, include: { branch: true } });
+      const profile = await tx.faceProfile.findUnique({ where: { companyId, employeeId: match.employeeId }, select: { id: true } });
+      if (!employee || !employee.branch.active || profile?.id !== match.profileId || (located && !deviceAllowsEmployee(located.device, employee))) {
+        throw app.httpErrors.conflict('El registro cambió. Intenta de nuevo.');
+      }
+      const now = new Date();
+      const branch = branchForGps(located?.fixedBranch ?? employee.branch);
+      const gpsCtx = await resolveGpsContext(tx, employee, located?.device.locationMode ?? null);
+      const history = await tx.punch.findMany({ where: { companyId, employeeId: employee.id, status: { not: 'REJECTED' },
+        offlineCapturedAt: null, at: { gte: new Date(now.getTime() - 60 * 60_000), lte: now } },
+        select: { at: true, lat: true, lng: true, accuracy: true, type: true, status: true } });
+      if (history.some((item) => now.getTime() - item.at.getTime() < 120_000)) throw app.httpErrors.conflict('Ya hay una checada reciente. Espera antes de intentar otra.');
+      const details = await tx.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
+      if (!details) throw app.httpErrors.notFound('Empresa no disponible');
+      const local = localClock(details.timezone);
+      const day = local(now).date;
+      const today = await tx.punch.findMany({ where: { companyId, employeeId: employee.id, status: { not: 'REJECTED' }, ...punchTimes({ start: day, end: day }) },
+        select: { type: true, status: true, at: true, offlineCapturedAt: true } });
+      const type = suggestNextPunchType(today.map((item) => ({ ...item, effectiveAt: item.offlineCapturedAt ?? item.at }))
+        .filter((item) => item.effectiveAt <= now && local(item.effectiveAt).date === day)
+        .sort((a, b) => a.effectiveAt.getTime() - b.effectiveAt.getTime()));
+      const gps = evaluatePunchGeofence({ ...req.body, type, now, branch, requireBranch: Boolean(located?.fixedBranch),
+        workMode: gpsCtx.effectiveWorkMode, allowedBranches: gpsCtx.allowedBranches, fakeGpsHeuristics: gpsCtx.fakeGpsHeuristics,
+        recentPunches: history.flatMap(({ lat, lng, accuracy, ...item }) => lat !== null && lng !== null
+          ? [{ ...item, lat: lat.toNumber(), lng: lng.toNumber(), ...(accuracy !== null && { accuracy }) }] : []) });
+      if (gps.status === 'REJECTED') throw app.httpErrors.forbidden(gps.reason === 'LOW_GPS_ACCURACY'
+        ? 'La ubicación es poco precisa. Activa el GPS y vuelve a intentar.' : 'No se pudo validar la ubicación en la sucursal.');
+      const created = await tx.punch.create({ data: { companyId, employeeId: employee.id, branchId: branch.id,
+        deviceId: located?.device.id ?? null, type, at: now, lat: req.body.lat, lng: req.body.lng, accuracy: req.body.accuracy,
+        distanceM: gps.distanceM, status: gps.status, reason: gps.reason, faceScore: match.score } });
+      if (located) await tx.device.update({ where: { id: located.device.id }, data: { lastSeenAt: now } });
+      await tx.outboxEvent.create({ data: { companyId, type: 'punch.recorded', payload: { punchId: created.id, employeeId: employee.id, status: created.status } } });
+      return { ...formatPunch(created), employeeName: employee.name, employeeNumber: employee.number, branchName: branch.name };
+    }, { isolationLevel: 'Serializable' });
+    return reply.code(201).header('Cache-Control', 'no-store').send(row);
+  });
+
   app.post('/punches', {
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     schema: { body: CreatePunchRequestSchema, response: { 200: PunchSchema, 201: PunchSchema } },

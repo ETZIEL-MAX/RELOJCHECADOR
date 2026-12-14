@@ -8,22 +8,22 @@ Desde **Empleados → Acceso móvil**, RH puede crear o restablecer el acceso de
 
 El navegador usa una cookie de sesión `HttpOnly`, restringida a HTTPS en producción. **Salir** revoca esa sesión en el servidor. Configura `CORS_ORIGIN` con el origen exacto de la PWA, incluido el puerto cuando corresponda.
 
-En producción, las cuentas de administración y RH configuran la verificación en dos pasos al iniciar sesión por primera vez. Escanea el QR con una app autenticadora o copia la clave manual. Introduce el primer código y guarda los ocho códigos de recuperación que se muestran al activar el factor. Cada código de recuperación funciona una vez. En desarrollo puedes activar el mismo flujo con `MFA_REQUIRED=true`.
+La verificación en dos pasos para administración y RH no es obligatoria por defecto. Para exigirla, configura `MFA_REQUIRED=true`: al iniciar sesión por primera vez se muestra un QR para una aplicación autenticadora y códigos de recuperación de un solo uso. Desactivarla reduce la protección del acceso al panel.
 
-Desde **Empleados → Registro facial**, RH indica la versión del aviso aceptado. Puede usar la cámara para capturar al empleado de frente y con un giro hacia cada lado, o elegir **Subir una foto** y seleccionar un retrato frontal en JPG, PNG o WebP. La API cifra la plantilla y una foto de referencia con AES-256-GCM. El registro se elimina al revocarlo desde el panel o al dar de baja al empleado.
+Desde **Empleados → Registro facial**, RH indica la versión del aviso aceptado. Puede tomar una foto frontal con la cámara o elegir **Subir una foto** en JPG, PNG o WebP. La API cifra la plantilla y una foto de referencia con AES-256-GCM. El registro se elimina al revocarlo desde el panel o al dar de baja al empleado.
 
 ### Alta de un empleado
 
 1. En **Configuración → Sucursales**, agrega el nombre del lugar y usa **Usar mi ubicación** si estás en esa sucursal. Puedes corregir el punto en el mapa y ajustar la distancia en metros desde la que se puede checar.
 2. En **Configuración → Horarios**, ponle un nombre al turno y revisa los días de trabajo, las horas de entrada y salida y los descansos.
 3. En **Empleados → Nuevo empleado**, escribe su nombre completo y una clave única para su expediente, por ejemplo **001**. Selecciona la sucursal y el turno, e indica el salario de un día en pesos. En **Más opciones del empleado** puedes configurar el trabajo en varias sucursales o en campo, o una frecuencia de pago particular.
-4. Guarda y elige **Registrar su rostro**. Escribe la versión que aparece en el aviso de privacidad que aceptó el empleado y confirma su autorización. Sube su retrato o captura las tres tomas.
+4. Guarda y elige **Registrar su rostro**. Escribe la versión que aparece en el aviso de privacidad que aceptó el empleado y confirma su autorización. Sube su retrato o toma una foto de frente.
 
 ### Checar en el dispositivo
 
-En **/checar**, elige **Usar mi teléfono** para checar sin código de dispositivo, o registra un equipo fijo en **Configuración → Tablets** y vincúlalo con el código mostrado. El teléfono necesita conexión. Cada empleado pulsa **Abrir cámara**, permite cámara y ubicación y sigue los tres pasos indicados. El rostro identifica al empleado, se comprueba su ubicación según las sucursales y modalidad configuradas, y el historial determina el movimiento. **/checador** también admite el acceso móvil individual y ofrece los movimientos de comida y visita configurados por RH.
+En **/checar**, elige **Usar mi teléfono** para checar sin código de dispositivo, o registra un equipo fijo en **Configuración → Tablets** y vincúlalo con el código mostrado. Se necesita conexión. Cada empleado pulsa **Abrir cámara**, permite cámara y ubicación y mira de frente. El rostro identifica al empleado, se comprueba su ubicación según las sucursales y modalidad configuradas, y el historial determina el movimiento. Este reconocimiento de una imagen no verifica presencia y puede aceptar una foto. **/checador** también admite el acceso móvil individual y ofrece los movimientos de comida y visita configurados por RH.
 
-La estación conserva las capturas pendientes cifradas en el dispositivo hasta recibir el comprobante del servidor. Con la versión instalada de la PWA, puede abrirse durante un corte después de la primera visita con conexión. En **Opciones de RH** se puede exportar o recuperar un respaldo cifrado de la cola de la estación usando el mismo código de vinculación. **Cola sin conexión** habilita también el registro individual con GPS para revisión. Cada reenvío usa el identificador de la checada original.
+La cámara automática de **/checar** requiere conexión. Las checadas pendientes de la estación que se hubieran guardado con la versión anterior pueden sincronizarse y respaldarse desde **Opciones de RH**. **Cola sin conexión** habilita el registro individual con GPS para revisión en el otro checador.
 
 En **Checadas → Checadas recibidas tras reconexión**, RH puede revisar la hora capturada y aprobar en grupo los registros pendientes que pasaron la geocerca. El sistema conserva la hora de llegada y usa la hora capturada para el periodo de prenómina. Los navegadores con sincronización en segundo plano pueden enviar pendientes con la PWA cerrada. En los demás, se reintenta cuando vuelve la conexión o al abrirla.
 

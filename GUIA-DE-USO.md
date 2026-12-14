@@ -4,7 +4,7 @@ La aplicación tiene un panel para administrar empleados, sucursales y checadas,
 
 ## Preparar la empresa
 
-1. La persona administradora inicia sesión en el panel con su cuenta. En producción deberá configurar el segundo factor de autenticación.
+1. La persona administradora inicia sesión en el panel con su cuenta. Si la empresa activa el segundo factor, deberá configurarlo al entrar.
 2. En **Configuración → Sucursales**, crea cada lugar de trabajo. Pon su nombre, marca el lugar en el mapa o usa **Usar mi ubicación**, ajusta el radio en metros y guarda. Hazlo estando en el lugar si utilizas tu ubicación.
 3. En **Configuración → Horarios**, crea los turnos y llena los días, horas y descansos.
 4. En **Empleados**, agrega cada persona, elige su sucursal y horario y llena los datos solicitados. La clave del expediente sirve para administrarlo; no se escribe al checar con el rostro.
@@ -12,7 +12,7 @@ La aplicación tiene un panel para administrar empleados, sucursales y checadas,
 
 ## Checar desde un teléfono
 
-Abre la dirección HTTPS de tu empresa terminada en `/checar`. Pulsa **Usar mi teléfono** y después **Abrir cámara**. Permite la ubicación y la cámara, y sigue las instrucciones que aparecen. El sistema compara el rostro y comprueba la ubicación según la configuración del empleado. El resultado indica si la checada fue registrada, enviada a revisión o rechazada.
+Abre la dirección HTTPS de tu empresa terminada en `/checar`. Pulsa **Usar mi teléfono** y después **Abrir cámara**. Permite la ubicación y la cámara y mira de frente. El sistema identifica el rostro automáticamente y comprueba la ubicación según la configuración del empleado. La cámara requiere conexión y no comprueba presencia: podría reconocer una fotografía. El resultado indica si la checada fue registrada o enviada a revisión.
 
 No se pide un código de dispositivo en este modo. Necesitas internet y permitir ubicación y cámara. Para personal de varias sucursales, configura sus sucursales permitidas en el expediente. Para personal de campo, revisa la modalidad de trabajo, pues sus reglas de ubicación son diferentes. La ubicación puede ser imprecisa o manipulada; el reconocimiento facial tampoco garantiza por sí solo la presencia.
 

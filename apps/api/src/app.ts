@@ -67,8 +67,8 @@ export async function buildApp({ config, users, db, readiness, biometrics }: App
   await app.register(rateLimit, { global: true, max: 300, timeWindow: '1 minute' });
   const production = config.NODE_ENV === 'production';
   const allowedOrigins = config.CORS_ORIGIN;
-  const mfaRequired = production || config.MFA_REQUIRED;
-  if (mfaRequired && !db) throw new Error('La verificación en dos pasos requiere PostgreSQL');
+  const mfaRequired = config.MFA_REQUIRED;
+  if (mfaRequired && !db) throw new Error('La verificación en dos pasos requiere base de datos');
   const master = config.MFA_KEY ?? config.BIOMETRIC_KEY;
   const mfa = mfaRequired && db ? new MfaService(db, master ? Buffer.from(master, 'base64url') : Buffer.from(config.JWT_SECRET)) : undefined;
   await app.register(authPlugin, { secret: config.JWT_SECRET, expiresIn: config.JWT_EXPIRES_IN, users, db, production, allowedOrigins, mfaRequired });

@@ -148,7 +148,8 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       vault, analyzer: { async analyze(frames) {
         return frames.map((image) => {
           const red = decode(image).data[0]!;
-          return { embedding, live: .95, real: .95, yaw: red < 80 ? -.35 : red > 175 ? .35 : 0 };
+          return { embedding: red < 10 ? [0, 1, ...Array<number>(1022).fill(0)] : embedding,
+            live: .95, real: .95, yaw: red < 80 ? -.35 : red > 175 ? .35 : 0 };
         });
       } },
     } });
@@ -201,6 +202,18 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       const anonymous = await station.inject({ method: 'POST', url: '/api/v1/punches/challenge', payload: {} });
       expect(anonymous.statusCode).toBe(401);
 
+      const autoPayload = { photo: frame(120), lat: 19.43262, lng: -99.13321, accuracy: 14 };
+      const auto = (data: object, auth: Record<string, string> = mobileHeaders) => station.inject({ method: 'POST', url: '/api/v1/punches/automatic-face', headers: auth, payload: data });
+      expect((await auto(autoPayload, {})).statusCode).toBe(401);
+      expect((await auto({ ...autoPayload, photo: frame(0) })).statusCode).toBe(409);
+      await db.punch.update({ where: { id: inside.json<{ id: string }>().id }, data: { at: new Date(Date.now() - 180_000) } });
+      const outOfRange = await auto({ ...autoPayload, lat: 20 });
+      expect(outOfRange.statusCode, outOfRange.body).toBe(403);
+      const autoResult = await auto(autoPayload);
+      expect(autoResult.statusCode, autoResult.body).toBe(201);
+      expect(autoResult.json()).toMatchObject({ status: 'OK', employeeId: stationEmployee.id });
+      expect((await auto(autoPayload)).statusCode).toBe(409);
+
       const offlineCapturedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
       const offline = await send({ ...location, offlineId: randomUUID(), offlineCapturedAt,
         offlineFaceProof: { turn: 'LEFT', frames: framesFor('LEFT') } });
@@ -221,7 +234,7 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
     const restored = createPrisma(pathToFileURL(snapshot).href);
     try {
       expect(await restored.company.count()).toBe(1);
-      expect(await restored.punch.count()).toBe(5);
+      expect(await restored.punch.count()).toBe(6);
     } finally { await restored.$disconnect(); }
   } finally {
     await app.close();

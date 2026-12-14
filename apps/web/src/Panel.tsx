@@ -25,6 +25,43 @@ const settingsGroups = [
   { title: 'Ajustes de nómina', sections: ['Reglas', 'Exportación', 'Tablas fiscales'] },
 ] as const;
 type Section = 'Empleados' | (typeof dailySections)[number] | (typeof settingsGroups)[number]['sections'][number];
+const settingsHelp: Partial<Record<Section, string[]>> = {
+  Empresa: [
+    'Razón social: nombre de la empresa. Ejemplo: Comercial Ejemplo.',
+    'RFC: clave fiscal de la empresa, si la tienes. Zona horaria: la hora usada para las checadas; por ejemplo, Ciudad de México.',
+    'Estado (ISN): estado donde se aplica el impuesto sobre nómina. Inicio de semana: día con el que comienzan los periodos semanales.',
+    'Periodicidad predeterminada: cada cuánto se paga, por ejemplo semanal o quincenal.',
+    'Visitas: permite registrar visitas a clientes. Cola sin conexión: guarda checadas para enviarlas después. Detección GPS: envía señales sospechosas a revisión. Horarios flexibles: habilita las opciones de turno flexible.',
+  ],
+  Sucursales: [
+    'Sucursal: lugar de trabajo, por ejemplo Sucursal Centro. El nombre identifica el lugar en el panel.',
+    'Usar mi ubicación toma la posición de este dispositivo; también puedes marcar la sucursal en el mapa.',
+    'Latitud y longitud son las coordenadas del lugar. Radio: distancia permitida desde ese punto; por ejemplo, 100 metros. Precisión máxima: error máximo de ubicación aceptado; un número menor exige una señal más precisa.',
+    'Clientes / puntos de visita son lugares externos, como una tienda visitada por un técnico. Son opcionales; nombre identifica el lugar y las coordenadas y radio permiten comprobar cercanía.',
+  ],
+  Horarios: [
+    'Nombre: una etiqueta para reconocer el turno, por ejemplo Oficina mañana.',
+    'Para cada día marca descanso o escribe entrada y salida; ejemplo: 09:00 a 18:00. Descanso en minutos es el tiempo de comida, por ejemplo 60.',
+    'Ventana flexible indica los minutos de variación permitidos en un horario flexible; jornada mínima indica los minutos que deben trabajarse. Días festivos: agrega la fecha y un nombre, por ejemplo Año Nuevo.',
+  ],
+  Tablets: [
+    'Nombre: identifica el equipo, por ejemplo Tablet entrada Centro. Modalidad fija: equipo que permanece en una sucursal; selecciona cuál. No fijo: equipo que se mueve en una ruta.',
+    'Al registrar el equipo aparece un código único: cópialo para vincular ese navegador. No es la contraseña del panel. Si se pierde un equipo, revoca su acceso desde esta lista.',
+  ],
+  Reglas: [
+    'Estas opciones definen cómo se calculan incidencias y prenómina. Por ejemplo, tolerancia son minutos antes de contar un retardo; revisa los valores con quien administra la nómina.',
+    'Salida anticipada y exceso de comida indican cómo tratar esos casos. Las casillas permiten definir el manejo de faltas, omisiones y checadas de comida.',
+  ],
+  Exportación: [
+    'Modo de salida: elige si prepararás la nómina interna o movimientos para otro sistema. Ejemplo: CONTPAQi o Aspel NOI.',
+    'La hoja, fila de encabezados, columnas y claves deben coincidir con el archivo que recibe tu sistema. Por ejemplo, hoja Movimientos y encabezados en la fila 1. Sube un XLSX de ejemplo para validarlo.',
+    'Las plantillas de pagos y póliza relacionan importes y conceptos con el formato del banco o las cuentas contables. Comprueba el archivo con tu contador antes de usarlo.',
+  ],
+  'Tablas fiscales': [
+    'Contienen valores usados en el cálculo fiscal. Descarga las referencias, completa las que correspondan y carga el archivo JSON de la vigencia correcta.',
+    'Ejemplo: usa una tabla con fecha de vigencia aplicable al periodo de pago. Los cálculos deben revisarse con una nómina real antes de realizar pagos.',
+  ],
+};
 const incidentLabels = {
   ABSENCE: 'Falta', LATE: 'Retardo', EARLY_LEAVE: 'Salida anticipada', MISSING_PUNCH: 'Omisión de checada',
   BREAK_EXCEEDED: 'Exceso de comida', MISSING_BREAK_PUNCH: 'Omisión de comida', OVERTIME: 'Horas extra',
@@ -99,6 +136,10 @@ export function Panel() {
         </form>
         </details>
       )}
+      {hr && settingsHelp[section] && <details className="settings-help" key={section}>
+        <summary><span className="settings-help-icon" aria-hidden="true">i</span> ¿Qué significa esta configuración?</summary>
+        <div>{settingsHelp[section]?.map((item) => <p key={item}>{item}</p>)}</div>
+      </details>}
       {section === 'Checadas' && <Punches key={key} token={token} range={range} />}
       {section === 'Incidencias' && <Incidents key={key} token={token} range={range} hr={Boolean(hr)} />}
       {section === 'Prenómina' && hr && <Payroll key={key} token={token} range={range} openIncidents={() => setSection('Incidencias')} />}

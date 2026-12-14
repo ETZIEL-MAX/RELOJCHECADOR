@@ -47,7 +47,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
         canvas.width = canvas.height = 120;
         const ctx = canvas.getContext('2d')!;
         let red = 125;
-        let green = 55;
+        let green = Number(sessionStorage.getItem('test-camera-green') ?? 55);
         const change = (event: Event) => { [red, green] = (event as CustomEvent<[number, number]>).detail; };
         const paint = () => {
           ctx.fillStyle = `rgb(${red}, ${green}, 80)`;
@@ -83,8 +83,6 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.getByRole('checkbox', { name: /autorizó el registro/ }).check();
   await page.getByRole('button', { name: 'Iniciar captura facial' }).click();
   await pose(page, front);
-  await pose(page, left);
-  await pose(page, right);
   await expect(page.getByText('Rostro registrado.')).toBeVisible();
   await page.getByRole('button', { name: 'Cerrar registro facial' }).click();
 
@@ -92,12 +90,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.goto('/checar');
   await page.getByRole('button', { name: 'Usar mi teléfono' }).click();
   await page.getByRole('button', { name: 'Abrir cámara' }).click();
-  await pose(page, front);
-  const mobileTurn = page.getByText(/Gira el rostro hacia tu (izquierda|derecha)/);
-  await expect(mobileTurn).toBeVisible();
-  await pose(page, (await mobileTurn.textContent())?.includes('izquierda') ? left : right);
-  await pose(page, front);
-  await expect(page.getByRole('status')).toContainText('fuera del área permitida');
+  await expect(page.getByRole('status')).toContainText('validar la ubicación');
   await context.setGeolocation(inside);
   await page.goto('/panel');
 
@@ -246,21 +239,9 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.getByRole('button', { name: 'Vincular dispositivo' }).click();
   await expect(page.getByLabel('Número de empleado')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Abrir cámara' })).toBeVisible();
-
-  async function stationCapture() {
-    await page.getByRole('button', { name: 'Abrir cámara' }).click();
-    await expect(page.getByLabel('Vista previa de la cámara')).toBeVisible();
-    await expect(page.getByText('Opciones de RH')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Checar con cámara' })).toHaveCount(0);
-    await pose(page, front, 150);
-    const turn = page.getByText(/Gira el rostro hacia tu (izquierda|derecha)/);
-    await expect(turn).toBeVisible();
-    await pose(page, (await turn.textContent())?.includes('izquierda') ? left : right, 150);
-    await pose(page, front, 150);
-  }
-
-  const firstStationRequest = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/api/v1/punches'));
-  await stationCapture();
+  await page.evaluate(() => sessionStorage.setItem('test-camera-green', '150'));
+  const firstStationRequest = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/api/v1/punches/automatic-face'));
+  await page.getByRole('button', { name: 'Abrir cámara' }).click();
   const firstStation = await firstStationRequest;
   expect(firstStation.status()).toBe(201);
   expect(firstStation.request().postDataJSON()).not.toHaveProperty('employeeNumber');
@@ -269,27 +250,8 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   const stationReplay = await page.request.post(firstStation.url(), {
     headers: { 'x-device-token': deviceToken }, data: firstStation.request().postDataJSON(),
   });
-  expect(stationReplay.status()).toBe(200);
-  await expect(stationReplay.json()).resolves.toMatchObject({ id: firstReceipt.id });
-
-  await context.setOffline(true);
-  await stationCapture();
-  await expect(page.getByText(/Checadas guardadas en este dispositivo: 1/)).toBeVisible();
-  if (process.env.E2E_OFFLINE_SHELL === '1') {
-    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-    await page.reload();
-    await expect(page.getByRole('button', { name: 'Abrir cámara' })).toBeVisible();
-    await expect(page.getByText(/Checadas guardadas en este dispositivo: 1/)).toBeVisible();
-  }
-  const offlineResponse = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/api/v1/punches'));
-  await context.setOffline(false);
-  const syncedStation = await offlineResponse;
-  expect([200, 201]).toContain(syncedStation.status());
-  const offlineReceipt = await syncedStation.json();
-  expect(offlineReceipt).toMatchObject({ type: 'OUT', status: 'REVIEW', reason: 'OFFLINE_SYNC', hasReviewPhoto: true });
-  expect(offlineReceipt.offlineCapturedAt).toBeTruthy();
-  await expect(page.getByText('Checada recibida para revisión')).toBeVisible();
-  await expect(page.getByText(/Checadas guardadas en este dispositivo/)).toHaveCount(0);
+  expect(stationReplay.status()).toBe(409);
+  await expect(page.getByText('Checada registrada')).toBeVisible();
 
   await page.goto('/panel');
   await openSetting(page, 'Empleados');

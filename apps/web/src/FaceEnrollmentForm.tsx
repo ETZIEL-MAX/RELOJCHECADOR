@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import type { EmployeeDto, FaceEnrollment } from '@relochecador/shared';
 import { api } from './api.js';
 import { FaceCapture } from './FaceCapture.js';
@@ -48,7 +49,7 @@ export function FaceEnrollmentForm({ token, employee, close }: { token: string; 
 
   function enroll(photos: [string, string, string]) {
     setCapturing(false);
-    void action.run(() => save({ photos, consentConfirmed: true, noticeVersion }));
+    void action.run(() => save({ photo: photos[0], consentConfirmed: true, noticeVersion }));
   }
 
   return <section className="stack inline-form" aria-label="Registro facial">
@@ -57,7 +58,7 @@ export function FaceEnrollmentForm({ token, employee, close }: { token: string; 
     {data.value === undefined && !data.error && <p role="status">Consultando registro facial…</p>}
     {data.value === null && <p>Sin registro facial.</p>}
     {data.value && <p>Registro activo desde {new Date(data.value.enrolledAt).toLocaleDateString('es-MX')}. Aviso {data.value.noticeVersion}.</p>}
-    {capturing ? <FaceCapture poses={poses} onComplete={enroll} onCancel={() => setCapturing(false)} /> :
+    {capturing ? <FaceCapture poses={poses} single onComplete={enroll} onCancel={() => setCapturing(false)} /> :
       data.value !== undefined && employee.active && !revoking && <form className="stack" onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
@@ -74,6 +75,7 @@ export function FaceEnrollmentForm({ token, employee, close }: { token: string; 
           setUploading(false);
         });
       }}>
+        <p><Link to="/privacidad" target="_blank" rel="noreferrer">Leer información de privacidad</Link>. Solicita a la empresa el aviso completo y escribe abajo su versión.</p>
         <label>Versión del aviso de privacidad<input name="noticeVersion" defaultValue={noticeVersion} required maxLength={80} /></label>
         <label className="check-label"><input type="checkbox" required />Confirmo que el empleado aceptó el aviso y autorizó el registro biométrico.</label>
         {uploading && <label>Foto del empleado

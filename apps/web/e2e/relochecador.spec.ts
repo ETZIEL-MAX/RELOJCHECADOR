@@ -13,7 +13,8 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await context.grantPermissions(['geolocation']);
     await context.setGeolocation(MATRIZ_INSIDE);
     await page.goto('/');
-    await page.getByRole('link', { name: 'Abrir mi cuenta de empleado' }).click();
+    await expect(page.getByRole('link', { name: 'Abrir mi cuenta de empleado' })).toHaveCount(0);
+    await page.goto('/checador');
     await page.getByRole('link', { name: 'Iniciar sesión' }).click();
     await page.getByLabel('Correo').fill('ana@demo.mx');
     await page.getByLabel('Contraseña').fill('Admin#2026');

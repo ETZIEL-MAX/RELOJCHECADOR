@@ -15,6 +15,7 @@ export function App() {
       <Route path="/contrasena" element={<PasswordPage />} />
       <Route path="/checador" element={<Checador />} />
       <Route path="/checar" element={<FaceStation />} />
+      <Route path="/privacidad" element={<PrivacyPage />} />
       <Route
         path="/panel"
         element={
@@ -35,12 +36,24 @@ function Home() {
         <h1>RELOchecador</h1>
         <nav className="stack" aria-label="Elige qué quieres hacer">
           <Link className="btn primary" to="/checar">Checar con cámara</Link>
-          <Link className="btn" to="/checador">Abrir mi cuenta de empleado</Link>
           <Link className="btn" to="/panel">Abrir el panel de RH</Link>
+          <Link to="/privacidad">Información de privacidad</Link>
         </nav>
       </section>
     </main>
   );
+}
+
+function PrivacyPage() {
+  return <main className="page"><article className="card stack">
+    <h1>Cómo se guardan tus datos</h1>
+    <p>Esta página explica el funcionamiento del sistema y no sustituye al aviso de privacidad completo de la empresa.</p>
+    <h2>Datos biométricos</h2>
+    <p>Al registrar tu rostro, el sistema crea una plantilla numérica para compararla con la cámara cuando checas. La plantilla y una foto de referencia se guardan cifradas en la base de datos. Si una checada requiere revisión, puede guardarse temporalmente una imagen cifrada para que la revise RH.</p>
+    <h2>Datos de nómina</h2>
+    <p>Los datos del expediente, horarios, checadas e información necesaria para preparar la nómina se guardan en la base de datos de la empresa. Los datos de nómina no tienen el mismo cifrado individual que la plantilla facial. El acceso al panel está limitado según los permisos de cada cuenta.</p>
+    <Link to="/">Volver al inicio</Link>
+  </article></main>;
 }
 
 function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
