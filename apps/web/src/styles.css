@@ -155,3 +155,9 @@ td .btn { padding: .55rem .7rem; white-space: nowrap; }
 .settings-help summary:focus-visible { outline: 3px solid #216c98; outline-offset: 4px; }
 .settings-help-icon { display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #216c98; color: white; font-family: Georgia, serif; font-weight: 700; flex: none; }
 .settings-help p { margin: .7rem 0 0; line-height: 1.5; }
+
+.attendance-week { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; }
+.attendance-day { border: 1px solid #dbe2e8; border-radius: 0.75rem; padding: 0.8rem; min-width: 0; }
+.attendance-day h3 { margin-top: 0; text-transform: capitalize; }
+.attendance-day ul { list-style: none; padding: 0; margin: 0; }
+.attendance-day li { padding: 0.5rem 0; border-top: 1px solid #e6eaed; overflow-wrap: anywhere; }

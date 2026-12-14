@@ -19,7 +19,7 @@ const PunchRouteMap = lazy(() => import('./PunchRouteMap.js'));
 const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 const displayTime = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short' });
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
-const dailySections = ['Checadas', 'Incidencias', 'Prenómina'] as const;
+const dailySections = ['Semana', 'Checadas', 'Incidencias', 'Prenómina'] as const;
 const settingsGroups = [
   { title: 'Empresa y lugares de trabajo', sections: ['Empresa', 'Sucursales', 'Horarios', 'Tablets'] },
   { title: 'Ajustes de nómina', sections: ['Reglas', 'Exportación', 'Tablas fiscales'] },
@@ -140,6 +140,7 @@ export function Panel() {
         <summary><span className="settings-help-icon" aria-hidden="true">i</span> ¿Qué significa esta configuración?</summary>
         <div>{settingsHelp[section]?.map((item) => <p key={item}>{item}</p>)}</div>
       </details>}
+      {section === 'Semana' && <WeeklyAttendance token={token} />}
       {section === 'Checadas' && <Punches key={key} token={token} range={range} />}
       {section === 'Incidencias' && <Incidents key={key} token={token} range={range} hr={Boolean(hr)} />}
       {section === 'Prenómina' && hr && <Payroll key={key} token={token} range={range} openIncidents={() => setSection('Incidencias')} />}
@@ -156,6 +157,53 @@ export function Panel() {
 }
 
 type RangeProps = { token: string; range: PeriodRangeQuery };
+
+function addDays(date: string, days: number) {
+  const value = new Date(`${date}T12:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function WeeklyAttendance({ token }: { token: string }) {
+  const company = useRows((signal) => api.company(token, signal));
+  const [offset, setOffset] = useState(0);
+  if (company.error) return <Feedback error={company.error} />;
+  if (!company.value) return <p role="status">Cargando semana…</p>;
+  const { timezone, weekStartsOn } = company.value;
+  const currentDate = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone }).format(new Date());
+  const weekday = new Date(`${currentDate}T12:00:00Z`).getUTCDay();
+  const start = addDays(currentDate, -((weekday - weekStartsOn + 7) % 7) + offset * 7);
+  const range = { start, end: addDays(start, 6) };
+  return <section className="card workspace">
+    <div className="panel-title"><h2>Asistencia de la semana</h2><div className="toolbar">
+      <button className="btn" onClick={() => setOffset((value) => value - 1)}>Semana anterior</button>
+      <button className="btn" onClick={() => setOffset(0)} disabled={offset === 0}>Esta semana</button>
+      <button className="btn" onClick={() => setOffset((value) => value + 1)}>Semana siguiente</button>
+    </div></div>
+    <p className="muted">Del {range.start} al {range.end}. Un día sin checadas no significa necesariamente una falta.</p>
+    <WeekDays key={range.start} token={token} range={range} timezone={timezone} />
+  </section>;
+}
+
+function WeekDays({ token, range, timezone }: RangeProps & { timezone: string }) {
+  const data = useRows((signal) => api.punches(token, range, signal));
+  const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone });
+  const timeFormat = new Intl.DateTimeFormat('es-MX', { timeZone: timezone, hour: 'numeric', minute: '2-digit' });
+  const headingFormat = new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });
+  if (data.error) return <Feedback error={data.error} />;
+  if (!data.value) return <p role="status">Cargando checadas…</p>;
+  return <div className="attendance-week">{Array.from({ length: 7 }, (_, index) => {
+    const date = addDays(range.start, index);
+    const punches = data.value!.filter((row) => dayFormat.format(new Date(row.offlineCapturedAt ?? row.at)) === date);
+    return <section className="attendance-day" key={date}>
+      <h3>{headingFormat.format(new Date(`${date}T12:00:00Z`))}</h3>
+      {punches.length === 0 ? <p className="muted">Sin checadas</p> : <ul>{punches.map((row) => <li key={row.id}>
+        <strong>{row.employeeName ?? row.employeeNumber ?? 'Empleado'}</strong><br />
+        {timeFormat.format(new Date(row.offlineCapturedAt ?? row.at))} · {punchLabels[row.type]} · {punchStatuses[row.status]}
+      </li>)}</ul>}
+    </section>;
+  })}</div>;
+}
 
 function Punches({ token, range }: RangeProps) {
   const data = useRows((signal) => api.punches(token, range, signal));
