@@ -7,6 +7,7 @@ export default tseslint.config(
     ignores: [
       '**/node_modules/**',
       '**/dist/**',
+      'android/**/build/**',
       '**/coverage/**',
       '**/generated/**',
       '**/dev-dist/**',
