@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { LoginOutcome, LoginResponse, PublicUser } from '@relochecador/shared';
-import { api, ApiError, browserSession } from './api.js';
+import { api, ApiError, browserSession, temporaryPunchError } from './api.js';
+import { clearPunchSync } from './offline-punches.js';
 
 interface AuthState {
   user: PublicUser | null;
@@ -15,6 +16,12 @@ interface AuthState {
 }
 
 const AuthContext = createContext<AuthState | null>(null);
+const cacheKey = 'relochecador.employee-profile';
+function rememberEmployee(user: PublicUser) {
+  if (user.role === 'EMPLOYEE' && !user.passwordChangeRequired) localStorage.setItem(cacheKey, JSON.stringify(user));
+  else localStorage.removeItem(cacheKey);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(browserSession);
   const [user, setUser] = useState<PublicUser | null>(null);
@@ -27,10 +34,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!token) return;
     let cancelled = false;
     api
-      .me(token)
-      .then((u) => !cancelled && setUser(u))
-      .catch(() => {
+      .me(token, AbortSignal.timeout(6_000))
+      .then((u) => {
         if (cancelled) return;
+        setUser(u);
+        rememberEmployee(u);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (temporaryPunchError(error)) {
+          try {
+            const cached = JSON.parse(localStorage.getItem(cacheKey) ?? 'null') as PublicUser | null;
+            if (cached?.role === 'EMPLOYEE' && !cached.passwordChangeRequired) {
+              setUser(cached);
+              return;
+            }
+          } catch { /* sesión local ilegible */ }
+        } else localStorage.removeItem(cacheKey);
         setToken(null);
         setUser(null);
       })
@@ -41,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [token]);
 
   const storeSession = useCallback((res: LoginResponse) => {
+    rememberEmployee(res.user);
     setUser(res.user);
     setToken(browserSession);
     setLoading(false);
@@ -79,6 +100,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSigningOut(false);
     }
     setToken(null);
+    localStorage.removeItem(cacheKey);
+    void clearPunchSync('employee').catch(() => undefined);
     setUser(null);
     setLoading(false);
   }, [signingOut, token]);

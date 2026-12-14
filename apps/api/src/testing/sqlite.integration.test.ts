@@ -5,12 +5,16 @@ import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { Secret, TOTP } from 'otpauth';
+import { decode, encode } from 'jpeg-js';
 import { expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { loadConfig } from '../config.js';
 import { configureSqlite, createPrisma } from '../db.js';
 import { hashPassword } from '../modules/auth/password.js';
 import { PrismaUserRepository } from '../modules/auth/user.repository.prisma.js';
+import { hashDeviceToken } from '../modules/auth/device-token.js';
+import { faceModel } from '../modules/biometrics/face-policy.js';
+import { FaceVault } from '../modules/biometrics/face-vault.js';
 
 it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'relo-sqlite-'));
@@ -98,6 +102,8 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
 
     const fkPragma = await db.$queryRaw<Array<{ foreign_keys: bigint | number }>>`PRAGMA foreign_keys`;
     expect(Number(fkPragma[0]?.foreign_keys)).toBe(1);
+    const syncPragma = await db.$queryRaw<Array<{ synchronous: bigint | number }>>`PRAGMA synchronous`;
+    expect(Number(syncPragma[0]?.synchronous)).toBe(2);
     const session = (await login('ana@demo.test')).json<{ accessToken: string }>();
     const consent = await app.inject({
       method: 'POST', url: '/api/v1/punches/consent', headers: { authorization: `Bearer ${session.accessToken}` },
@@ -119,12 +125,73 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
     expect(todayRes.statusCode, todayRes.body).toBe(200);
     expect(todayRes.json()).toMatchObject({ suggestedType: 'OUT', punches: [{ id: punch.json<{ id: string }>().id }] });
 
+    const stationEmployee = await db.employee.create({
+      data: { companyId: company.id, branchId: branch.id, number: '0002', name: 'Luis', dailySalary: 550 },
+    });
+    const deviceToken = Buffer.alloc(32, 71).toString('base64url');
+    const device = await db.device.create({
+      data: { companyId: company.id, branchId: branch.id, name: 'Estación', locationMode: 'FIXED', tokenHash: hashDeviceToken(deviceToken) },
+    });
+    const identity = { companyId: company.id, employeeId: stationEmployee.id, model: faceModel };
+    const embedding = [1, ...Array<number>(1023).fill(0)];
+    const vault = new FaceVault(Buffer.alloc(32, 70));
+    const jpeg = (value: number) => encode({
+      width: 8, height: 8, data: Buffer.from(Array.from({ length: 64 }, () => [value, value, value, 255]).flat()),
+    }, 90).data;
+    await db.faceProfile.create({
+      data: { ...identity, noticeVersion: 'prueba',
+        enrolledBy: (await db.user.findUniqueOrThrow({ where: { email: 'rh@demo.test' } })).id,
+        sealed: Uint8Array.from(vault.seal(identity, [embedding, embedding, embedding])),
+        referencePhoto: Uint8Array.from(vault.sealReference(identity, jpeg(120))) },
+    });
+    const station = await buildApp({ config, db, users: new PrismaUserRepository(db), biometrics: {
+      vault, analyzer: { async analyze(frames) {
+        return frames.map((image) => {
+          const red = decode(image).data[0]!;
+          return { embedding, live: .95, real: .95, yaw: red < 80 ? -.35 : red > 175 ? .35 : 0 };
+        });
+      } },
+    } });
+    try {
+      const headers = { 'x-device-token': deviceToken };
+      const frame = (value: number) => jpeg(value).toString('base64');
+      const framesFor = (turn: string) => [frame(120), frame(turn === 'LEFT' ? 25 : 225), frame(120)];
+      const challengeResponse = await station.inject({ method: 'POST', url: '/api/v1/punches/challenge', headers, payload: {} });
+      expect(challengeResponse.statusCode, challengeResponse.body).toBe(200);
+      const challenge = challengeResponse.json<{ id: string; turn: string }>();
+      const location = { type: 'IN', automatic: true, lat: 19.43262, lng: -99.13321, accuracy: 14 };
+      const payload = { ...location, offlineId: randomUUID(),
+        faceProof: { challengeId: challenge.id, frames: framesFor(challenge.turn) } };
+      const send = (data: object) => station.inject({ method: 'POST', url: '/api/v1/punches', headers, payload: data });
+      const [firstSend, secondSend] = await Promise.all([send(payload), send(payload)]);
+      const [recorded, replay] = firstSend.statusCode === 201 ? [firstSend, secondSend] : [secondSend, firstSend];
+      expect(recorded.statusCode, recorded.body).toBe(201);
+      expect(recorded.json()).toMatchObject({ type: 'IN', status: 'OK', employeeId: stationEmployee.id });
+      expect(replay.statusCode, replay.body).toBe(200);
+      expect(replay.json()).toEqual(recorded.json());
+      expect(await db.punch.count({ where: { deviceId: device.id } })).toBe(1);
+
+      const offlineCapturedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
+      const offline = await send({ ...location, offlineId: randomUUID(), offlineCapturedAt,
+        offlineFaceProof: { turn: 'LEFT', frames: framesFor('LEFT') } });
+      expect(offline.statusCode, offline.body).toBe(201);
+      expect(offline.json()).toMatchObject({ status: 'REVIEW', offlineCapturedAt, hasReviewPhoto: true });
+      const approve = await station.inject({
+        method: 'PATCH', url: '/api/v1/punches/offline-review', headers: { authorization: `Bearer ${accessToken}` },
+        payload: { ids: [offline.json<{ id: string }>().id], note: 'Validada en la estación' },
+      });
+      expect(approve.statusCode, approve.body).toBe(200);
+      expect(approve.json()).toEqual({ approved: 1 });
+    } finally {
+      await station.close();
+    }
+
     const liveFile = new DatabaseSync(path, { readOnly: true });
     try { await backup(liveFile, snapshot); } finally { liveFile.close(); }
     const restored = createPrisma(pathToFileURL(snapshot).href);
     try {
       expect(await restored.company.count()).toBe(1);
-      expect(await restored.punch.count()).toBe(1);
+      expect(await restored.punch.count()).toBe(3);
     } finally { await restored.$disconnect(); }
   } finally {
     await app.close();

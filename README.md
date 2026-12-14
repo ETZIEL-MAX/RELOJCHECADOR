@@ -12,9 +12,11 @@ En producción, las cuentas de administración y RH configuran la verificación 
 
 Desde **Empleados → Registro facial**, RH registra la versión del aviso aceptado y captura al empleado de frente y con un giro hacia cada lado. La API cifra la plantilla y una foto frontal de referencia con AES-256-GCM. El registro se elimina al revocarlo desde el panel o al dar de baja al empleado.
 
-En **Registrar checada**, concede acceso a la cámara y al GPS. Sigue el reto de movimiento que indica la pantalla. En tablet, introduce primero el número de empleado. El servidor aplica la geocerca de la sucursal y verifica las capturas mediante Human en WASM. Las fotos de la checada se procesan en memoria. Las coincidencias dudosas aparecen en la bandeja de RH con su resultado de verificación.
+Para habilitar **/checar**, registra el dispositivo en **Tablets** y copia el código que muestra el panel. Abre **/checar** en el celular o la computadora de la empresa y vincúlalo una sola vez. Cada empleado pulsa **Abrir cámara**, permite cámara y ubicación y sigue los tres pasos que aparecen en pantalla. El rostro identifica al empleado y el historial del día determina el movimiento. **/checador** admite el acceso móvil individual y ofrece los movimientos de comida y visita configurados por RH.
 
-Si RH activa **Cola sin conexión**, un empleado con el checador abierto puede guardar una checada con GPS mientras pierde la conexión. El navegador conserva los datos de la cola de esa cuenta en IndexedDB. Al reconectar, la API vuelve a aplicar la geocerca y envía la checada a revisión de RH. La cola admite hasta 24 horas y se registra tanto la hora del intento como la hora de recepción.
+La estación conserva las capturas pendientes cifradas en el dispositivo hasta recibir el comprobante del servidor. Con la versión instalada de la PWA, puede abrirse durante un corte después de la primera visita con conexión. En **Opciones de RH** se puede exportar o recuperar un respaldo cifrado de la cola de la estación usando el mismo código de vinculación. **Cola sin conexión** habilita también el registro individual con GPS para revisión. Cada reenvío usa el identificador de la checada original.
+
+En **Checadas → Checadas recibidas tras reconexión**, RH puede revisar la hora capturada y aprobar en grupo los registros pendientes que pasaron la geocerca. El sistema conserva la hora de llegada y usa la hora capturada para el periodo de prenómina. Los navegadores con sincronización en segundo plano pueden enviar pendientes con la PWA cerrada. En los demás, se reintenta cuando vuelve la conexión o al abrirla.
 
 En **Prenómina**, selecciona las fechas de una semana completa según la configuración de la empresa, o los días 1 a 15 o 16 al fin de mes para una quincena. Calcula la vista previa, resuelve checadas e incidencias pendientes y confirma el cierre. El Excel del cierre conserva las cifras, incidencias y reglas guardadas al cerrar. Si RH necesita corregir una incidencia del periodo, debe reabrirlo e indicar el motivo.
 
@@ -49,7 +51,7 @@ docker compose -f compose.production.yaml up -d --build --wait
 docker compose -f compose.production.yaml run --rm -e SEED_COMPANY_NAME -e SEED_ADMIN_EMAIL -e SEED_ADMIN_PASSWORD api node --import tsx prisma/seed.ts
 ```
 
-Para el segundo comando, exporta las variables de inicialización en tu terminal. Compose aplica las migraciones antes de levantar la API. La base se conserva en el volumen `sqlite_data`. Caddy sirve la PWA y la API bajo el mismo origen HTTPS. Verifica `/ready` y `/checador`.
+Para el segundo comando, exporta las variables de inicialización en tu terminal. Compose aplica las migraciones antes de levantar la API. La base se conserva en el volumen `sqlite_data` con WAL y confirmación de escritura completa. Caddy sirve la PWA y la API bajo el mismo origen HTTPS. Verifica `/ready` y `/checar`.
 
 ### Cloudflare Tunnel (sin abrir puertos en el módem)
 

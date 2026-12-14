@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from 'rea
 import { hasRole, type LoginResponse, type MfaChallenge, type PublicUser, type Role } from '@relochecador/shared';
 import { useAuth } from './auth.js';
 import { Checador } from './Checador.js';
+import { FaceStation } from './FaceStation.js';
 import { Panel } from './Panel.js';
 import { PasswordPage } from './PasswordPage.js';
 
@@ -13,6 +14,7 @@ export function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/contrasena" element={<PasswordPage />} />
       <Route path="/checador" element={<Checador />} />
+      <Route path="/checar" element={<FaceStation />} />
       <Route
         path="/panel"
         element={
@@ -32,7 +34,8 @@ function Home() {
       <section className="card stack entry-card">
         <h1>RELOchecador</h1>
         <nav className="stack" aria-label="Elige qué quieres hacer">
-          <Link className="btn primary" to="/checador">Registrar mi entrada o salida</Link>
+          <Link className="btn primary" to="/checar">Checar con cámara</Link>
+          <Link className="btn" to="/checador">Abrir mi cuenta de empleado</Link>
           <Link className="btn" to="/panel">Abrir el panel de RH</Link>
         </nav>
       </section>

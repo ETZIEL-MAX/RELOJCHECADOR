@@ -32,6 +32,10 @@ export class ApiError extends Error {
   }
 }
 
+export const temporaryPunchError = (error: unknown) => error instanceof ApiError
+  ? error.status >= 500 || error.status === 429
+  : error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError');
+
 async function send(path: string, { token, ...init }: RequestInit & { token?: string | null } = {}) {
   const headers = new Headers(init.headers);
   if (init.body) headers.set('content-type', 'application/json');
@@ -58,14 +62,14 @@ export const api = {
     request<LoginOutcome>('/auth/login', { ...json('POST', { email, password }), headers: { 'x-session-transport': 'cookie' } }),
   completeMfa: (ticket: string, code: string) =>
     request<LoginResponse>('/auth/mfa', { ...json('POST', { ticket, code }), headers: { 'x-session-transport': 'cookie' } }),
-  me: (token: string) => request<PublicUser>('/auth/me', { token }),
+  me: (token: string, signal?: AbortSignal) => request<PublicUser>('/auth/me', { token, signal }),
   logout: (token: string) => send('/auth/logout', { method: 'POST', token }),
   changePassword: (token: string, currentPassword: string, newPassword: string) =>
     request<LoginResponse>('/auth/password', {
       ...json('POST', { currentPassword, newPassword }, token), headers: { 'x-session-transport': 'cookie' },
     }),
-  punch: (input: CreatePunchRequest, credentials: PunchCredentials) =>
-    request<PunchDto>('/punches', { ...json('POST', input, null), ...punchAuth(credentials) }),
+  punch: (input: CreatePunchRequest, credentials: PunchCredentials, signal?: AbortSignal) =>
+    request<PunchDto>('/punches', { ...json('POST', input, null), ...punchAuth(credentials), signal }),
   punchCapabilities: (signal?: AbortSignal) =>
     request<{ faceRequired: boolean }>('/punches/capabilities', { signal, cache: 'no-store' }),
   mobilePunchOptions: (credentials: PunchCredentials, signal?: AbortSignal) =>
@@ -80,8 +84,8 @@ export const api = {
     request<PrivacyConsentDto[]>('/punches/consent', json('POST', input, token)),
   punchEvidence: (token: string, id: string, signal?: AbortSignal) =>
     request<PunchEvidenceDto>(`/punches/${encodeURIComponent(id)}/evidence`, { token, signal, cache: 'no-store' }),
-  punchChallenge: (credentials: PunchCredentials, employeeNumber?: string) =>
-    request<FaceChallenge>('/punches/challenge', { ...json('POST', { employeeNumber }, null), ...punchAuth(credentials) }),
+  punchChallenge: (credentials: PunchCredentials, employeeNumber?: string, signal?: AbortSignal) =>
+    request<FaceChallenge>('/punches/challenge', { ...json('POST', { employeeNumber }, null), ...punchAuth(credentials), signal }),
   faceEnrollment: (token: string, id: string, signal?: AbortSignal) =>
     request<FaceEnrollmentStatus | null>(`/employees/${encodeURIComponent(id)}/face`, { token, signal, cache: 'no-store' }),
   enrollFace: (token: string, id: string, input: FaceEnrollment) =>
@@ -92,6 +96,8 @@ export const api = {
     request<PunchDto[]>(`/punches?${query(range)}`, { token, signal }),
   review: (token: string, id: string, status: 'OK' | 'REJECTED', note: string) =>
     request<PunchDto>(`/punches/${encodeURIComponent(id)}/review`, json('PATCH', { status, note }, token)),
+  approveOfflinePunches: (token: string, ids: string[], note: string) =>
+    request<{ approved: number }>('/punches/offline-review', json('PATCH', { ids, note }, token)),
   incidents: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
     request<IncidentDto[]>(`/incidents?${query(range)}`, { token, signal }),
   calculate: (token: string, range: PeriodRangeQuery) =>

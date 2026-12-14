@@ -116,6 +116,7 @@ function Punches({ token, range }: RangeProps) {
   const [loadingEvidence, setLoadingEvidence] = useState(false);
   const [employeeFilter, setEmployeeFilter] = useState('');
   const [mapOpen, setMapOpen] = useState(false);
+  const [offlineSelected, setOfflineSelected] = useState<string[]>([]);
   const employeeOptions = Array.from(
     new Map(
       (data.value ?? []).map((row) => [
@@ -132,6 +133,8 @@ function Punches({ token, range }: RangeProps) {
   const locatedRows = visibleRows
     .filter((row) => row.lat !== null && row.lng !== null)
     .sort((a, b) => a.at.localeCompare(b.at));
+  const receivedOffline = visibleRows.filter((row) => row.offlineCapturedAt && row.status === 'REVIEW');
+  const toApprove = receivedOffline.filter((row) => row.reason === 'OFFLINE_SYNC' && offlineSelected.includes(row.id)).map((row) => row.id);
   return (
     <section className="card workspace">
       <div className="panel-title"><h2>Checadas</h2>
@@ -151,6 +154,33 @@ function Punches({ token, range }: RangeProps) {
         </div>
       </div>
       <Feedback error={action.error || data.error} message={action.message} />
+      {receivedOffline.length > 0 && <form className="inline-form stack" onSubmit={(event) => {
+        event.preventDefault();
+        const note = String(new FormData(event.currentTarget).get('note'));
+        void action.run(async () => {
+          const { approved } = await api.approveOfflinePunches(token, toApprove, note);
+          setOfflineSelected([]);
+          data.reload();
+          action.setMessage(`Checadas aprobadas: ${approved}`);
+        });
+      }}>
+        <h3>Checadas recibidas tras reconexión</h3>
+        {receivedOffline.map((row) => <label className="check-label" key={row.id}>
+          <input type="checkbox" checked={offlineSelected.includes(row.id)}
+            disabled={action.pending || row.reason !== 'OFFLINE_SYNC'}
+            onChange={(event) => {
+              const checked = event.target.checked;
+              setOfflineSelected((ids) => checked ? [...ids, row.id] : ids.filter((id) => id !== row.id));
+            }} />
+          <span>{row.employeeName} · {displayTime.format(new Date(row.offlineCapturedAt!))} · {punchLabels[row.type]}
+            {row.distanceM !== null ? ` · ${Math.round(row.distanceM)} m` : ''}
+            {row.reason !== 'OFFLINE_SYNC' ? ' · Revisión individual' : ''}</span>
+        </label>)}
+        {toApprove.length > 0 && <>
+          <label>Motivo de aprobación<input name="note" required maxLength={500} /></label>
+          <button className="btn primary" disabled={action.pending || toApprove.length > 50}>Aprobar seleccionadas ({toApprove.length})</button>
+        </>}
+      </form>}
       {mapOpen && (
         <div className="stack inline-form">
           <h3>Ruta de checadas ({locatedRows.length} con ubicación)</h3>
@@ -506,6 +536,7 @@ function Devices({ token }: { token: string }) {
     </form>}
     {credential && <div className="stack feedback" role="status">
       <label>Copia el token para vincular la tablet<input value={credential} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
+      <p>Abre <strong>/checar</strong> en el dispositivo y pega el código una sola vez.</p>
       <button type="button" className="btn" onClick={() => setCredential('')}>Ocultar token</button>
     </div>}
     {confirming && <div className="toolbar feedback">

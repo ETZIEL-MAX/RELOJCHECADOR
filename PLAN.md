@@ -131,7 +131,7 @@ AuditLog(...)
   - se marcan saltos imposibles (dos checadas a 50 km en 5 minutos);
   - se guarda la distancia aunque se acepte.
 - **Hora:** siempre la del servidor, nunca la del dispositivo. La zona horaria se toma de la empresa.
-- **Modo tablet:** un dispositivo registrado en la sucursal identifica al empleado solo por la cara (búsqueda 1:N con pgvector) o por número de empleado más la cara (1:1, más seguro).
+- **Modo estación:** en `/checar` un dispositivo vinculado identifica al empleado por el rostro (1:N). El acceso móvil individual verifica el rostro contra el perfil de la sesión (1:1).
 - **Red:** HTTPS es obligatorio, porque el navegador no da cámara ni GPS sin él.
 - **Abuso:** límite de peticiones por empleado y por dispositivo.
 
@@ -323,7 +323,7 @@ Diseño para que **ninguna checada se pierda ni se duplique**, incluso si el ser
 - **Retención larga sin caducidad destructiva:** se elimina el borrado automático a las 24 h. La checada permanece guardada en el celular **todo el tiempo necesario (30+ días) hasta recibir confirmación explícita (`ACK` HTTP `200`/`201`) del servidor**. Si una checada tarda varios días en llegar, jamás se descarta sola: entra al servidor marcada en `REVIEW` para validación de RH.
 - **Arranque 100 % en frío con el servidor apagado:** el Service Worker precachea toda la PWA y el navegador conserva en caché local el último perfil válido del empleado o tablet (`user`, `capabilities`, `optionalModules` y catálogo de `clientSites`). Así el trabajador puede abrir el ícono de la app y checar aunque el servidor lleve días apagado.
 - **Detección real de servidor caído (no solo `navigator.onLine`):** si el empleado sí tiene datos 4G pero el servidor de la oficina no tiene luz o internet (timeout corto de red o error `502`/`503`/`504` de Cloudflare Tunnel), la app **no falla**: deja la checada asegurada en la cola local y programa su envío automático.
-- **Soporte también en tablets con batería y respaldo de emergencia:** las tablets vinculadas (`deviceToken`) también pueden encolar checadas locales con número de empleado + GPS (+ captura comprimida opcional). Además, si un celular se va a cambiar o reparar antes de que vuelva el servidor, incluye una opción discreta de **descargar respaldo `.json` firmado** de sus checadas pendientes.
+- **Soporte en los dispositivos vinculados y respaldo de emergencia:** `/checar` encola la captura facial y el GPS cifrados. Desde Opciones de RH se puede descargar el respaldo `.json` con cifrado autenticado e importarlo usando el mismo código de vinculación.
 - **Durabilidad en el servidor físico:** SQLite opera con `WAL` + `PRAGMA synchronous = FULL` en producción para que un apagón brusco a mitad de segundo tampoco pierda ni corrompa ninguna checada ya confirmada.
 
 ### 2. Token único por checada (idempotencia exacta sin duplicados)
@@ -386,7 +386,7 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 - [x] (Opcional por empresa) Cola Offline PWA (`OFFLINE_SYNC` → `REVIEW`), horarios flexibles (`flexWindowMin`, `minWorkMin`) y mapa de ruta del día en el panel (`Checadas → Ver mapa de ruta` con pines numerados); pendiente: captura rápida de comisiones/viáticos en prenómina
 
 **Fase 2. Reconocimiento facial (1-2 semanas)**
-- [x] Flujo integrado en celular y tablet mediante número de empleado, reto de movimiento y verificación 1:1 con Human en WASM
+- [x] Verificación 1:1 en acceso móvil individual y reconocimiento 1:N en `/checar`, con reto de movimiento y Human en WASM
 - [x] Alta desde RH con versión de aviso, plantilla cifrada y una foto de referencia cifrada. Borrado de ambas al revocar el registro o dar de baja al empleado
 - [x] Prueba Playwright del flujo con cámara sintética y GPS simulado
 - [ ] Calibración con cámaras físicas y validación de aceptación y rechazo con Human
@@ -437,7 +437,7 @@ Gracias a las fronteras de la sección 4, estos pasos son mecánicos.
 
 ## 12. Decisiones tomadas
 
-1. **Ambos modos de checada:** celular del empleado (1:1, la cara se compara con la suya) y tablet fija en la sucursal (1:N o número de empleado + cara). Las tablets se registran como `Device` con token y quedan amarradas a una sucursal.
+1. **Ambos modos de checada:** acceso móvil individual (1:1) y estación `/checar` (1:N). El panel registra los dispositivos con un código de vinculación y permite asignarlos a una sucursal.
 2. **Periodicidad seleccionable: semanal o quincenal.** Se elige en el panel por empresa, con opción de cambiarla por empleado. `PayPeriod` se genera automáticamente según esa elección. En quincenal, el séptimo día se maneja como días pagados de la quincena (15 o 16) en lugar de 1/6 semanal.
 3. **Reglas configurables en el panel admin.** Nada de la sección 7 va fijo en código: tolerancia, minutos de retardo, retardo grave, cuántos retardos equivalen a una falta, cómo se descuenta la falta, si la omisión cuenta como falta, horas extra y festivos se guardan en una tabla `PayrollRuleSet` versionada (por empresa, opcionalmente por departamento). Cada prenómina guarda qué versión de reglas usó, para auditoría. Los valores de la sección 7 solo son los **valores por defecto** al crear una empresa.
 4. **Salida de nómina seleccionable:** CONTPAQi Nóminas, Aspel NOI, o nómina completa calculada por nosotros sin timbrar (sección 8 bis). El objetivo es que RH no calcule nada a mano.

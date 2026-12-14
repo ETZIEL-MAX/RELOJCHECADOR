@@ -18,6 +18,11 @@ export function candidateTimes(range: PeriodRange) {
   };
 }
 
+export function punchTimes(range: PeriodRange) {
+  const times = candidateTimes(range);
+  return { OR: [{ offlineCapturedAt: null, at: times }, { offlineCapturedAt: times }] };
+}
+
 export function localClock(timezone: string) {
   const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',

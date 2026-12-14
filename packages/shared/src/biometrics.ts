@@ -14,6 +14,9 @@ export const FaceProofSchema = z.object({
   challengeId: z.uuid(),
   frames: z.tuple([capture, capture, capture]),
 });
+export const OfflineFaceProofSchema = FaceProofSchema.pick({ frames: true }).extend({
+  turn: z.enum(['LEFT', 'RIGHT']),
+});
 export type FaceProof = z.infer<typeof FaceProofSchema>;
 
 export const FaceEnrollmentSchema = z.object({

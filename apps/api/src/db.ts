@@ -12,7 +12,7 @@ export function createPrisma(databaseUrl: string): PrismaClient {
 
 export async function configureSqlite(db: PrismaClient) {
   await db.$queryRaw`PRAGMA journal_mode = WAL`;
-  await db.$queryRaw`PRAGMA synchronous = NORMAL`;
+  await db.$queryRaw`PRAGMA synchronous = FULL`;
   await db.$queryRaw`PRAGMA foreign_keys = ON`;
 }
 

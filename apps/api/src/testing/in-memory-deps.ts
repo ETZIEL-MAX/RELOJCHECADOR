@@ -91,14 +91,18 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
     radiusMeters: number;
     active: boolean;
   }> = [];
+  type DateFilter = { gte: Date; lte?: Date; lt?: Date };
+  const within = (at: Date, range: DateFilter) =>
+    at >= range.gte && (!range.lte || at <= range.lte) && (!range.lt || at < range.lt);
   type PunchWhere = {
     companyId: string; employeeId?: string; status?: { not?: string; in?: string[] };
     offlineCapturedAt?: null;
-    at: { gte: Date; lte?: Date; lt?: Date };
+    at?: DateFilter;
+    OR?: Array<{ at?: DateFilter; offlineCapturedAt: DateFilter | null }>;
   };
   type TestPunch = {
     companyId: string; employeeId: string; at: Date; status: string; lat: number; lng: number; reason: string | null;
-    offlineId?: string | null; offlineCapturedAt?: Date | null;
+    offlineId?: string | null; offlineCapturedAt?: Date | null; deviceId?: string | null;
     distanceM?: number | null; faceScore?: number | null; livenessScore?: number | null; reviewPhoto?: Uint8Array | null;
   };
   const punches: Array<Omit<TestPunch, 'lat' | 'lng'> & { id: string; lat: Prisma.Decimal; lng: Prisma.Decimal }> = [];
@@ -566,14 +570,25 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
     punch: {
       findFirst: async ({ where }: { where: { id: string; companyId: string } }) =>
         punches.find((row) => row.id === where.id && row.companyId === where.companyId) ?? null,
-      findUnique: async ({ where }: { where: { companyId_employeeId_offlineId: FaceOwner & { offlineId: string } } }) =>
-        punches.find((row) => ownerMatches(row, where.companyId_employeeId_offlineId) &&
-          row.offlineId === where.companyId_employeeId_offlineId.offlineId) ?? null,
+      findUnique: async ({ where }: { where:
+        { companyId_employeeId_offlineId: FaceOwner & { offlineId: string } } |
+        { companyId_deviceId_offlineId: { companyId: string; deviceId: string; offlineId: string } } }) => {
+        if ('companyId_employeeId_offlineId' in where) {
+          const owner = where.companyId_employeeId_offlineId;
+          return punches.find((row) => ownerMatches(row, owner) && row.offlineId === owner.offlineId) ?? null;
+        }
+        const device = where.companyId_deviceId_offlineId;
+        return punches.find((row) => row.companyId === device.companyId && row.deviceId === device.deviceId &&
+          row.offlineId === device.offlineId) ?? null;
+      },
       findMany: async ({ where }: { where: PunchWhere }) => punches.filter((item) =>
         item.companyId === where.companyId && (!where.employeeId || item.employeeId === where.employeeId) &&
         item.status !== where.status?.not && (!where.status?.in || where.status.in.includes(item.status)) &&
         (where.offlineCapturedAt !== null || !item.offlineCapturedAt) &&
-        item.at >= where.at.gte && (!where.at.lte || item.at <= where.at.lte) && (!where.at.lt || item.at < where.at.lt)),
+        (!where.at || within(item.at, where.at)) &&
+        (!where.OR || where.OR.some((range) => range.offlineCapturedAt
+          ? item.offlineCapturedAt && within(item.offlineCapturedAt, range.offlineCapturedAt)
+          : !item.offlineCapturedAt && range.at && within(item.at, range.at)))),
       create: async ({ data }: { data: TestPunch }) => {
         const item = { ...data, id: randomUUID(), lat: new Prisma.Decimal(data.lat), lng: new Prisma.Decimal(data.lng) };
         punches.push(item);

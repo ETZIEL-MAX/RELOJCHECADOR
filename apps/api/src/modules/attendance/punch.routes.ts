@@ -10,6 +10,7 @@ import {
   PunchSchema,
   suggestNextPunchType,
   TodayPunchesResponseSchema,
+  type PunchType,
   type WorkMode,
 } from '@relochecador/shared';
 import type { FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
@@ -18,7 +19,7 @@ import { createHash, randomInt } from 'node:crypto';
 import { z } from 'zod';
 import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import { candidateTimes, dayMs, localClock, rangeSchema, type PeriodRange } from '../../period-range.js';
+import { localClock, punchTimes, rangeSchema, type PeriodRange } from '../../period-range.js';
 import { hashDeviceToken } from '../auth/device-token.js';
 import { faceModel, identifyFace1toN, verifyFace, type FaceDecision } from '../biometrics/face-policy.js';
 import type { Biometrics } from '../biometrics/face.routes.js';
@@ -58,7 +59,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     return { device, fixedBranch, subject: `device:${device.id}` };
   }
 
-  async function locateEmployee(tx: Prisma.TransactionClient, req: FastifyRequest, employeeNumber?: string) {
+  async function locateEmployee(tx: Prisma.TransactionClient, req: FastifyRequest, employeeNumber?: string, identifiedId?: string) {
     const token = req.headers['x-device-token'];
     let employee;
     let deviceId: string | null = null;
@@ -67,10 +68,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     let subject: string;
     if (token !== undefined) {
       const located = await locateDevice(tx, req);
-      if (!employeeNumber) throw app.httpErrors.badRequest('Indica el número de empleado');
+      if (!employeeNumber && !identifiedId) throw app.httpErrors.badRequest('Completa la verificación facial');
       fixedBranch = located.fixedBranch;
       const candidate = await tx.employee.findFirst({
-        where: { companyId: located.device.companyId, number: employeeNumber, active: true },
+        where: { companyId: located.device.companyId, ...(identifiedId ? { id: identifiedId } : { number: employeeNumber! }), active: true },
         include: { branch: true },
       });
       if (candidate && !deviceAllowsEmployee(located.device, candidate)) {
@@ -262,7 +263,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       }
       const row = await db.$transaction(async (tx) => {
         await tx.faceChallenge.deleteMany({
-          where: { OR: [{ expiresAt: { lte: new Date() } }, { companyId: device.companyId, employeeId: null, subject }] },
+          where: { expiresAt: { lte: new Date() } },
         });
         return tx.faceChallenge.create({
           data: { companyId: device.companyId, employeeId: null, profileId: null, subject, turn, expiresAt },
@@ -307,7 +308,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     const [company, rows, employees, branches, clientSites] = await Promise.all([
       db.company.findUnique({ where: { id: companyId }, select: { name: true, timezone: true } }),
       db.punch.findMany({
-        where: { companyId, ...(filterEmployeeId && { employeeId: filterEmployeeId }), at: candidateTimes(range) },
+        where: { companyId, ...(filterEmployeeId && { employeeId: filterEmployeeId }), ...punchTimes(range) },
         orderBy: { at: 'asc' },
       }),
       db.employee.findMany({ where: { companyId }, select: { id: true, name: true, number: true } }),
@@ -319,8 +320,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     const employeeMap = new Map(employees.map((employee) => [employee.id, employee]));
     const branchMap = new Map(branches.map((branch) => [branch.id, branch.name]));
     const siteMap = new Map(clientSites.map((site) => [site.id, site.name]));
-    const punches = rows.flatMap((row) => {
-      const { date } = local(row.at);
+    const punches = rows.sort((a, b) => (a.offlineCapturedAt ?? a.at).getTime() - (b.offlineCapturedAt ?? b.at).getTime()).flatMap((row) => {
+      const { date } = local(row.offlineCapturedAt ?? row.at);
       if (date < range.start || date > range.end) return [];
       const employee = employeeMap.get(row.employeeId);
       const branchName = branchMap.get(row.branchId);
@@ -448,40 +449,108 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     }
   });
 
+  app.patch('/punches/offline-review', {
+    preHandler: reviewers,
+    schema: {
+      body: z.object({ ids: z.array(z.uuid()).min(1).max(50), note: z.string().trim().min(1).max(500) }),
+      response: { 200: z.object({ approved: z.number() }) },
+    },
+  }, async (req) => {
+    const { companyId, sub: actorId } = req.user;
+    const ids = new Set(req.body.ids);
+    await db.$transaction(async (tx) => {
+      for (const id of ids) {
+        try {
+          await tx.punch.update({
+            where: { companyId, id, status: 'REVIEW', reason: 'OFFLINE_SYNC', offlineCapturedAt: { not: null } },
+            data: { status: 'OK', reason: null, reviewPhoto: null },
+          });
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+            throw app.httpErrors.conflict('Una checada seleccionada ya se revisó o necesita revisión individual');
+          }
+          throw error;
+        }
+        await tx.auditLog.create({
+          data: { companyId, actorId, action: 'punch.reviewed', entity: 'Punch', entityId: id,
+            data: { status: 'OK', note: req.body.note } },
+        });
+      }
+    });
+    return { approved: ids.size };
+  });
+
   app.post('/punches', {
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
-    schema: { body: CreatePunchRequestSchema, response: { 201: PunchSchema } },
+    schema: { body: CreatePunchRequestSchema, response: { 200: PunchSchema, 201: PunchSchema } },
     preHandler: authenticatePunch,
   }, async (req, reply) => {
-    const { type, lat, lng, accuracy, employeeNumber, clientSiteId, note, offlineCapturedAt, faceProof } = req.body;
+    const { type: requestedType, automatic, lat, lng, accuracy, employeeNumber, clientSiteId, note,
+      offlineCapturedAt, faceProof, offlineFaceProof } = req.body;
     const offlineId = req.body.offlineId ?? (offlineCapturedAt
-      ? createHash('sha256').update(JSON.stringify([offlineCapturedAt, type, lat, lng, accuracy, clientSiteId, note]))
+      ? createHash('sha256').update(JSON.stringify([offlineCapturedAt, requestedType, lat, lng, accuracy, clientSiteId, note]))
         .digest('hex').slice(0, 32).replace(/^(\w{8})(\w{4})(\w{4})(\w{4})(\w{12})$/, '$1-$2-$3-$4-$5')
       : undefined);
-    const isVisit = type === 'VISIT_IN' || type === 'VISIT_OUT';
+    const isVisit = requestedType === 'VISIT_IN' || requestedType === 'VISIT_OUT';
     if (!isVisit && (clientSiteId || note)) throw app.httpErrors.badRequest('El cliente y la nota requieren una checada de visita');
-    const location = { type, lat, lng, accuracy };
-    let resolvedEmployeeNumber = employeeNumber;
+    const location = { type: requestedType, lat, lng, accuracy };
+    const isDevice = req.headers['x-device-token'] !== undefined;
+    const isDevice1toN = isDevice && !employeeNumber;
+    if ((automatic || offlineFaceProof) && (!isDevice1toN || !biometrics)) {
+      throw app.httpErrors.badRequest('Este flujo requiere un dispositivo vinculado y verificación facial');
+    }
+    if (automatic && (!offlineId || isVisit)) throw app.httpErrors.badRequest('La checada automática requiere un identificador válido');
+
+    async function priorPunch(tx: Prisma.TransactionClient) {
+      if (!offlineId) return null;
+      let row;
+      if (isDevice) {
+        const { device } = await locateDevice(tx, req);
+        row = await tx.punch.findUnique({
+          where: { companyId_deviceId_offlineId: { companyId: device.companyId, deviceId: device.id, offlineId } },
+        });
+      } else {
+        const { employee } = await locateEmployee(tx, req);
+        row = await tx.punch.findUnique({
+          where: { companyId_employeeId_offlineId: { companyId: employee.companyId, employeeId: employee.id, offlineId } },
+        });
+      }
+      if (!row) return null;
+      const [employee, branch, site] = await Promise.all([
+        tx.employee.findFirst({ where: { id: row.employeeId, companyId: row.companyId }, select: { name: true, number: true } }),
+        tx.branch.findFirst({ where: { id: row.branchId, companyId: row.companyId }, select: { name: true } }),
+        row.clientSiteId ? tx.clientSite.findFirst({ where: { id: row.clientSiteId, companyId: row.companyId }, select: { name: true } }) : null,
+      ]);
+      return { ...formatPunch(row),
+        ...(employee && { employeeName: employee.name, employeeNumber: employee.number }),
+        ...(branch && { branchName: branch.name }), ...(site && { clientSiteName: site.name }) };
+    }
+    const prior = await priorPunch(db);
+    if (prior) return reply.code(200).send(prior);
+
+    let verifiedChallenge: { id: string; subject: string; companyId: string; employeeId: string | null } | undefined;
     let frontJpeg: Buffer | undefined;
     let face: { profileId: string; employeeId: string; subject: string; result: FaceDecision } | undefined;
-    if (biometrics && !offlineId) {
-      const isDevice1toN = req.headers['x-device-token'] !== undefined && !resolvedEmployeeNumber;
+    if (biometrics && (!offlineCapturedAt || offlineFaceProof)) {
       if (isDevice1toN) {
-        if (!faceProof) throw app.httpErrors.badRequest('Completa la verificación facial o indica el número de empleado');
+        const proof = faceProof ?? offlineFaceProof;
+        if (!proof) throw app.httpErrors.badRequest('Completa la verificación facial');
         const { device, subject } = await locateDevice(db, req);
-        const where = {
-          id: faceProof.challengeId,
-          companyId: device.companyId,
-          employeeId: null,
-          subject,
-          expiresAt: { gt: new Date() },
-        };
-        const challenge = await db.faceChallenge.findFirst({ where, select: { turn: true } });
-        if (!challenge || (challenge.turn !== 'LEFT' && challenge.turn !== 'RIGHT') ||
-            (await db.faceChallenge.deleteMany({ where })).count !== 1) {
-          throw app.httpErrors.conflict('El reto facial caducó o ya se usó. Inicia uno nuevo');
+        let turn = offlineFaceProof?.turn;
+        if (faceProof) {
+          verifiedChallenge = { id: faceProof.challengeId, companyId: device.companyId, subject, employeeId: null };
+          const challenge = await db.faceChallenge.findFirst({
+            where: { ...verifiedChallenge, expiresAt: { gt: new Date() } }, select: { turn: true },
+          });
+          if (challenge?.turn !== 'LEFT' && challenge?.turn !== 'RIGHT') {
+            const received = await priorPunch(db);
+            if (received) return reply.code(200).send(received);
+            throw app.httpErrors.conflict('El reto facial caducó o ya se usó. Inicia uno nuevo');
+          }
+          turn = challenge.turn;
         }
-        const frameBuffers = faceProof.frames.map((image) => Buffer.from(image, 'base64'));
+        if (!turn) throw app.httpErrors.badRequest('Falta el movimiento facial');
+        const frameBuffers = proof.frames.map((image) => Buffer.from(image, 'base64'));
         frontJpeg = frameBuffers[0];
         let samples;
         try {
@@ -514,22 +583,21 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
             return [];
           }
         });
-        const match = identifyFace1toN([front, turned, returned], candidates, challenge.turn);
+        const match = identifyFace1toN([front, turned, returned], candidates, turn);
         if (match.kind === 'LIVENESS_FAILED') {
           throw app.httpErrors.badRequest('No se pudo confirmar el movimiento o la presencia. Intenta de nuevo con buena luz');
         }
         if (match.kind === 'AMBIGUOUS') {
-          throw app.httpErrors.conflict('Coincidencia cercana entre empleados: escribe tu número de empleado para checar');
+          throw app.httpErrors.conflict('Hay rostros con una coincidencia similar. Intenta con mejor luz o pide ayuda a RH');
         }
         if (match.kind === 'NO_MATCH') {
-          throw app.httpErrors.conflict('No se identificó tu rostro registrado. Escribe tu número de empleado o consulta a RH');
+          throw app.httpErrors.conflict('No se identificó tu rostro. Acércate a la cámara o pide a RH que revise tu registro facial');
         }
         const matchedEmployee = allowedEmployees.get(match.employeeId);
         if (!matchedEmployee) throw app.httpErrors.notFound('Empleado o sucursal no disponibles');
-        resolvedEmployeeNumber = matchedEmployee.number;
         face = { profileId: match.profileId, employeeId: match.employeeId, subject, result: match.decision };
       } else {
-        const source = await locateEmployee(db, req, resolvedEmployeeNumber);
+        const source = await locateEmployee(db, req, employeeNumber);
         const { employee, deviceMode, fixedBranch, subject } = source;
         const gpsCtx = await resolveGpsContext(db, employee, deviceMode, clientSiteId, isVisit);
         const initialGps = evaluatePunchGeofence({
@@ -548,10 +616,13 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           const owner = { companyId: employee.companyId, employeeId: employee.id };
           const profile = await db.faceProfile.findUnique({ where: owner, select: { id: true, model: true, sealed: true } });
           if (!profile || profile.model !== faceModel) throw app.httpErrors.conflict('Pide a RH que registre tu rostro antes de checar');
-          const where = { id: faceProof.challengeId, ...owner, subject, profileId: profile.id, expiresAt: { gt: new Date() } };
-          const challenge = await db.faceChallenge.findFirst({ where, select: { turn: true } });
-          if (!challenge || (challenge.turn !== 'LEFT' && challenge.turn !== 'RIGHT') ||
-              (await db.faceChallenge.deleteMany({ where })).count !== 1) {
+          verifiedChallenge = { id: faceProof.challengeId, ...owner, subject };
+          const challenge = await db.faceChallenge.findFirst({
+            where: { ...verifiedChallenge, profileId: profile.id, expiresAt: { gt: new Date() } }, select: { turn: true },
+          });
+          if (challenge?.turn !== 'LEFT' && challenge?.turn !== 'RIGHT') {
+            const received = await priorPunch(db);
+            if (received) return reply.code(200).send(received);
             throw app.httpErrors.conflict('El reto facial caducó o ya se usó. Inicia uno nuevo');
           }
           const frameBuffers = faceProof.frames.map((image) => Buffer.from(image, 'base64'));
@@ -576,7 +647,9 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     for (let attempt = 1; ; attempt++) {
       try {
         const punch = await db.$transaction(async (tx) => {
-          const { employee, deviceId, deviceMode, fixedBranch, subject } = await locateEmployee(tx, req, resolvedEmployeeNumber);
+          const received = await priorPunch(tx);
+          if (received) return { row: received, duplicate: true };
+          const { employee, deviceId, deviceMode, fixedBranch, subject } = await locateEmployee(tx, req, employeeNumber, face?.employeeId);
           const now = new Date();
           const branch = branchForGps(fixedBranch ?? employee.branch);
           const gpsCtx = await resolveGpsContext(tx, employee, deviceMode, clientSiteId, isVisit);
@@ -588,19 +661,44 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
             ...(gpsCtx.clientSite && { clientSiteName: gpsCtx.clientSite.name }),
           });
           if (offlineId && offlineCapturedAt) {
-            if (!gpsCtx.offlineQueue || deviceId) {
+            if (deviceId ? !offlineFaceProof : !gpsCtx.offlineQueue) {
               throw app.httpErrors.forbidden('La checada sin conexión no está habilitada para este acceso');
             }
-            const prior = await tx.punch.findUnique({
-              where: { companyId_employeeId_offlineId: { companyId: employee.companyId, employeeId: employee.id, offlineId } },
-            });
-            if (prior) return receipt(prior);
             const captured = Date.parse(offlineCapturedAt);
-            if (captured < now.getTime() - dayMs || captured > now.getTime() + 5 * 60_000) {
-              throw app.httpErrors.badRequest('La hora de la checada sin conexión está fuera de la ventana permitida');
+            if (captured > now.getTime() + 5 * 60_000) {
+              throw app.httpErrors.badRequest('La fecha de esta checada está en el futuro. Consulta a RH');
             }
           }
-          const history = offlineId ? [] : await tx.punch.findMany({
+          if (face) {
+            const activeProfile = await tx.faceProfile.findUnique({
+              where: { employeeId: employee.id, companyId: employee.companyId }, select: { id: true },
+            });
+            if (face.employeeId !== employee.id || face.subject !== subject || activeProfile?.id !== face.profileId) {
+              throw app.httpErrors.conflict('El registro facial cambió. Inicia otro intento');
+            }
+          }
+          if (verifiedChallenge && (await tx.faceChallenge.deleteMany({
+            where: verifiedChallenge,
+          })).count !== 1) throw app.httpErrors.conflict('El reto facial ya se usó. Inicia uno nuevo');
+
+          let type: PunchType = requestedType;
+          if (automatic) {
+            const effectiveAt = offlineCapturedAt ? new Date(offlineCapturedAt) : now;
+            const company = await tx.company.findUnique({ where: { id: employee.companyId }, select: { timezone: true } });
+            if (!company) throw app.httpErrors.notFound('Empresa no encontrada');
+            const local = localClock(company.timezone);
+            const date = local(effectiveAt).date;
+            const dayPunches = await tx.punch.findMany({
+              where: { companyId: employee.companyId, employeeId: employee.id, status: { not: 'REJECTED' },
+                ...punchTimes({ start: date, end: date }) },
+              select: { type: true, status: true, at: true, offlineCapturedAt: true },
+            });
+            type = suggestNextPunchType(dayPunches
+              .map((row) => ({ ...row, effectiveAt: row.offlineCapturedAt ?? row.at }))
+              .filter((row) => row.effectiveAt <= effectiveAt && local(row.effectiveAt).date === date)
+              .sort((a, b) => a.effectiveAt.getTime() - b.effectiveAt.getTime()));
+          }
+          const history = offlineCapturedAt ? [] : await tx.punch.findMany({
             where: {
               employeeId: employee.id, companyId: employee.companyId, status: { not: 'REJECTED' },
               offlineCapturedAt: null,
@@ -619,15 +717,18 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
             recentPunches: history.flatMap(({ lat, lng, accuracy, ...p }) => lat !== null && lng !== null
               ? [{ ...p, lat: lat.toNumber(), lng: lng.toNumber(), ...(accuracy !== null && { accuracy }) }] : []),
           });
+          if (automatic && gps.status !== 'REJECTED' && history.some((row) => now.getTime() - row.at.getTime() < 120_000)) {
+            gps.status = 'REJECTED';
+            gps.reason = 'DUPLICATE_PUNCH';
+          }
           let result = { ...gps, faceScore: null as number | null, livenessScore: null as number | null };
           if (gps.status !== 'REJECTED') {
-            if (offlineId) {
-              result = { ...result, status: 'REVIEW', reason: 'OFFLINE_SYNC' };
+            if (offlineCapturedAt) {
+              const reason = face?.result.status === 'REVIEW' ? face.result.reason : gps.reason ?? 'OFFLINE_SYNC';
+              result = { ...result, status: 'REVIEW', reason,
+                faceScore: face?.result.score ?? null, livenessScore: face?.result.liveness ?? null };
             } else if (biometrics) {
-              const activeProfile = face && await tx.faceProfile.findUnique({
-                where: { employeeId: employee.id, companyId: employee.companyId }, select: { id: true },
-              });
-              if (!face || face.employeeId !== employee.id || face.subject !== subject || activeProfile?.id !== face.profileId) {
+              if (!face) {
                 throw app.httpErrors.conflict('La identidad cambió o aún no está verificada. Inicia otro reto facial');
               }
               result = {
@@ -645,16 +746,9 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               };
             }
           }
-          let sealedReviewPhoto: Uint8Array<ArrayBuffer> | null = null;
-          if (result.status === 'REVIEW' && biometrics && frontJpeg) {
-            try {
-              sealedReviewPhoto = Uint8Array.from(
-                biometrics.vault.sealReviewPhoto({ companyId: employee.companyId, employeeId: employee.id }, frontJpeg),
-              );
-            } catch {
-              sealedReviewPhoto = null;
-            }
-          }
+          const sealedReviewPhoto = result.status === 'REVIEW' && biometrics && frontJpeg
+            ? Uint8Array.from(biometrics.vault.sealReviewPhoto({ companyId: employee.companyId, employeeId: employee.id }, frontJpeg))
+            : null;
           const row = await tx.punch.create({
             data: {
               ...result,
@@ -677,9 +771,9 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               payload: { punchId: row.id, employeeId: employee.id, status: row.status },
             },
           });
-          return receipt(row);
+          return { row: receipt(row), duplicate: false };
         }, { isolationLevel: 'Serializable' });
-        return reply.code(201).send(punch);
+        return reply.code(punch.duplicate ? 200 : 201).send(punch.row);
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) || (error.code !== 'P2034' && !(offlineId && error.code === 'P2002'))) throw error;
         if (attempt === 3) throw app.httpErrors.serviceUnavailable('No se pudo registrar la checada. Intenta de nuevo');

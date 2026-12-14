@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { FaceProofSchema } from './biometrics.js';
+import { FaceProofSchema, OfflineFaceProofSchema } from './biometrics.js';
 
 export const PUNCH_TYPES = ['IN', 'OUT', 'BREAK_IN', 'BREAK_OUT', 'VISIT_IN', 'VISIT_OUT'] as const;
 export const PunchTypeSchema = z.enum(PUNCH_TYPES);
@@ -14,15 +14,18 @@ export const CreatePunchRequestSchema = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   accuracy: z.number().nonnegative(),
-  /** Requerido en modo tablet/kiosco (header x-device-token) o cuando RH simula/registra. */
+  /** Identificador admitido por el acceso anterior al checador facial. */
   employeeNumber: z.string().trim().min(1).max(30).optional(),
+  automatic: z.literal(true).optional(),
   clientSiteId: z.string().min(1).optional(),
   note: z.string().trim().max(300).optional(),
   offlineCapturedAt: z.iso.datetime().optional(),
   offlineId: z.uuid().optional(),
   faceProof: FaceProofSchema.optional(),
-}).refine((punch) => (!punch.offlineId || Boolean(punch.offlineCapturedAt))
-  && !(punch.offlineCapturedAt && punch.faceProof));
+  offlineFaceProof: OfflineFaceProofSchema.optional(),
+}).refine((punch) => !(punch.offlineCapturedAt && punch.faceProof)
+  && (!punch.offlineFaceProof || Boolean(punch.offlineId && punch.offlineCapturedAt))
+  && (!punch.automatic || !punch.employeeNumber));
 export type CreatePunchRequest = z.infer<typeof CreatePunchRequestSchema>;
 
 export const PunchSchema = z.object({

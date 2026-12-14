@@ -14,6 +14,9 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'RELOchecador',
@@ -25,10 +28,6 @@ export default defineConfig({
         display: 'standalone',
         start_url: '/',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
-      },
-      workbox: {
-        // La API nunca se cachea: una checada siempre debe llegar al servidor.
-        navigateFallbackDenylist: [/^\/api\//],
       },
     }),
   ],

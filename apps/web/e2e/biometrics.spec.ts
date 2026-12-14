@@ -129,8 +129,14 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
     headers: { origin: new URL(original.url()).origin },
     data: original.postDataJSON(),
   });
-  expect(replay.status()).toBe(409);
-  await expect(replay.json()).resolves.toMatchObject({ message: expect.stringContaining('ya se usó') });
+  expect(replay.status()).toBe(200);
+  await expect(replay.json()).resolves.toMatchObject({ status: 'OK' });
+  const modifiedReplay = await page.request.post(original.url(), {
+    headers: { origin: new URL(original.url()).origin },
+    data: { ...original.postDataJSON(), offlineId: crypto.randomUUID() },
+  });
+  expect(modifiedReplay.status()).toBe(409);
+  await expect(modifiedReplay.json()).resolves.toMatchObject({ message: expect.stringContaining('ya se usó') });
 
   await context.setOffline(true);
   await page.getByRole('button', { name: 'Guardar checada sin conexión' }).click();
@@ -154,19 +160,18 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.getByRole('button', { name: 'Vincular tablet' }).click();
 
   // Modo 1:N en tablet: sin escribir número de empleado identifica a Ana por su rostro
-  await expect(page.getByLabel('Número de empleado')).toBeEmpty();
+  await expect(page.getByLabel('Número de empleado')).toHaveCount(0);
   await page.locator('summary').filter({ hasText: 'Comida' }).click();
   await page.getByRole('button', { name: 'Fin de comida / descanso' }).click();
   await capturePunch(page);
   await expect(page.getByRole('status')).toContainText('Aprobada');
   await expect(page.getByRole('status')).toContainText('Ana');
 
-  // Modo 1:1 en tablet: con número de empleado y autolimpieza a los 5 s
-  await page.getByLabel('Número de empleado').fill('0001');
+  // Otra checada se identifica por rostro y se limpia al terminar.
   await page.getByRole('button', { name: 'Salida', exact: true }).click();
   await capturePunch(page);
   await expect(page.getByRole('status')).toContainText('Aprobada');
-  await expect(page.getByLabel('Número de empleado')).toBeEmpty();
+  await expect(page.getByLabel('Número de empleado')).toHaveCount(0);
   await expect(page.getByRole('status')).toHaveCount(0, { timeout: 7000 });
   await expect(page.getByRole('button', { name: 'Entrada', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
@@ -189,6 +194,65 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   expect(afterReview.status()).toBe(200);
   await expect(afterReview.json()).resolves.toMatchObject({ status: 'OK', reviewPhoto: null });
 
+  await openSetting(page, 'Empleados');
+  const luis = page.getByRole('row').filter({ hasText: 'Luis' });
+  await luis.getByRole('button', { name: 'Registro facial' }).click();
+  await page.getByLabel('Versión del aviso de privacidad').fill('EO-2026');
+  await page.getByRole('checkbox', { name: /autorizó la captura/ }).check();
+  await page.getByRole('button', { name: 'Iniciar captura facial' }).click();
+  await pose(page, front, 150);
+  await pose(page, left, 150);
+  await pose(page, right, 150);
+  await expect(page.getByText('Rostro registrado.')).toBeVisible();
+
+  await page.goto('/checar');
+  await page.getByLabel('Código del dispositivo').fill(deviceToken);
+  await page.getByRole('button', { name: 'Vincular dispositivo' }).click();
+  await expect(page.getByLabel('Número de empleado')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Abrir cámara' })).toBeVisible();
+
+  async function stationCapture() {
+    await page.getByRole('button', { name: 'Abrir cámara' }).click();
+    await pose(page, front, 150);
+    const turn = page.getByText(/Gira el rostro hacia tu (izquierda|derecha)/);
+    await expect(turn).toBeVisible();
+    await pose(page, (await turn.textContent())?.includes('izquierda') ? left : right, 150);
+    await pose(page, front, 150);
+  }
+
+  const firstStationRequest = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/api/v1/punches'));
+  await stationCapture();
+  const firstStation = await firstStationRequest;
+  expect(firstStation.status()).toBe(201);
+  expect(firstStation.request().postDataJSON()).not.toHaveProperty('employeeNumber');
+  const firstReceipt = await firstStation.json();
+  expect(firstReceipt).toMatchObject({ employeeName: expect.stringContaining('Luis'), type: 'IN', status: 'OK' });
+  const stationReplay = await page.request.post(firstStation.url(), {
+    headers: { 'x-device-token': deviceToken }, data: firstStation.request().postDataJSON(),
+  });
+  expect(stationReplay.status()).toBe(200);
+  await expect(stationReplay.json()).resolves.toMatchObject({ id: firstReceipt.id });
+
+  await context.setOffline(true);
+  await stationCapture();
+  await expect(page.getByText(/Checadas guardadas en este dispositivo: 1/)).toBeVisible();
+  if (process.env.E2E_OFFLINE_SHELL === '1') {
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Abrir cámara' })).toBeVisible();
+    await expect(page.getByText(/Checadas guardadas en este dispositivo: 1/)).toBeVisible();
+  }
+  const offlineResponse = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/api/v1/punches'));
+  await context.setOffline(false);
+  const syncedStation = await offlineResponse;
+  expect([200, 201]).toContain(syncedStation.status());
+  const offlineReceipt = await syncedStation.json();
+  expect(offlineReceipt).toMatchObject({ type: 'OUT', status: 'REVIEW', reason: 'OFFLINE_SYNC', hasReviewPhoto: true });
+  expect(offlineReceipt.offlineCapturedAt).toBeTruthy();
+  await expect(page.getByText('Checada recibida para revisión')).toBeVisible();
+  await expect(page.getByText(/Checadas guardadas en este dispositivo/)).toHaveCount(0);
+
+  await page.goto('/panel');
   await openSetting(page, 'Empleados');
   await ana.getByRole('button', { name: 'Registro facial' }).click();
   await page.getByRole('button', { name: 'Eliminar registro facial' }).click();

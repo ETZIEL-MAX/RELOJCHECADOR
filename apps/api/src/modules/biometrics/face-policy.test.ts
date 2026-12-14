@@ -71,6 +71,9 @@ describe('política de verificación facial', () => {
     );
     expect(close).toEqual({ kind: 'AMBIGUOUS' });
 
+    const review = identifyFace1toN(observed, [{ employeeId: 'e1', profileId: 'p1', templates: [descriptor(.51)] }], 'LEFT');
+    expect(review).toMatchObject({ kind: 'MATCHED', decision: { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN' } });
+
     const none = identifyFace1toN(
       observed,
       [{ employeeId: 'e2', profileId: 'p2', templates: [descriptor(0)] }],

@@ -93,7 +93,7 @@ export type FaceCandidate1toN = {
 
 export type FaceIdentification1toN =
   | { kind: 'LIVENESS_FAILED'; decision: Extract<FaceDecision, { status: 'REJECTED' }> }
-  | { kind: 'MATCHED'; employeeId: string; profileId: string; decision: Extract<FaceDecision, { status: 'OK' }> }
+  | { kind: 'MATCHED'; employeeId: string; profileId: string; decision: Exclude<FaceDecision, { status: 'REJECTED' }> }
   | { kind: 'AMBIGUOUS' }
   | { kind: 'NO_MATCH' };
 
@@ -135,13 +135,13 @@ export function identifyFace1toN(
   if (!top || top.score < policy.reviewMin) return { kind: 'NO_MATCH' };
   const second = scored[1];
   const marginMin = policy.marginMin ?? 0.08;
-  if (top.score >= policy.matchMin && (!second || top.score - second.score >= marginMin)) {
-    return {
-      kind: 'MATCHED',
-      employeeId: top.employeeId,
-      profileId: top.profileId,
-      decision: { status: 'OK', reason: null, score: top.score, liveness },
-    };
-  }
-  return { kind: 'AMBIGUOUS' };
+  if (second && top.score - second.score < marginMin) return { kind: 'AMBIGUOUS' };
+  return {
+    kind: 'MATCHED',
+    employeeId: top.employeeId,
+    profileId: top.profileId,
+    decision: top.score >= policy.matchMin
+      ? { status: 'OK', reason: null, score: top.score, liveness }
+      : { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN', score: top.score, liveness },
+  };
 }

@@ -2,7 +2,7 @@ import type { PayFrequency, PayrollRuleSetDto } from '@relochecador/shared';
 import { calculateEmployeePrenomina, type DayPunchInput } from '@relochecador/payroll-rules';
 import type { PrismaClient } from '../../db.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { candidateTimes, dayMs, isoDay, localClock, toDate, type PeriodRange } from '../../period-range.js';
+import { punchTimes, dayMs, isoDay, localClock, toDate, type PeriodRange } from '../../period-range.js';
 
 export class PayrollCalculationError extends Error {
   constructor(public readonly statusCode: number, message: string) {
@@ -38,8 +38,8 @@ export async function calculate(tx: Prisma.TransactionClient, companyId: string,
     tx.schedule.findMany({ where: { companyId }, include: { days: true } }),
     tx.holiday.findMany({ where: { companyId, date: dateFilter } }),
     tx.punch.findMany({
-      where: { companyId, status: { in: ['OK', 'REVIEW'] }, at: candidateTimes(range) },
-      select: { employeeId: true, type: true, status: true, at: true },
+      where: { companyId, status: { in: ['OK', 'REVIEW'] }, ...punchTimes(range) },
+      select: { employeeId: true, type: true, status: true, at: true, offlineCapturedAt: true },
     }),
     tx.incident.findMany({ where: { companyId, date: dateFilter } }),
   ]);
@@ -50,7 +50,7 @@ export async function calculate(tx: Prisma.TransactionClient, companyId: string,
   const selected = only ? employees.filter((employee) => frequencyOf(employee) === only) : employees;
   const selectedIds = only ? new Set(selected.map(({ id }) => id)) : null;
   const local = localClock(company.timezone);
-  const attendance = punches.map(({ at, ...punch }) => ({ ...punch, ...local(at) }))
+  const attendance = punches.map(({ at, offlineCapturedAt, ...punch }) => ({ ...punch, ...local(offlineCapturedAt ?? at) }))
     .filter((punch) => punch.date >= range.start && punch.date <= range.end);
   const pending = new Set(attendance.filter((punch) =>
     punch.status === 'REVIEW' && (!selectedIds || selectedIds.has(punch.employeeId))).map(({ employeeId }) => employeeId));
