@@ -33,10 +33,11 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByLabel('Contraseña').fill('Admin#2026');
     await page.getByRole('button', { name: 'Entrar' }).click();
     await expect(page.getByRole('heading', { name: 'Panel de asistencia' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Empleados', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Empleados', exact: true })).toBeVisible();
     await openSetting(page, 'Empleados');
     const row = page.getByRole('row').filter({ hasText: 'Ana' });
     await expect(row.getByText('Sucursal', { exact: true })).toBeVisible();
+    await row.getByText('Más acciones', { exact: true }).click();
     await expect(row.getByRole('button', { name: 'Acceso móvil' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   });
@@ -85,6 +86,7 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await expect(employeeRow).toBeVisible();
 
     // 3. Emitir acceso móvil (contraseña temporal de un solo uso)
+    await employeeRow.getByText('Más acciones', { exact: true }).click();
     await employeeRow.getByRole('button', { name: 'Acceso móvil' }).click();
     await page.getByLabel('Correo del empleado').fill('carlos@demo.mx');
     await page.getByRole('button', { name: 'Crear acceso' }).click();
@@ -180,6 +182,7 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByRole('button', { name: 'Entrar' }).click();
 
     await page.getByRole('button', { name: 'Incidencias' }).click();
+    await page.getByText('Cambiar fechas', { exact: true }).click();
     // Si hay checadas sin revisar en la semana actual (2026-12-07..13), el sistema bloquea el cálculo
     await page.getByLabel('Desde').fill('2026-12-07');
     await page.getByLabel('Hasta').fill('2026-12-13');
@@ -220,7 +223,7 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByRole('button', { name: 'Entrar' }).click();
 
     // 1. Configurar datos de la única empresa y crear empleado con modalidad Vendedor en campo
-    await openSetting(page, 'Empleados');
+    await openSetting(page, 'Empresa');
     await page.getByLabel('Razón social').fill('Comercializadora Ruta Sur');
     await page.getByLabel('RFC (opcional)').fill('crs210415ab9');
     await page.getByLabel('Estado (ISN)').fill('CDMX');
@@ -228,10 +231,12 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await expect(page.getByText('Datos de la empresa guardados.')).toBeVisible();
     await expect(page.getByLabel('RFC (opcional)')).toHaveValue('CRS210415AB9');
 
+    await openSetting(page, 'Empleados');
     await page.getByRole('button', { name: 'Nuevo empleado' }).click();
     await page.getByLabel('Número de empleado').fill('0088');
     await page.getByLabel('Nombre completo').fill('Laura Ventas');
     await page.getByLabel('Salario diario (MXN)').fill('520');
+    await page.getByText('Más opciones del empleado', { exact: true }).click();
     await page.getByLabel('Modalidad').selectOption('FIELD_SALES');
     await page.getByRole('combobox', { name: /Sucursal base/ }).selectOption({ label: 'Matriz' });
     await page.getByRole('combobox', { name: /Horario/ }).selectOption({ label: 'Oficina' });

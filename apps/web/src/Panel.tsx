@@ -9,7 +9,7 @@ import { api, ApiError, type Device } from './api.js';
 import { useAuth } from './auth.js';
 import { punchLabels, punchReason, punchStatuses } from './Checador.js';
 import { Feedback, Table, useAction, useRows } from './PanelUi.js';
-import { Branches, Employees, Schedules } from './Organization.js';
+import { Branches, CompanyFrequency, Employees, Schedules } from './Organization.js';
 import { PayrollExport, payrollOutputLabels } from './PayrollExport.js';
 import { FiscalClosePanel, FiscalTables } from './FiscalPayroll.js';
 import { FiscalOutputs } from './BankPayroll.js';
@@ -20,15 +20,10 @@ const displayTime = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeS
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const dailySections = ['Checadas', 'Incidencias', 'Prenómina'] as const;
 const settingsGroups = [
-  { title: 'Equipo y lugares de trabajo', sections: ['Empleados', 'Sucursales', 'Horarios', 'Tablets'] },
+  { title: 'Empresa y lugares de trabajo', sections: ['Empresa', 'Sucursales', 'Horarios', 'Tablets'] },
   { title: 'Ajustes de nómina', sections: ['Reglas', 'Exportación', 'Tablas fiscales'] },
 ] as const;
-type Section = (typeof dailySections)[number] | (typeof settingsGroups)[number]['sections'][number];
-const taskHelp: Record<(typeof dailySections)[number], string> = {
-  Checadas: 'Consulta las entradas y salidas del personal.',
-  Incidencias: 'Revisa faltas, retardos y otros registros que requieren tu atención.',
-  Prenómina: 'Revisa los importes antes de cerrar la nómina del periodo.',
-};
+type Section = 'Empleados' | (typeof dailySections)[number] | (typeof settingsGroups)[number]['sections'][number];
 const incidentLabels = {
   ABSENCE: 'Falta', LATE: 'Retardo', EARLY_LEAVE: 'Salida anticipada', MISSING_PUNCH: 'Omisión de checada',
   BREAK_EXCEEDED: 'Exceso de comida', MISSING_BREAK_PUNCH: 'Omisión de comida', OVERTIME: 'Horas extra',
@@ -62,7 +57,10 @@ export function Panel() {
   const key = `${user.id}:${revision}`;
   const dateSection = section === 'Checadas' || section === 'Incidencias' || section === 'Prenómina';
   const sectionButton = (item: Section) => (
-    <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => setSection(item)}>{item}</button>
+    <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => {
+      setShowSettings(false);
+      setSection(item);
+    }}>{item}</button>
   );
   return (
     <main className="page panel-page">
@@ -71,8 +69,9 @@ export function Panel() {
         <div className="toolbar"><span className="muted">{user.name}</span><button className="btn" disabled={signingOut} onClick={logout}>Salir</button></div>
       </header>
       {logoutError && <p className="error feedback" role="alert">{logoutError}</p>}
-      <div className="panel-title panel-heading"><h1>Panel de asistencia</h1><Link className="btn" to="/checador">Abrir checador</Link></div>
+      <div className="panel-title panel-heading"><h1>Panel de asistencia</h1><Link className="btn" to="/checar">Abrir checador</Link></div>
       <nav className="panel-nav" aria-label="Secciones del panel">
+        {hr && sectionButton('Empleados')}
         {dailySections.filter((item) => hr || item !== 'Prenómina').map(sectionButton)}
         {hr && <button className="settings-toggle" type="button" aria-expanded={showSettings} aria-controls="panel-settings"
           onClick={() => setShowSettings((open) => !open)}>Configuración</button>}
@@ -83,14 +82,16 @@ export function Panel() {
           <div className="panel-nav">{group.sections.map(sectionButton)}</div>
         </section>)}
       </nav>}
-      {dateSection && <p className="task-help">{taskHelp[section]}</p>}
       {dateSection && (
+        <details className="period-disclosure">
+          <summary>{range.start === today() && range.end === range.start ? 'Hoy' : `${range.start} a ${range.end}`} <span>Cambiar fechas</span></summary>
         <form className="card toolbar period" onSubmit={applyRange}>
           <label>Desde<input name="start" type="date" defaultValue={range.start} required /></label>
           <label>Hasta<input name="end" type="date" defaultValue={range.end} required /></label>
           <button className="btn">Aplicar fechas</button>
           {dateError && <p role="alert" className="error">{dateError}</p>}
         </form>
+        </details>
       )}
       {section === 'Checadas' && <Punches key={key} token={token} range={range} />}
       {section === 'Incidencias' && <Incidents key={key} token={token} range={range} hr={Boolean(hr)} />}
@@ -99,7 +100,8 @@ export function Panel() {
       {section === 'Exportación' && hr && <PayrollExport key={user.id} token={token} />}
       {section === 'Tablas fiscales' && hr && <FiscalTables key={user.id} token={token} />}
       {section === 'Sucursales' && hr && <Branches key={user.id} token={token} />}
-      {section === 'Empleados' && hr && <Employees key={user.id} token={token} />}
+      {section === 'Empleados' && hr && <Employees key={user.id} token={token} setup={setSection} />}
+      {section === 'Empresa' && hr && <CompanyFrequency key={user.id} token={token} />}
       {section === 'Horarios' && hr && <Schedules key={user.id} token={token} />}
       {section === 'Tablets' && hr && <Devices key={user.id} token={token} />}
     </main>

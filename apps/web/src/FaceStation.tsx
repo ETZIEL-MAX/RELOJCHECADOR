@@ -167,6 +167,12 @@ export function FaceStation() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }
 
+  if (capture) return <main className="camera-screen">
+    <FaceCapture fullscreen
+      poses={['Mira de frente', capture.turn === 'LEFT' ? 'Gira el rostro hacia tu izquierda' : 'Gira el rostro hacia tu derecha', 'Vuelve a mirar de frente']}
+      onComplete={(frames) => void finish(frames)} onCancel={() => setCapture(undefined)} />
+  </main>;
+
   return <main className="center station">
     <div className="station-wrap">
       <section className="card station-card stack">
@@ -175,10 +181,7 @@ export function FaceStation() {
           <p>RH vincula este dispositivo una sola vez.</p>
           <label>Código del dispositivo<input type="password" name="token" required autoComplete="off" /></label>
           <button className="btn primary" disabled={busy}>Vincular dispositivo</button>
-        </form> : capture ? <FaceCapture
-          poses={['Mira de frente', capture.turn === 'LEFT' ? 'Gira el rostro hacia tu izquierda' : 'Gira el rostro hacia tu derecha', 'Vuelve a mirar de frente']}
-          onComplete={(frames) => void finish(frames)} onCancel={() => setCapture(undefined)} />
-          : <button type="button" className="btn primary check-button" disabled={busy} onClick={() => void start()}>
+        </form> : <button type="button" className="btn primary check-button" disabled={busy} onClick={() => void start()}>
             {busy ? 'Preparando checada…' : 'Abrir cámara'}
           </button>}
         {result && <div className={`feedback status-${result.status.toLowerCase()}`} role="status">
@@ -192,7 +195,7 @@ export function FaceStation() {
         </p>}
         {error && <p className="error feedback" role="alert">{error}</p>}
         {message && <p className="feedback" role="status">{message}</p>}
-        {token && !capture && <details className="form-disclosure">
+        {token && <details className="form-disclosure">
           <summary>Opciones de RH</summary>
           <div className="stack">
             {pending > 0 && <button type="button" className="btn" onClick={() => void download().catch((failure) => setError(messageFor(failure)))}>

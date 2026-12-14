@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
-export function FaceCapture({ poses, onComplete, onCancel }: {
+export function FaceCapture({ poses, onComplete, onCancel, fullscreen = false }: {
   poses: readonly [string, string, string]; onComplete: (frames: [string, string, string]) => void; onCancel: () => void;
+  fullscreen?: boolean;
 }) {
   const preview = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | undefined>(undefined);
@@ -75,7 +76,7 @@ export function FaceCapture({ poses, onComplete, onCancel }: {
     }
   }
 
-  return <section className="stack face-capture" aria-label="Captura facial">
+  return <section className={fullscreen ? 'face-capture camera-fullscreen' : 'stack face-capture'} aria-label="Captura facial">
     <div className="camera-guide" role="status">
       <span>Foto {step + 1} de {poses.length}</span>
       <strong>{poses[step]}</strong>
@@ -83,7 +84,7 @@ export function FaceCapture({ poses, onComplete, onCancel }: {
     <video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" />
     {!ready && !error && <p role="status">Abriendo cámara…</p>}
     {error && <p className="error feedback" role="alert">{error}</p>}
-    <div className="toolbar">
+    <div className={fullscreen ? 'camera-actions' : 'toolbar'}>
       <button type="button" className="btn primary" disabled={!ready} onClick={capture}>Capturar foto</button>
       <button type="button" className="btn" onClick={onCancel}>Cancelar captura</button>
     </div>

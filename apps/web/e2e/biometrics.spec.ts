@@ -70,11 +70,12 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
 
   await page.goto('/login');
   await login(page, 'rh@demo.mx');
-  await openSetting(page, 'Empleados');
+  await openSetting(page, 'Empresa');
   expect((await context.cookies()).find(({ name }) => name === 'relo-session')).toMatchObject({ httpOnly: true, sameSite: 'Strict' });
   await page.getByLabel('Cola sin conexión (Offline PWA)').check();
   await page.getByRole('button', { name: 'Guardar opciones' }).click();
   await expect(page.getByText('Opciones de campo guardadas.')).toBeVisible();
+  await openSetting(page, 'Empleados');
   const ana = page.getByRole('row').filter({ hasText: 'Ana' });
   await ana.getByRole('button', { name: 'Registro facial' }).click();
   await expect(page.getByText('Sin registro facial.')).toBeVisible();
@@ -227,6 +228,9 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
 
   async function stationCapture() {
     await page.getByRole('button', { name: 'Abrir cámara' }).click();
+    await expect(page.getByLabel('Vista previa de la cámara')).toBeVisible();
+    await expect(page.getByText('Opciones de RH')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Checar con cámara' })).toHaveCount(0);
     await pose(page, front, 150);
     const turn = page.getByText(/Gira el rostro hacia tu (izquierda|derecha)/);
     await expect(turn).toBeVisible();

@@ -12,7 +12,16 @@ En producción, las cuentas de administración y RH configuran la verificación 
 
 Desde **Empleados → Registro facial**, RH indica la versión del aviso aceptado. Puede usar la cámara para capturar al empleado de frente y con un giro hacia cada lado, o elegir **Subir una foto** y seleccionar un retrato frontal en JPG, PNG o WebP. La API cifra la plantilla y una foto de referencia con AES-256-GCM. El registro se elimina al revocarlo desde el panel o al dar de baja al empleado.
 
-Para habilitar **/checar**, registra el dispositivo en **Tablets** y copia el código que muestra el panel. Abre **/checar** en el celular o la computadora de la empresa y vincúlalo una sola vez. Cada empleado pulsa **Abrir cámara**, permite cámara y ubicación y sigue los tres pasos que aparecen en pantalla. El rostro identifica al empleado y el historial del día determina el movimiento. **/checador** admite el acceso móvil individual y ofrece los movimientos de comida y visita configurados por RH.
+### Alta de un empleado
+
+1. En **Configuración → Sucursales**, agrega el nombre del lugar y usa **Usar mi ubicación** si estás en esa sucursal. Puedes corregir el punto en el mapa y ajustar la distancia en metros desde la que se puede checar.
+2. En **Configuración → Horarios**, ponle un nombre al turno y revisa los días de trabajo, las horas de entrada y salida y los descansos.
+3. En **Empleados → Nuevo empleado**, escribe su nombre completo y una clave única para su expediente, por ejemplo **001**. Selecciona la sucursal y el turno, e indica el salario de un día en pesos. En **Más opciones del empleado** puedes configurar el trabajo en varias sucursales o en campo, o una frecuencia de pago particular.
+4. Guarda y elige **Registrar su rostro**. Escribe la versión que aparece en el aviso de privacidad que aceptó el empleado y confirma su autorización. Sube su retrato o captura las tres tomas.
+
+### Checar en el dispositivo
+
+Para habilitar **/checar**, registra el dispositivo en **Configuración → Tablets** y copia el código que muestra el panel. Abre **/checar** en el celular o la computadora de la empresa y vincúlalo una sola vez. Cada empleado pulsa **Abrir cámara**, permite cámara y ubicación y sigue los tres pasos que aparecen sobre la cámara. El rostro identifica al empleado y el historial del día determina el movimiento. **/checador** admite el acceso móvil individual y ofrece los movimientos de comida y visita configurados por RH.
 
 La estación conserva las capturas pendientes cifradas en el dispositivo hasta recibir el comprobante del servidor. Con la versión instalada de la PWA, puede abrirse durante un corte después de la primera visita con conexión. En **Opciones de RH** se puede exportar o recuperar un respaldo cifrado de la cola de la estación usando el mismo código de vinculación. **Cola sin conexión** habilita también el registro individual con GPS para revisión. Cada reenvío usa el identificador de la checada original.
 

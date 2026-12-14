@@ -174,46 +174,70 @@ function BranchForm({ token, current, cancel, save }: {
   </form>;
 }
 
-export function Employees({ token }: { token: string }) {
+export function Employees({ token, setup }: { token: string; setup: (section: 'Sucursales' | 'Horarios') => void }) {
   const data = useRows((signal) => Promise.all([
     api.employees(token, signal), api.branches(token, signal), api.schedules(token, signal),
   ] as const));
   const [editing, edit] = useState<EmployeeDto | null>();
   const [account, selectAccount] = useState<EmployeeDto>();
   const [face, selectFace] = useState<EmployeeDto>();
+  const [saved, setSaved] = useState<EmployeeDto>();
   const capabilities = useRows((signal) => api.punchCapabilities(signal));
   const formOpen = editing !== undefined || Boolean(account || face);
   const [employees, branches, schedules] = data.value ?? [];
-  const complete = branches?.some((branch) => branch.active) && Boolean(schedules?.length);
-  return <div className="workspace"><CompanyFrequency token={token} /><section className="card workspace">
-    <Heading title="Empleados" action={<button className="btn primary" disabled={!complete || formOpen} onClick={() => edit(null)}>Nuevo empleado</button>} />
+  const hasBranch = Boolean(branches?.some((branch) => branch.active));
+  const hasSchedule = Boolean(schedules?.length);
+  const complete = hasBranch && hasSchedule;
+  return <section className="card workspace">
+    <Heading title="Empleados" action={<button className="btn primary" disabled={!complete || formOpen} onClick={() => {
+      setSaved(undefined);
+      edit(null);
+    }}>Nuevo empleado</button>} />
     <Feedback error={data.error} />
     {!data.value && !data.error && <p role="status">Cargando empleados…</p>}
-    {data.value && !complete && <p className="muted">Para registrar un empleado necesitas una sucursal activa y un horario.</p>}
+    {data.value && !complete && <div className="feedback">
+      <p>Antes de dar de alta a un empleado, prepara su lugar y horario de trabajo.</p>
+      <div className="toolbar">
+        {!hasBranch && <button className="btn" onClick={() => setup('Sucursales')}>Configurar sucursal</button>}
+        {!hasSchedule && <button className="btn" onClick={() => setup('Horarios')}>Configurar horario</button>}
+      </div>
+    </div>}
     {editing !== undefined && branches && schedules && <EmployeeForm key={editing?.id ?? 'new'} token={token}
       current={editing} branches={branches} schedules={schedules} cancel={() => edit(undefined)}
       save={(employee) => {
         data.setValue((value) => value && [upsert(value[0], employee), value[1], value[2]]);
+        if (!editing) setSaved(employee);
         edit(undefined);
       }} />}
+    {saved && !formOpen && <div className="feedback status-ok">
+      <p role="status">Se guardó a {saved.name}.</p>
+      {capabilities.value?.faceRequired && <div><button className="btn primary" onClick={() => {
+        selectFace(saved);
+        setSaved(undefined);
+      }}>Registrar su rostro</button></div>}
+    </div>}
     {account && <MobileAccountForm key={account.id} token={token} employee={account} close={() => selectAccount(undefined)} />}
     {face && <FaceEnrollmentForm key={face.id} token={token} employee={face} close={() => selectFace(undefined)} />}
     {employees?.length === 0 && <p className="muted">No hay empleados registrados.</p>}
-    {Boolean(employees?.length) && <Table mobileCards columns={['Número', 'Nombre', 'Modalidad', 'Sucursal', 'Horario', 'Periodicidad', 'Estado', 'Acciones']}>
+    {Boolean(employees?.length) && <Table mobileCards columns={['Empleado', 'Sucursal', 'Horario', 'Acciones']}>
       {employees?.map((row) => <tr key={row.id}>
-        <td>{row.number}</td><td>{row.name}</td>
-        <td>{workModeLabels[row.workMode ?? 'FIXED_BRANCH']}</td>
-        <td>{branches?.find(({ id }) => id === row.branchId)?.name ?? '—'}</td>
+        <td><strong>{row.name}</strong><small>{row.number}{row.active ? '' : ' · Inactivo'}</small></td>
+        <td>{branches?.find(({ id }) => id === row.branchId)?.name ?? '—'}
+          {row.workMode && row.workMode !== 'FIXED_BRANCH' && <small>{workModeLabels[row.workMode]}</small>}</td>
         <td>{schedules?.find(({ id }) => id === row.scheduleId)?.name ?? 'Sin asignar'}</td>
-        <td>{row.payFrequency ? payLabels[row.payFrequency] : 'Predeterminada'}</td><td>{row.active ? 'Activo' : 'Inactivo'}</td>
-        <td><div className="toolbar">
-          <button className="btn" disabled={formOpen} onClick={() => edit(row)}>Editar empleado</button>
-          {row.active && <button className="btn" disabled={formOpen} onClick={() => selectAccount(row)}>Acceso móvil</button>}
+        <td><div className="employee-actions">
           {capabilities.value?.faceRequired && <button className="btn" disabled={formOpen} onClick={() => selectFace(row)}>Registro facial</button>}
+          <details className="employee-more">
+            <summary>Más acciones</summary>
+            <div className="stack">
+              <button className="btn" disabled={formOpen} onClick={() => edit(row)}>Editar empleado</button>
+              {row.active && <button className="btn" disabled={formOpen} onClick={() => selectAccount(row)}>Acceso móvil</button>}
+            </div>
+          </details>
         </div></td>
       </tr>)}
     </Table>}
-  </section></div>;
+  </section>;
 }
 
 const mexicoTimezones = [
@@ -227,7 +251,7 @@ const mexicoTimezones = [
   'America/Ciudad_Juarez',
 ];
 
-function CompanyFrequency({ token }: { token: string }) {
+export function CompanyFrequency({ token }: { token: string }) {
   const profile = useRows((signal) => api.company(token, signal));
   const data = useRows((signal) => api.companySettings(token, signal));
   const action = useAction();
@@ -316,6 +340,7 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
 }) {
   const action = useAction();
   const [workMode, setWorkMode] = useState<WorkMode>(current?.workMode ?? 'FIXED_BRANCH');
+  const branchOptions = branches.filter((branch) => branch.active || branch.id === current?.branchId);
   return <form className="stack inline-form" onSubmit={(event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -337,28 +362,37 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
     });
   }}>
     <h3>{current ? `Editar ${current.name}` : 'Nuevo empleado'}</h3>
-    <div className="form-grid">
-      <label>Número de empleado<input name="number" maxLength={30} required defaultValue={current?.number} /></label>
-      <label>Nombre completo<input name="name" maxLength={120} required defaultValue={current?.name} /></label>
-      <label>Salario diario (MXN)<input name="salary" type="number" min=".01" max="9999999999.99" step=".01" required defaultValue={current?.dailySalary} /></label>
-      <label>Modalidad<select name="workMode" value={workMode} onChange={(e) => setWorkMode(WorkModeSchema.parse(e.target.value))}>
-        {Object.entries(workModeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-      </select></label>
-      <label>Sucursal base<select name="branch" required defaultValue={current?.branchId ?? ''}>
-        <option value="">Seleccionar</option>
-        {branches.filter((branch) => branch.active || branch.id === current?.branchId).map((branch) => <option value={branch.id} key={branch.id}>
+    <div className="form-grid employee-fields">
+      <label>Nombre completo<input name="name" maxLength={120} required autoFocus defaultValue={current?.name} placeholder="Ej. Ana García" /></label>
+      <label>Número de empleado<input name="number" maxLength={30} required defaultValue={current?.number} placeholder="Ej. 001" aria-describedby="employee-number-help" />
+        <small id="employee-number-help">Usa una clave única para el expediente.</small></label>
+      <label>Sucursal base<select name="branch" required defaultValue={current?.branchId ?? (branchOptions.length === 1 ? branchOptions[0]?.id : '')}
+        aria-describedby="employee-branch-help">
+        <option value="">Elegir sucursal</option>
+        {branchOptions.map((branch) => <option value={branch.id} key={branch.id}>
           {branch.name}{branch.active ? '' : ' (inactiva)'}
         </option>)}
-      </select></label>
-      <label>Horario<select name="schedule" required defaultValue={current?.scheduleId ?? ''}>
-        <option value="">Seleccionar</option>
+      </select><small id="employee-branch-help">Lugar donde trabaja habitualmente.</small></label>
+      <label>Horario<select name="schedule" required defaultValue={current?.scheduleId ?? (schedules.length === 1 ? schedules[0]?.id : '')}
+        aria-describedby="employee-schedule-help">
+        <option value="">Elegir horario</option>
         {schedules.map((schedule) => <option value={schedule.id} key={schedule.id}>{schedule.name}</option>)}
-      </select></label>
-      <label>Periodicidad<select name="frequency" defaultValue={current?.payFrequency ?? ''}>
+      </select><small id="employee-schedule-help">Turno con sus horas de entrada y salida.</small></label>
+      <label>Salario diario (MXN)<input name="salary" type="number" min=".01" max="9999999999.99" step=".01" required defaultValue={current?.dailySalary}
+        placeholder="Ej. 500.00" aria-describedby="employee-salary-help" /><small id="employee-salary-help">Importe de un día de trabajo para prenómina.</small></label>
+    </div>
+    <details className="form-disclosure">
+      <summary>Más opciones del empleado</summary>
+      <div className="stack">
+        <div className="form-grid employee-fields">
+          <label>Modalidad<select name="workMode" value={workMode} onChange={(e) => setWorkMode(WorkModeSchema.parse(e.target.value))} aria-describedby="employee-mode-help">
+            {Object.entries(workModeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+          </select><small id="employee-mode-help">Cámbiala si trabaja en varias sucursales o fuera de ellas.</small></label>
+          <label>Periodicidad<select name="frequency" defaultValue={current?.payFrequency ?? ''} aria-describedby="employee-pay-help">
         <option value="">Predeterminada de la empresa</option>
         {Object.entries(payLabels).map(([value, name]) => <option value={value} key={value}>{name}</option>)}
-      </select></label>
-    </div>
+          </select><small id="employee-pay-help">Cámbiala si cobra con una frecuencia distinta a la de la empresa.</small></label>
+        </div>
     {workMode === 'MULTI_BRANCH' && <div className="stack">
       <span className="muted">Sucursales adicionales permitidas</span>
       <div className="toolbar">
@@ -371,6 +405,8 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
       </div>
     </div>}
     {current && <label className="check-label"><input type="checkbox" name="active" defaultChecked={current.active} />Empleado activo</label>}
+      </div>
+    </details>
     <Feedback error={action.error} />
     <SaveBar busy={action.pending} cancel={cancel} />
   </form>;
