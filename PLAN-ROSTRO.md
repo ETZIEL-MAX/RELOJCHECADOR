@@ -9,7 +9,7 @@
 
 ## Paso 1 — Igualar criterios (hecho)
 
-Todas las rutas de checada usan presencia `live ≥ 0.20` y `real ≥ 0.25` (los mismos de la checada rápida), frente ±14° y giro de 9°. El parecido facial **no cambió** (0.60 aprueba, 0.48 a revisión).
+Todas las rutas de checada usan presencia `live ≥ 0.20` y `real ≥ 0.25` (los mismos de la checada rápida), frente ±14°. El parecido facial **no cambió** (0.60 aprueba, 0.48 a revisión).
 
 Después, a petición del usuario, **se quitó el giro de cabeza**: todas las checadas miran solo de frente y `/checador` toma 3 fotos solo (unos 4 segundos). Costo: una foto o video del empleado puede pasar con más facilidad.
 
@@ -17,10 +17,10 @@ Después, a petición del usuario, **se quitó el giro de cabeza**: todas las ch
 
 El servidor anota `yaw`, `live` y `real` de cada toma (`lectura facial ...`). No guarda fotos ni plantillas.
 
-## Paso 3 — Publicar el cambio en el servidor en uso (falta)
+## Paso 3 — Publicar el cambio en el servidor en uso (hecho)
 
 ```
-docker compose -f compose.production.yaml --profile tunnel up -d --build --wait api
+docker compose --env-file .env.produccion.local -f compose.production.yaml up -d --build --wait api web
 ```
 
 ## Paso 4 — Probar en el celular o tablet
