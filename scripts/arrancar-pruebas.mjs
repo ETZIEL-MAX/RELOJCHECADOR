@@ -26,6 +26,7 @@ const env = {
   VITE_STATION_DEMO: '1',
   VITE_STATION_DEMO_PASSWORD: password,
   TEST_WIFI_ORIGIN: wifiAddress ? `http://${wifiAddress}:5177` : '',
+  TEST_HTTPS_ORIGIN: wifiAddress ? `https://${wifiAddress}:5444` : '',
 };
 
 function setup(args) {

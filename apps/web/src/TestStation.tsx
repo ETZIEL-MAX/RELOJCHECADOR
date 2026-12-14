@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from './auth.js';
+import { FaceCapture } from './FaceCapture.js';
 
 type Movement = 'IN' | 'OUT';
 const label = { IN: 'Entrada', OUT: 'Salida' } satisfies Record<Movement, string>;
@@ -13,6 +14,7 @@ export function TestStation() {
   const [receipt, setReceipt] = useState<Receipt>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [capturing, setCapturing] = useState(false);
   const pendingAttempt = useRef<{ attemptId: string; type: Movement } | undefined>(undefined);
 
   async function register() {
@@ -39,10 +41,32 @@ export function TestStation() {
     }
   }
 
+  async function scan(frames: [string, string, string]) {
+    setCapturing(false);
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/v1/test-face', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo: frames[0] }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message ?? 'No se pudo reconocer el rostro');
+      setReceipt(result as Receipt);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'No se pudo reconocer el rostro');
+    } finally { setBusy(false); }
+  }
+
+  if (capturing) return <main className="camera-screen"><FaceCapture fullscreen
+    poses={['Mira de frente', 'Mantén tu rostro visible', 'Mira de frente']}
+    onComplete={(frames) => void scan(frames)} onCancel={() => setCapturing(false)} /></main>;
   return <main className="center station">
     <section className="station-wrap card station-card stack">
       <h1>Checador de pruebas</h1>
       <p>Los registros se guardan en la base de demostración.</p>
+      <button type="button" className="btn primary check-button" disabled={busy} onClick={() => setCapturing(true)}>
+        Abrir cámara y reconocer rostro
+      </button>
       <button type="button" className="btn primary check-button" disabled={busy} onClick={() => void register()}>
         {busy ? 'Guardando…' : `Simular ${label[type].toLowerCase()}`}
       </button>
