@@ -79,7 +79,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await ana.getByRole('button', { name: 'Registro facial' }).click();
   await expect(page.getByText('Sin registro facial.')).toBeVisible();
   await page.getByLabel('Versión del aviso de privacidad').fill('EO-2026');
-  await page.getByRole('checkbox', { name: /autorizó la captura/ }).check();
+  await page.getByRole('checkbox', { name: /autorizó el registro/ }).check();
   await page.getByRole('button', { name: 'Iniciar captura facial' }).click();
   await pose(page, front);
   await pose(page, left);
@@ -197,12 +197,26 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await openSetting(page, 'Empleados');
   const luis = page.getByRole('row').filter({ hasText: 'Luis' });
   await luis.getByRole('button', { name: 'Registro facial' }).click();
+  await page.getByRole('button', { name: 'Subir una foto' }).click();
   await page.getByLabel('Versión del aviso de privacidad').fill('EO-2026');
-  await page.getByRole('checkbox', { name: /autorizó la captura/ }).check();
-  await page.getByRole('button', { name: 'Iniciar captura facial' }).click();
-  await pose(page, front, 150);
-  await pose(page, left, 150);
-  await pose(page, right, 150);
+  await page.getByRole('checkbox', { name: /autorizó el registro/ }).check();
+  async function uploadPortrait(red: number) {
+    const png = await page.evaluate((value) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 120;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = `rgb(${value}, 150, 80)`;
+      ctx.fillRect(0, 0, 120, 120);
+      return canvas.toDataURL('image/png').split(',')[1]!;
+    }, red);
+    await page.getByLabel('Foto del empleado').setInputFiles({
+      name: 'empleado.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+    });
+    await page.getByRole('button', { name: 'Guardar foto' }).click();
+  }
+  await uploadPortrait(left);
+  await expect(page.getByText('Elige una foto en la que el empleado mire de frente.')).toBeVisible();
+  await uploadPortrait(front);
   await expect(page.getByText('Rostro registrado.')).toBeVisible();
 
   await page.goto('/checar');

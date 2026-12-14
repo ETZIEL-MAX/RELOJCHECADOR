@@ -1,24 +1,54 @@
 import { useState } from 'react';
-import type { EmployeeDto } from '@relochecador/shared';
+import type { EmployeeDto, FaceEnrollment } from '@relochecador/shared';
 import { api } from './api.js';
 import { FaceCapture } from './FaceCapture.js';
 import { Feedback, useAction, useRows } from './PanelUi.js';
 
 const poses = ['Mira de frente a la cámara.', 'Gira la cabeza hacia tu izquierda.', 'Gira la cabeza hacia tu derecha.'] as const;
+const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
+
+async function preparePortrait(file: File) {
+  if (!file.size || !imageTypes.includes(file.type)) throw new Error('Elige una imagen JPG, PNG o WebP.');
+  if (file.size > 12 * 1024 * 1024) throw new Error('Elige una foto que pese menos de 12 MB.');
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error('No se pudo abrir la imagen. Elige otra foto.');
+  });
+  try {
+    const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx || canvas.width < 96 || canvas.height < 96) throw new Error('Elige una foto más grande y con el rostro visible.');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    for (const quality of [.82, .62, .48]) {
+      const photo = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+      if (photo && photo.length <= 240_000) return photo;
+    }
+    throw new Error('No se pudo preparar la foto. Elige otra imagen.');
+  } finally {
+    bitmap.close();
+  }
+}
 
 export function FaceEnrollmentForm({ token, employee, close }: { token: string; employee: EmployeeDto; close: () => void }) {
   const data = useRows((signal) => api.faceEnrollment(token, employee.id, signal));
   const action = useAction();
   const [noticeVersion, setNoticeVersion] = useState('');
   const [capturing, setCapturing] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [revoking, setRevoking] = useState(false);
+
+  async function save(input: FaceEnrollment) {
+    data.setValue(await api.enrollFace(token, employee.id, input));
+    action.setMessage('Rostro registrado.');
+  }
 
   function enroll(photos: [string, string, string]) {
     setCapturing(false);
-    void action.run(async () => {
-      data.setValue(await api.enrollFace(token, employee.id, { photos, consentConfirmed: true, noticeVersion }));
-      action.setMessage('Rostro registrado.');
-    });
+    void action.run(() => save({ photos, consentConfirmed: true, noticeVersion }));
   }
 
   return <section className="stack inline-form" aria-label="Registro facial">
@@ -31,12 +61,31 @@ export function FaceEnrollmentForm({ token, employee, close }: { token: string; 
       data.value !== undefined && employee.active && !revoking && <form className="stack" onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
-        setNoticeVersion(String(fields.get('noticeVersion')).trim());
-        setCapturing(true);
+        const version = String(fields.get('noticeVersion')).trim();
+        setNoticeVersion(version);
+        if (!uploading) {
+          setCapturing(true);
+          return;
+        }
+        void action.run(async () => {
+          const file = fields.get('photo');
+          if (!(file instanceof File)) throw new Error('Selecciona la foto del empleado.');
+          await save({ photo: await preparePortrait(file), consentConfirmed: true, noticeVersion: version });
+          setUploading(false);
+        });
       }}>
         <label>Versión del aviso de privacidad<input name="noticeVersion" defaultValue={noticeVersion} required maxLength={80} /></label>
-        <label className="check-label"><input type="checkbox" required />Confirmo que el empleado aceptó el aviso y autorizó la captura biométrica.</label>
-        <div><button className="btn primary" disabled={action.pending}>Iniciar captura facial</button></div>
+        <label className="check-label"><input type="checkbox" required />Confirmo que el empleado aceptó el aviso y autorizó el registro biométrico.</label>
+        {uploading && <label>Foto del empleado
+          <input name="photo" type="file" accept={imageTypes.join(',')} required disabled={action.pending} />
+          <small className="muted">Elige una foto de frente, con buena luz y donde aparezca solo el empleado.</small>
+        </label>}
+        <div className="toolbar">
+          <button className="btn primary" disabled={action.pending}>{uploading ? 'Guardar foto' : 'Iniciar captura facial'}</button>
+          <button type="button" className="btn" disabled={action.pending} onClick={() => setUploading(!uploading)}>
+            {uploading ? 'Usar cámara' : 'Subir una foto'}
+          </button>
+        </div>
       </form>}
     {revoking && <p role="status">Al eliminar el registro se borran la plantilla y la foto de referencia del empleado.</p>}
     {!capturing && <div className="toolbar">

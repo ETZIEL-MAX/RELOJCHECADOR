@@ -141,7 +141,7 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
     await db.faceProfile.create({
       data: { ...identity, noticeVersion: 'prueba',
         enrolledBy: (await db.user.findUniqueOrThrow({ where: { email: 'rh@demo.test' } })).id,
-        sealed: Uint8Array.from(vault.seal(identity, [embedding, embedding, embedding])),
+        sealed: Uint8Array.from(vault.seal(identity, [embedding])),
         referencePhoto: Uint8Array.from(vault.sealReference(identity, jpeg(120))) },
     });
     const station = await buildApp({ config, db, users: new PrismaUserRepository(db), biometrics: {

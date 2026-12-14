@@ -15,7 +15,9 @@ export class FaceVault {
   }
 
   seal(identity: FaceIdentity, embeddings: number[][]) {
-    if (embeddings.length < 3 || embeddings.length > 5) throw new Error('Se requieren de tres a cinco descriptores faciales');
+    if (embeddings.length !== 1 && (embeddings.length < 3 || embeddings.length > 5)) {
+      throw new Error('Se requiere un descriptor de foto o de tres a cinco descriptores de cámara');
+    }
     const normalized = embeddings.map(normalizeEmbedding);
     if (normalized.some((item) => item === null)) throw new Error('Descriptor facial inválido');
     return this.encrypt(aad(identity), Buffer.from(JSON.stringify(normalized), 'utf8'));
@@ -63,7 +65,9 @@ export class FaceVault {
     decipher.setAAD(aad(identity));
     decipher.setAuthTag(payload.subarray(13, 29));
     const value: unknown = JSON.parse(Buffer.concat([decipher.update(payload.subarray(29)), decipher.final()]).toString('utf8'));
-    if (!Array.isArray(value) || value.length < 3 || value.length > 5) throw new Error('Plantilla facial inválida');
+    if (!Array.isArray(value) || (value.length !== 1 && (value.length < 3 || value.length > 5))) {
+      throw new Error('Plantilla facial inválida');
+    }
     return value.map((item) => {
       const normalized = Array.isArray(item) && normalizeEmbedding(item);
       if (!normalized) throw new Error('Plantilla facial inválida');

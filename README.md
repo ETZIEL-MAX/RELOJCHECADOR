@@ -10,7 +10,7 @@ El navegador usa una cookie de sesión `HttpOnly`, restringida a HTTPS en produc
 
 En producción, las cuentas de administración y RH configuran la verificación en dos pasos al iniciar sesión por primera vez. Escanea el QR con una app autenticadora o copia la clave manual. Introduce el primer código y guarda los ocho códigos de recuperación que se muestran al activar el factor. Cada código de recuperación funciona una vez. En desarrollo puedes activar el mismo flujo con `MFA_REQUIRED=true`.
 
-Desde **Empleados → Registro facial**, RH registra la versión del aviso aceptado y captura al empleado de frente y con un giro hacia cada lado. La API cifra la plantilla y una foto frontal de referencia con AES-256-GCM. El registro se elimina al revocarlo desde el panel o al dar de baja al empleado.
+Desde **Empleados → Registro facial**, RH indica la versión del aviso aceptado. Puede usar la cámara para capturar al empleado de frente y con un giro hacia cada lado, o elegir **Subir una foto** y seleccionar un retrato frontal en JPG, PNG o WebP. La API cifra la plantilla y una foto de referencia con AES-256-GCM. El registro se elimina al revocarlo desde el panel o al dar de baja al empleado.
 
 Para habilitar **/checar**, registra el dispositivo en **Tablets** y copia el código que muestra el panel. Abre **/checar** en el celular o la computadora de la empresa y vincúlalo una sola vez. Cada empleado pulsa **Abrir cámara**, permite cámara y ubicación y sigue los tres pasos que aparecen en pantalla. El rostro identifica al empleado y el historial del día determina el movimiento. **/checador** admite el acceso móvil individual y ofrece los movimientos de comida y visita configurados por RH.
 
