@@ -50,8 +50,6 @@ function PrivacyPage() {
     <p>Esta página explica el funcionamiento del sistema y no sustituye al aviso de privacidad completo de la empresa.</p>
     <h2>Datos biométricos</h2>
     <p>Al registrar tu rostro, el sistema crea una plantilla numérica para compararla con la cámara cuando checas. La plantilla y una foto de referencia se guardan cifradas en la base de datos. Si una checada requiere revisión, puede guardarse temporalmente una imagen cifrada para que la revise RH.</p>
-    <h2>Datos de nómina</h2>
-    <p>Los datos del expediente, horarios, checadas e información necesaria para preparar la nómina se guardan en la base de datos de la empresa. Los datos de nómina no tienen el mismo cifrado individual que la plantilla facial. El acceso al panel está limitado según los permisos de cada cuenta.</p>
     <Link to="/">Volver al inicio</Link>
   </article></main>;
 }

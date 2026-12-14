@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { identifyFace1toN, verifyFace, type FaceSample } from './face-policy.js';
+import { identifyFace1toN, stationPresencePolicy, verifyFace, type FaceSample } from './face-policy.js';
 import { assessEnrollment } from './face-policy.js';
 
 function descriptor(match = 1) {
@@ -29,6 +29,12 @@ describe('registro facial', () => {
 });
 
 describe('política de verificación facial', () => {
+  it('admite un giro pequeño, pero rechaza una foto estática y señales de suplantación bajas', () => {
+    const candidates = [{ employeeId: 'e1', profileId: 'p1', templates: [descriptor()] }];
+    expect(identifyFace1toN([frame(0), frame(.18), frame(0)], candidates, 'RIGHT', stationPresencePolicy)).toMatchObject({ kind: 'MATCHED' });
+    expect(identifyFace1toN([frame(0), frame(0), frame(0)], candidates, 'RIGHT', stationPresencePolicy)).toMatchObject({ kind: 'LIVENESS_FAILED' });
+    expect(identifyFace1toN([frame(0), frame(.18, { real: .1 }), frame(0)], candidates, 'RIGHT', stationPresencePolicy)).toMatchObject({ kind: 'LIVENESS_FAILED' });
+  });
   it('acepta la identidad registrada con las tres poses de la prueba de vida', () => {
     expect(verifyFace([frame(0), frame(-.35), frame(.05)], [descriptor()], 'LEFT'))
       .toMatchObject({ status: 'OK', score: 1, reason: null });

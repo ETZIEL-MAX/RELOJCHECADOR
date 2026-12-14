@@ -134,7 +134,7 @@ export function FaceStation() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }
 
-  if (capture) return <AutomaticCamera position={capture} token={token} onCancel={() => setCapture(undefined)} onRecognized={(receipt) => {
+  if (capture) return <AutomaticCamera token={token} onCancel={() => setCapture(undefined)} onRecognized={(receipt) => {
     setResult(receipt); setCapture(undefined);
   }} />;
 
@@ -194,8 +194,8 @@ export function FaceStation() {
   </main>;
 }
 
-function AutomaticCamera({ position, token, onCancel, onRecognized }: {
-  position: GeolocationCoordinates; token: string; onCancel: () => void; onRecognized: (receipt: PunchDto) => void;
+function AutomaticCamera({ token, onCancel, onRecognized }: {
+  token: string; onCancel: () => void; onRecognized: (receipt: PunchDto) => void;
 }) {
   const preview = useRef<HTMLVideoElement>(null);
   const [message, setMessage] = useState('Abriendo cámara…');
@@ -204,30 +204,47 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
     let camera: MediaStream | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
-    async function scan() {
+    const delay = (ms: number) => new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); });
+    function snapshot() {
       const video = preview.current;
-      if (!active || !video) return;
-      if (video.videoWidth && video.videoHeight) {
-        const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
-        const context = canvas.getContext('2d');
-        if (context) {
-          context.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const photo = [.82, .62, .48].map((quality) => canvas.toDataURL('image/jpeg', quality).split(',')[1])
-            .find((image) => image && image.length <= 240_000);
-          if (photo) try {
-            const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(token ? { 'x-device-token': token } : { 'x-mobile-station': '1' }) };
-            const response = await fetch('/api/v1/punches/automatic-face', { method: 'POST', headers,
-              body: JSON.stringify({ photo, lat: position.latitude, lng: position.longitude, accuracy: position.accuracy }), signal: controller.signal });
-            const result = await response.json();
-            if (!active) return;
-            if (response.ok) { onRecognized(result as PunchDto); return; }
-            setMessage(result.message ?? 'Mira de frente y acércate a la cámara.');
-          } catch { if (active) setMessage('No se pudo conectar. Intentando de nuevo…'); }
-        }
+      if (!video?.videoWidth || !video.videoHeight) throw new Error('La cámara aún no está lista.');
+      const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('No se pudo tomar la imagen.');
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const photo = [.82, .62, .48].map((quality) => canvas.toDataURL('image/jpeg', quality).split(',')[1])
+        .find((image) => image && image.length <= 240_000);
+      if (!photo) throw new Error('No se pudo preparar la imagen.');
+      return photo;
+    }
+    async function scan() {
+      try {
+        const credentials = token ? { deviceToken: token } : { mobileStation: true as const };
+        const challenge = await api.punchChallenge(credentials, undefined, controller.signal);
+        if (!active) return;
+        setMessage('Mira de frente y mantente quieto.');
+        await delay(2500); if (!active) return;
+        const first = snapshot();
+        setMessage(challenge.turn === 'LEFT' ? 'Gira un poco hacia tu izquierda.' : 'Gira un poco hacia tu derecha.');
+        await delay(3500); if (!active) return;
+        const turned = snapshot();
+        setMessage('Vuelve a mirar de frente.');
+        await delay(2500); if (!active) return;
+        const last = snapshot();
+        setMessage('Comprobando rostro y ubicación…');
+        const position = await currentLocation('Permite usar tu ubicación para registrar la checada.');
+        if (!active) return;
+        const receipt = await api.punch({ type: 'IN', automatic: true, lat: position.latitude, lng: position.longitude,
+          accuracy: position.accuracy, offlineId: crypto.randomUUID(), faceProof: { challengeId: challenge.id, frames: [first, turned, last] } }, credentials, controller.signal);
+        if (active) onRecognized(receipt);
+      } catch (failure) {
+        if (!active) return;
+        setMessage(`${messageFor(failure)} Vuelve a intentarlo.`);
+        await delay(4000);
+        if (active) void scan();
       }
-      if (active) timer = setTimeout(() => void scan(), 4000);
     }
     async function open() {
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { setMessage('La cámara necesita una conexión segura.'); return; }
@@ -240,7 +257,7 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
     }
     void open();
     return () => { active = false; controller.abort(); if (timer) clearTimeout(timer); camera?.getTracks().forEach((track) => track.stop()); };
-  }, [onRecognized, position, token]);
+  }, [onRecognized, token]);
   return <main className="camera-screen"><section className="face-capture camera-fullscreen" aria-label="Reconocimiento facial">
     <div className="camera-guide" role="status"><strong>{message}</strong></div>
     <video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" />

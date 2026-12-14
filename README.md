@@ -21,7 +21,7 @@ Desde **Empleados → Registro facial**, RH indica la versión del aviso aceptad
 
 ### Checar en el dispositivo
 
-En **/checar**, elige **Usar mi teléfono** para checar sin código de dispositivo, o registra un equipo fijo en **Configuración → Tablets** y vincúlalo con el código mostrado. Se necesita conexión. Cada empleado pulsa **Abrir cámara**, permite cámara y ubicación y mira de frente. El rostro identifica al empleado, se comprueba su ubicación según las sucursales y modalidad configuradas, y el historial determina el movimiento. Este reconocimiento de una imagen no verifica presencia y puede aceptar una foto. **/checador** también admite el acceso móvil individual y ofrece los movimientos de comida y visita configurados por RH.
+En **/checar**, elige **Usar mi teléfono** para checar sin código de dispositivo, o registra un equipo fijo en **Configuración → Tablets** y vincúlalo con el código mostrado. Se necesita conexión. Cada empleado pulsa **Abrir cámara**, permite cámara y ubicación y sigue la indicación de girar un poco la cabeza. El sistema comprueba el movimiento, analiza las señales de presencia, identifica el rostro y valida la ubicación. La prueba reduce los intentos con fotos, pero no garantiza detener todos los videos o suplantaciones. **/checador** también admite el acceso móvil individual y ofrece los movimientos de comida y visita configurados por RH.
 
 La cámara automática de **/checar** requiere conexión. Las checadas pendientes de la estación que se hubieran guardado con la versión anterior pueden sincronizarse y respaldarse desde **Opciones de RH**. **Cola sin conexión** habilita el registro individual con GPS para revisión en el otro checador.
 

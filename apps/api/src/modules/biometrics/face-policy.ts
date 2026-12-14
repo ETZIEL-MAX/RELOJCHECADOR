@@ -18,6 +18,9 @@ export const defaultFacePolicy = {
   continuityMin: .55, frontalRadians: .16, turnRadians: .24,
 };
 
+// El giro es más pequeño que en el flujo original, pero sigue siendo obligatorio y aleatorio.
+export const stationPresencePolicy = { ...defaultFacePolicy, liveMin: .45, realMin: .5, frontalRadians: .25, turnRadians: .16 };
+
 type FacePolicy = typeof defaultFacePolicy;
 
 export function normalizeEmbedding(values: number[]) {
