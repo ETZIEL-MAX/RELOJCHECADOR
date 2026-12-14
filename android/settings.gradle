@@ -2,3 +2,6 @@ pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal()
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
 rootProject.name = 'RELOchecadorAndroid'
 include ':nomina', ':checador', ':offline'
+
+// Módulo aislado: se habilita solo para comprobar Node y SQLite en Android.
+if (providers.environmentVariable('RELO_NODE_MOBILE').isPresent()) include ':node-probe'
