@@ -6,6 +6,8 @@ La tablet Android será el equipo principal: ejecutará la interfaz de checadas 
 
 La rama `codex/una-empresa-sqlite` usa SQLite; su API y su configuración de despliegue actuales no dependen de Redis. Existen instalaciones antiguas con Redis, por lo que antes de decidir cómo incorporarlo hay que identificar qué función concreta tendrá y si se necesita migrar algo. No debe inventarse una dependencia ni copiar datos incompatibles. Si Redis es un requisito definitivo, debe comprobarse su compilación, operación, recuperación y mantenimiento en el modelo de tablet elegido.
 
+El objetivo es admitir teléfonos y tablets Android compatibles de distintas marcas, con acceso de otros dispositivos desde fuera de la red local. La versión mínima, las arquitecturas y los recursos necesarios se fijarán después de la prueba técnica; no se garantiza compatibilidad universal sin probar cada entorno. En la computadora de desarrollo no se detectaron Java, Gradle, Android SDK ni `adb`, así que todavía no se puede compilar ni probar un paquete Android aquí.
+
 ### Arquitectura a investigar
 
 - Una aplicación Android para administrar el servicio y sus datos, con un servicio local y pantalla de configuración protegida para RH; el checador en la misma tablet consume ese servicio.
@@ -18,6 +20,8 @@ La rama `codex/una-empresa-sqlite` usa SQLite; su API y su configuración de des
 ### Antes de implementar
 
 Confirmar marca, modelo, versión de Android, arquitectura, memoria y almacenamiento; si otras personas usarán la aplicación desde fuera del Wi-Fi; y cómo deben administrarse los respaldos. Construir primero una prueba de viabilidad en la tablet que verifique cámara, ubicación, SQLite, motor facial, acceso de otros dispositivos, reinicio y suspensión. Separar claramente el prototipo de los datos existentes. La presente arquitectura es una propuesta, no una implementación ya operativa.
+
+Para el alcance multiplataforma indicado, repetir la prueba en varios dispositivos y versiones representativos; al menos un equipo Android real será necesario para validar cámara, GPS y comportamiento al suspenderse. El objetivo de acceso remoto está confirmado. El servidor solo podrá atender solicitudes mientras el equipo anfitrión y su conexión estén disponibles.
 
 ## Objetivo
 
