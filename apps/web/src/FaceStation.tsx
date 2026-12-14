@@ -233,14 +233,13 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
             if (response.ok) { onRecognized(result as PunchDto); return; }
             if (response.status === 428) {
               const challenge = FaceChallengeSchema.parse(result.challenge);
-              setMessage(challenge.turn === 'LEFT' ? 'Gira un poco hacia tu izquierda.' : 'Gira un poco hacia tu derecha.');
-              await delay(3500); if (!active) return;
+              setMessage('Sigue mirando de frente…');
+              await delay(1200); if (!active) return;
               context.drawImage(video, 0, 0, canvas.width, canvas.height);
-              const turned = [.82, .62, .48].map((quality) => canvas.toDataURL('image/jpeg', quality).split(',')[1])
+              const second = [.82, .62, .48].map((quality) => canvas.toDataURL('image/jpeg', quality).split(',')[1])
                 .find((image) => image && image.length <= 240_000);
-              if (!turned) throw new Error('No se pudo tomar la imagen.');
-              setMessage('Vuelve a mirar de frente.');
-              await delay(2500); if (!active) return;
+              if (!second) throw new Error('No se pudo tomar la imagen.');
+              await delay(1200); if (!active) return;
               context.drawImage(video, 0, 0, canvas.width, canvas.height);
               const front = [.82, .62, .48].map((quality) => canvas.toDataURL('image/jpeg', quality).split(',')[1])
                 .find((image) => image && image.length <= 240_000);
@@ -249,7 +248,7 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
               if (!active) return;
               const credentials = token ? { deviceToken: token } : { mobileStation: true as const };
               const receipt = await api.punch({ type: 'IN', automatic: true, lat: latestPosition.latitude, lng: latestPosition.longitude,
-                accuracy: latestPosition.accuracy, offlineId: crypto.randomUUID(), faceProof: { challengeId: challenge.id, frames: [photo, turned, front] } }, credentials, controller.signal);
+                accuracy: latestPosition.accuracy, offlineId: crypto.randomUUID(), faceProof: { challengeId: challenge.id, frames: [photo, second, front] } }, credentials, controller.signal);
               if (active) onRecognized(receipt);
               return;
             }

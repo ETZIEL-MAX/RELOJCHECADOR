@@ -197,9 +197,9 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       const missingProof = await mobileSend({ ...location, offlineId: randomUUID() });
       expect(missingProof.statusCode).toBe(400);
       const failedChallenge = await mobileChallenge();
-      const noTurn = await mobileSend({ ...location, offlineId: randomUUID(),
-        faceProof: { challengeId: failedChallenge.id, frames: [frame(120), frame(120), frame(120)] } });
-      expect(noTurn.statusCode).toBe(400);
+      const weakPresence = await mobileSend({ ...location, offlineId: randomUUID(),
+        faceProof: { challengeId: failedChallenge.id, frames: [frame(120), frame(12), frame(120)] } });
+      expect(weakPresence.statusCode).toBe(400);
       const anonymous = await station.inject({ method: 'POST', url: '/api/v1/punches/challenge', payload: {} });
       expect(anonymous.statusCode).toBe(401);
 

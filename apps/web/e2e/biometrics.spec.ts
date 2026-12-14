@@ -5,7 +5,6 @@ const inside = { latitude: 19.43262, longitude: -99.13321, accuracy: 12 };
 const outside = { latitude: 19.45, longitude: -99.133209, accuracy: 15 };
 const front = 125;
 const left = 20;
-const right = 235;
 
 async function login(page: Page, email: string) {
   await page.getByLabel('Correo').fill(email);
@@ -26,14 +25,11 @@ async function pose(page: Page, red: number, green = 55) {
 }
 
 async function capturePunch(page: Page, green = 55) {
+  await page.evaluate((value) => sessionStorage.setItem('test-camera-green', String(value)), green);
   await page.getByRole('button', { name: 'Checar con cámara y GPS' }).click();
-  await expect(page.getByText('Mira de frente', { exact: true })).toBeVisible();
-  await pose(page, front, green);
-  const turn = page.getByText(/Gira el rostro hacia tu (izquierda|derecha)/);
-  await expect(turn).toBeVisible();
-  await pose(page, (await turn.textContent())?.includes('izquierda') ? left : right, green);
-  await expect(page.getByText('Vuelve a mirar de frente')).toBeVisible();
-  await pose(page, front, green);
+  await expect(page.getByText('Mira de frente y no te muevas')).toBeVisible();
+  // Las tres fotos se toman solas; el recibo llega cuando desaparece la cámara.
+  await expect(page.locator('video')).toHaveCount(0, { timeout: 15_000 });
 }
 
 test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móviles y de tablet', async ({ page, context }) => {
@@ -96,10 +92,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.goto('/checar');
   await page.getByRole('button', { name: 'Usar mi teléfono' }).click();
   await page.getByRole('button', { name: 'Abrir cámara' }).click();
-  await expect(page.getByText('Gira un poco hacia tu izquierda.')).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('camera-pose', { detail: [20, 55] })));
-  await expect(page.getByText('Vuelve a mirar de frente.')).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('camera-pose', { detail: [125, 55] })));
+  await expect(page.getByText('Sigue mirando de frente…')).toBeVisible();
   await expect(page.getByText('Checada registrada')).toBeVisible();
   await page.unroute('**/api/v1/punches/automatic-face');
   await page.unroute('**/api/v1/punches');

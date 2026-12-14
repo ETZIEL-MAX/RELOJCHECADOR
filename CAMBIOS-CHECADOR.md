@@ -10,3 +10,5 @@ Este cambio no reemplaza la configuración y validación de producción. El aná
 Actualización: `/checar` toma una imagen automáticamente y analiza señales de presencia sin pedir movimiento; no crea nuevas checadas sin conexión. Una imagen puede ser suplantada mediante foto o video. Se conserva la validación de ubicación y el límite de solicitudes. El registro facial por cámara usa una foto. Se añadió información de privacidad y ayudas en configuración, y MFA dejó de ser obligatorio por defecto.
 
 Actualización posterior: el filtro rápido usa umbrales más tolerantes y envía a revisión las coincidencias débiles o ambiguas, con foto de revisión cifrada. Por empleado, cada 100.ª checada aprobable exige un reto de movimiento. La validación ocasional no evita que una suplantación se intente en las demás checadas y necesita pruebas reales.
+
+Actualización: se quitó el giro de cabeza en todas las checadas. `/checador` toma tres fotos de frente por sí solo. Sin el giro, una foto o un video del empleado puede pasar con más facilidad.

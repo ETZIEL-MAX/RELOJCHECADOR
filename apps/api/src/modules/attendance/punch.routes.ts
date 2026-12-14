@@ -544,7 +544,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       const subject = located?.subject ?? `mobile:${companyId}`;
       const challenge = await db.faceChallenge.create({ data: { companyId, employeeId: null, profileId: null, subject, turn, expiresAt } });
       return reply.code(428).header('Cache-Control', 'no-store').send({
-        message: 'Para esta checada, sigue la indicación de movimiento.',
+        message: 'Para esta checada, sigue mirando de frente un momento.',
         challenge: { id: challenge.id, turn, expiresAt: expiresAt.toISOString() },
       });
     }
@@ -654,20 +654,17 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         if (!companyId) throw app.httpErrors.notFound('Empresa no disponible');
         const device = located?.device ?? { companyId, locationMode: 'MOBILE' as const, branchId: null };
         const subject = located?.subject ?? `mobile:${companyId}`;
-        let turn = offlineFaceProof?.turn;
         if (faceProof) {
           verifiedChallenge = { id: faceProof.challengeId, companyId: device.companyId, subject, employeeId: null };
           const challenge = await db.faceChallenge.findFirst({
-            where: { ...verifiedChallenge, expiresAt: { gt: new Date() } }, select: { turn: true },
+            where: { ...verifiedChallenge, expiresAt: { gt: new Date() } }, select: { id: true },
           });
-          if (challenge?.turn !== 'LEFT' && challenge?.turn !== 'RIGHT') {
+          if (!challenge) {
             const received = await priorPunch(db);
             if (received) return reply.code(200).send(received);
             throw app.httpErrors.conflict('El reto facial caducó o ya se usó. Inicia uno nuevo');
           }
-          turn = challenge.turn;
         }
-        if (!turn) throw app.httpErrors.badRequest('Falta el movimiento facial');
         const frameBuffers = proof.frames.map((image) => Buffer.from(image, 'base64'));
         frontJpeg = frameBuffers[0];
         let samples;
@@ -676,10 +673,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         } catch {
           throw app.httpErrors.serviceUnavailable('No se pudo completar el análisis facial. Intenta de nuevo');
         }
-        req.log.info({ turn, face: faceReadings(samples) }, 'lectura facial con giro');
-        const [front, turned, returned] = samples;
-        if (!front || !turned || !returned) {
-          throw app.httpErrors.badRequest('No se pudo confirmar el movimiento o la presencia. Intenta de nuevo con buena luz');
+        req.log.info({ face: faceReadings(samples) }, 'lectura facial de tres tomas');
+        const [front, second, returned] = samples;
+        if (!front || !second || !returned) {
+          throw app.httpErrors.badRequest('No se pudo confirmar la presencia. Mira de frente con buena luz e intenta otra vez');
         }
         const [activeEmployees, companyProfiles] = await Promise.all([
           db.employee.findMany({ where: { companyId: device.companyId, active: true }, include: { branch: true } }),
@@ -702,9 +699,9 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
             return [];
           }
         });
-        const match = identifyFace1toN([front, turned, returned], candidates, turn, stationPresencePolicy);
+        const match = identifyFace1toN([front, second, returned], candidates, stationPresencePolicy);
         if (match.kind === 'LIVENESS_FAILED') {
-          throw app.httpErrors.badRequest('No se pudo confirmar el movimiento o la presencia. Intenta de nuevo con buena luz');
+          throw app.httpErrors.badRequest('No se pudo confirmar la presencia. Mira de frente con buena luz e intenta otra vez');
         }
         if (match.kind === 'AMBIGUOUS') {
           throw app.httpErrors.conflict('Hay rostros con una coincidencia similar. Intenta con mejor luz o pide ayuda a RH');
@@ -737,9 +734,9 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           if (!profile || profile.model !== faceModel) throw app.httpErrors.conflict('Pide a RH que registre tu rostro antes de checar');
           verifiedChallenge = { id: faceProof.challengeId, ...owner, subject };
           const challenge = await db.faceChallenge.findFirst({
-            where: { ...verifiedChallenge, profileId: profile.id, expiresAt: { gt: new Date() } }, select: { turn: true },
+            where: { ...verifiedChallenge, profileId: profile.id, expiresAt: { gt: new Date() } }, select: { id: true },
           });
-          if (challenge?.turn !== 'LEFT' && challenge?.turn !== 'RIGHT') {
+          if (!challenge) {
             const received = await priorPunch(db);
             if (received) return reply.code(200).send(received);
             throw app.httpErrors.conflict('El reto facial caducó o ya se usó. Inicia uno nuevo');
@@ -752,10 +749,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           } catch {
             throw app.httpErrors.serviceUnavailable('No se pudo completar el análisis facial. Intenta de nuevo');
           }
-          req.log.info({ turn: challenge.turn, face: faceReadings(samples) }, 'lectura facial con giro');
-          const [front, turned, returned] = samples;
-          const result = front && turned && returned
-            ? verifyFace([front, turned, returned], biometrics.vault.open({ ...owner, model: faceModel }, profile.sealed), challenge.turn, stationPresencePolicy)
+          req.log.info({ face: faceReadings(samples) }, 'lectura facial de tres tomas');
+          const [front, second, returned] = samples;
+          const result = front && second && returned
+            ? verifyFace([front, second, returned], biometrics.vault.open({ ...owner, model: faceModel }, profile.sealed), stationPresencePolicy)
             : { status: 'REJECTED' as const, reason: 'FACE_LIVENESS_FAILED' as const, score: null, liveness: 0 };
           face = { profileId: profile.id, employeeId: employee.id, subject, result };
         }

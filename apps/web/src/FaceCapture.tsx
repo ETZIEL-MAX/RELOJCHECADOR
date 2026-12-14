@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
-export function FaceCapture({ poses, onComplete, onCancel, fullscreen = false, single = false }: {
-  poses: readonly [string, string, string]; onComplete: (frames: [string, string, string]) => void; onCancel: () => void;
-  fullscreen?: boolean; single?: boolean;
+// Con `auto` toma tres fotos de frente por sí sola; sin `auto`, una sola foto al pulsar el botón.
+export function FaceCapture({ onComplete, onCancel, auto = false }: {
+  onComplete: (frames: [string, string, string]) => void; onCancel: () => void; auto?: boolean;
 }) {
   const preview = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | undefined>(undefined);
@@ -66,7 +66,7 @@ export function FaceCapture({ poses, onComplete, onCancel, fullscreen = false, s
     setError('');
     frames.current.push(jpeg);
     const [first, second, third] = frames.current;
-    if (first && (single || (second && third))) {
+    if (first && (!auto || (second && third))) {
       setReady(false);
       stream.current?.getTracks().forEach((track) => track.stop());
       frames.current = [];
@@ -76,16 +76,23 @@ export function FaceCapture({ poses, onComplete, onCancel, fullscreen = false, s
     }
   }
 
-  return <section className={fullscreen ? 'face-capture camera-fullscreen' : 'stack face-capture'} aria-label="Captura facial">
+  useEffect(() => {
+    if (!auto || !ready) return;
+    // La primera toma espera un poco más para que la persona se acomode y la cámara ajuste la luz.
+    const timer = window.setTimeout(capture, step ? 1_000 : 2_000);
+    return () => window.clearTimeout(timer);
+  }, [auto, ready, step]);
+
+  return <section className="stack face-capture" aria-label="Captura facial">
     <div className="camera-guide" role="status">
-      {!single && <span>Foto {step + 1} de {poses.length}</span>}
-      <strong>{single ? 'Mira de frente a la cámara' : poses[step]}</strong>
+      {auto && <span>Foto {step + 1} de 3</span>}
+      <strong>{auto ? 'Mira de frente y no te muevas' : 'Mira de frente a la cámara'}</strong>
     </div>
     <video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" />
     {!ready && !error && <p role="status">Abriendo cámara…</p>}
     {error && <p className="error feedback" role="alert">{error}</p>}
-    <div className={fullscreen ? 'camera-actions' : 'toolbar'}>
-      <button type="button" className="btn primary" disabled={!ready} onClick={capture}>Capturar foto</button>
+    <div className="toolbar">
+      {!auto && <button type="button" className="btn primary" disabled={!ready} onClick={capture}>Capturar foto</button>}
       <button type="button" className="btn" onClick={onCancel}>Cancelar captura</button>
     </div>
   </section>;

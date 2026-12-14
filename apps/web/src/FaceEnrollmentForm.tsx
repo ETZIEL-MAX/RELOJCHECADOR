@@ -5,7 +5,6 @@ import { api } from './api.js';
 import { FaceCapture } from './FaceCapture.js';
 import { Feedback, useAction, useRows } from './PanelUi.js';
 
-const poses = ['Mira de frente a la cámara.', 'Gira la cabeza hacia tu izquierda.', 'Gira la cabeza hacia tu derecha.'] as const;
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 
 async function preparePortrait(file: File) {
@@ -58,7 +57,7 @@ export function FaceEnrollmentForm({ token, employee, close }: { token: string; 
     {data.value === undefined && !data.error && <p role="status">Consultando registro facial…</p>}
     {data.value === null && <p>Sin registro facial.</p>}
     {data.value && <p>Registro activo desde {new Date(data.value.enrolledAt).toLocaleDateString('es-MX')}. Aviso {data.value.noticeVersion}.</p>}
-    {capturing ? <FaceCapture poses={poses} single onComplete={enroll} onCancel={() => setCapturing(false)} /> :
+    {capturing ? <FaceCapture onComplete={enroll} onCancel={() => setCapturing(false)} /> :
       data.value !== undefined && employee.active && !revoking && <form className="stack" onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);

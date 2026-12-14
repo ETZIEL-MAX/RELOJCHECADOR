@@ -37,7 +37,7 @@ const reasons: Record<string, string> = {
   IMPOSSIBLE_JUMP: 'La ubicación no coincide con tu registro reciente.',
   INVALID_LOCATION: 'El dispositivo devolvió una ubicación inválida.',
   MANUAL_REJECTION: 'RH rechazó el registro.',
-  FACE_LIVENESS_FAILED: 'No se pudo confirmar el movimiento o la presencia. Intenta de nuevo con buena luz.',
+  FACE_LIVENESS_FAILED: 'No se pudo confirmar la presencia. Mira de frente con buena luz e intenta de nuevo.',
   FACE_MISMATCH: 'El rostro no coincide con el registro. Consulta a RH si el problema continúa.',
   FACE_MATCH_UNCERTAIN: 'La coincidencia facial requiere revisión de RH.',
 };
@@ -358,7 +358,7 @@ export function Checador() {
                   : <Link className="btn primary" to="/login?destino=checador">Iniciar sesión</Link>}
               </div>
             ) : capture ? <FaceCapture key={capture.challenge.id}
-              poses={['Mira de frente', capture.challenge.turn === 'LEFT' ? 'Gira el rostro hacia tu izquierda' : 'Gira el rostro hacia tu derecha', 'Vuelve a mirar de frente']}
+              auto
               onComplete={(frames) => void finishCapture(frames)} onCancel={() => setCapture(undefined)} />
             : (
               <form className="stack punch-form" onSubmit={register}>

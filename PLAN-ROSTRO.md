@@ -11,7 +11,7 @@
 
 Todas las rutas de checada usan presencia `live ≥ 0.20` y `real ≥ 0.25` (los mismos de la checada rápida), frente ±14° y giro de 9°. El parecido facial **no cambió** (0.60 aprueba, 0.48 a revisión).
 
-Costo: el filtro contra fotos o pantallas queda más débil en la checada con giro. El giro aleatorio sigue siendo obligatorio.
+Después, a petición del usuario, **se quitó el giro de cabeza**: todas las checadas miran solo de frente y `/checador` toma 3 fotos solo (unos 4 segundos). Costo: una foto o video del empleado puede pasar con más facilidad.
 
 ## Paso 2 — Registrar por qué falla (hecho)
 
@@ -26,7 +26,7 @@ docker compose -f compose.production.yaml --profile tunnel up -d --build --wait 
 ## Paso 4 — Probar en el celular o tablet
 
 1. Hacer 5 checadas con la persona registrada (esperar 2 minutos entre aprobadas).
-2. Probar con buena luz, con poca luz y con lentes.
+2. No hay que girar. Probar con buena luz, con poca luz y con lentes.
 3. Ver las lecturas: `docker logs relochecador-api-1 2>&1 | grep "lectura facial"`
 
 ## Paso 5 — Según lo que digan las lecturas
@@ -35,8 +35,7 @@ docker compose -f compose.production.yaml --profile tunnel up -d --build --wait 
 |---|---|---|
 | `sin rostro` | Cara lejos, a contraluz o más de una persona | Luz de frente, acercarse, una sola persona en cuadro |
 | `real` < 0.25 en persona real | Cámara o luz | Mejorar luz; si sigue, revisar esa cámara antes de bajar más el mínimo |
-| `yaw` de la toma 2 menor a 0.16 | Giro muy chico o foto tomada antes de girar | Ajustar el texto y los tiempos de la captura |
-| `yaw` de la toma 2 con signo contrario al reto | Cámara que entrega la imagen en espejo | Corregir la captura en ese equipo |
+| `yaw` de la toma 1 o 3 mayor a 0.25 | Cara ladeada | Mirar directo a la cámara |
 | Lecturas buenas pero «no coincide» | Foto de registro mala | Volver a registrar el rostro de frente y con buena luz |
 
 ## Paso 6 — Criterio de «ya funciona»

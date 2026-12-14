@@ -7,7 +7,6 @@ export type FaceSample = {
   real: number;
 };
 
-export type FaceTurn = 'LEFT' | 'RIGHT';
 export type FaceDecision =
   | { status: 'OK'; reason: null; score: number; liveness: number }
   | { status: 'REJECTED'; reason: 'FACE_LIVENESS_FAILED' | 'FACE_MISMATCH'; score: number | null; liveness: number }
@@ -21,8 +20,8 @@ export const defaultFacePolicy = {
 // El anti-foto de Human varía mucho en caras auténticas (0.2 a 0.8 según cámara y luz), por eso estos mínimos son bajos.
 // No sustituyen una prueba de presencia robusta.
 export const quickPresencePolicy = { liveMin: .2, realMin: .25 };
-// Checada con giro (tablet y empleado): mismos mínimos, giro pequeño pero obligatorio y aleatorio.
-export const stationPresencePolicy = { ...defaultFacePolicy, ...quickPresencePolicy, frontalRadians: .25, turnRadians: .16, ambiguousReview: true };
+// Checada de tres tomas (tablet y empleado): solo se mira de frente, sin mover la cabeza.
+export const stationPresencePolicy = { ...defaultFacePolicy, ...quickPresencePolicy, frontalRadians: .25, ambiguousReview: true };
 
 type FacePolicy = typeof defaultFacePolicy;
 
@@ -65,22 +64,20 @@ export function assessEnrollment(frames: (FaceSample | null)[], policy: FacePoli
 }
 
 export function verifyFace(
-  frames: [FaceSample, FaceSample, FaceSample], templates: number[][], turn: FaceTurn, policy: FacePolicy = defaultFacePolicy,
+  frames: [FaceSample, FaceSample, FaceSample], templates: number[][], policy: FacePolicy = defaultFacePolicy,
 ): FaceDecision {
-  const [start, challenge, end] = frames;
+  const [start, middle, end] = frames;
   const liveness = Math.min(...frames.flatMap(({ live, real }) => [live, real]).map((value) =>
     Number.isFinite(value) && value >= 0 && value <= 1 ? value : 0));
   const failed = { status: 'REJECTED', reason: 'FACE_LIVENESS_FAILED', score: null, liveness } as const;
   if (frames.some(({ live, real, yaw }) => ![live, real, yaw].every(Number.isFinite) ||
       live < policy.liveMin || live > 1 || real < policy.realMin || real > 1)) return failed;
-  const direction = turn === 'LEFT' ? -1 : 1;
-  if (Math.abs(start.yaw) > policy.frontalRadians || Math.abs(end.yaw) > policy.frontalRadians ||
-      challenge.yaw * direction < policy.turnRadians) return failed;
+  if (Math.abs(start.yaw) > policy.frontalRadians || Math.abs(end.yaw) > policy.frontalRadians) return failed;
   const first = normalizeEmbedding(start.embedding);
-  const turned = normalizeEmbedding(challenge.embedding);
+  const second = normalizeEmbedding(middle.embedding);
   const last = normalizeEmbedding(end.embedding);
-  if (!first || !turned || !last ||
-      Math.min(similarity(first, turned), similarity(turned, last), similarity(first, last)) < policy.continuityMin) return failed;
+  if (!first || !second || !last ||
+      Math.min(similarity(first, second), similarity(second, last), similarity(first, last)) < policy.continuityMin) return failed;
   const normalized = templates.flatMap((item) => {
     const template = normalizeEmbedding(item);
     return template ? [template] : [];
@@ -106,23 +103,20 @@ export type FaceIdentification1toN =
 export function identifyFace1toN(
   frames: [FaceSample, FaceSample, FaceSample],
   candidates: ReadonlyArray<FaceCandidate1toN>,
-  turn: FaceTurn,
   policy: FacePolicy & { marginMin?: number; ambiguousReview?: boolean } = defaultFacePolicy,
 ): FaceIdentification1toN {
-  const [start, challenge, end] = frames;
+  const [start, middle, end] = frames;
   const liveness = Math.min(...frames.flatMap(({ live, real }) => [live, real]).map((value) =>
     Number.isFinite(value) && value >= 0 && value <= 1 ? value : 0));
   const failed = { kind: 'LIVENESS_FAILED' as const, decision: { status: 'REJECTED' as const, reason: 'FACE_LIVENESS_FAILED' as const, score: null, liveness } };
   if (frames.some(({ live, real, yaw }) => ![live, real, yaw].every(Number.isFinite) ||
       live < policy.liveMin || live > 1 || real < policy.realMin || real > 1)) return failed;
-  const direction = turn === 'LEFT' ? -1 : 1;
-  if (Math.abs(start.yaw) > policy.frontalRadians || Math.abs(end.yaw) > policy.frontalRadians ||
-      challenge.yaw * direction < policy.turnRadians) return failed;
+  if (Math.abs(start.yaw) > policy.frontalRadians || Math.abs(end.yaw) > policy.frontalRadians) return failed;
   const first = normalizeEmbedding(start.embedding);
-  const turned = normalizeEmbedding(challenge.embedding);
+  const second = normalizeEmbedding(middle.embedding);
   const last = normalizeEmbedding(end.embedding);
-  if (!first || !turned || !last ||
-      Math.min(similarity(first, turned), similarity(turned, last), similarity(first, last)) < policy.continuityMin) return failed;
+  if (!first || !second || !last ||
+      Math.min(similarity(first, second), similarity(second, last), similarity(first, last)) < policy.continuityMin) return failed;
 
   const scored = candidates
     .map((candidate) => {
@@ -139,9 +133,9 @@ export function identifyFace1toN(
 
   const top = scored[0];
   if (!top || top.score < policy.reviewMin) return { kind: 'NO_MATCH' };
-  const second = scored[1];
+  const runnerUp = scored[1];
   const marginMin = policy.marginMin ?? 0.08;
-  if (second && top.score - second.score < marginMin) {
+  if (runnerUp && top.score - runnerUp.score < marginMin) {
     if (!policy.ambiguousReview) return { kind: 'AMBIGUOUS' };
     return { kind: 'MATCHED', employeeId: top.employeeId, profileId: top.profileId,
       decision: { status: 'REVIEW', reason: 'FACE_MATCH_UNCERTAIN', score: top.score, liveness } };

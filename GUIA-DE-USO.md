@@ -16,7 +16,7 @@ Abre la dirección HTTPS de tu empresa terminada en `/checar`. Pulsa **Usar mi t
 
 No se pide un código de dispositivo en este modo. Necesitas internet y permitir ubicación y cámara. Para personal de varias sucursales, configura sus sucursales permitidas en el expediente. Para personal de campo, revisa la modalidad de trabajo, pues sus reglas de ubicación son diferentes. La ubicación puede ser imprecisa o manipulada; el reconocimiento facial tampoco garantiza por sí solo la presencia.
 
-De forma ocasional, al completar 99 checadas aprobadas, el sistema te pedirá girar un poco la cabeza y volver al frente. Si encuentra dos rostros parecidos, mostrará **identidad por confirmar** y enviará la checada a RH; no significa que ya esté aprobada. RH debe revisar la imagen y rechazarla si corresponde a otra persona.
+De forma ocasional, al completar 99 checadas aprobadas, el sistema te pedirá seguir mirando de frente un momento; no hay que mover la cabeza. Si encuentra dos rostros parecidos, mostrará **identidad por confirmar** y enviará la checada a RH; no significa que ya esté aprobada. RH debe revisar la imagen y rechazarla si corresponde a otra persona.
 
 ## Checar desde una tablet fija
 
@@ -38,7 +38,7 @@ Es un pase digital. La sesión del panel usa uno automáticamente al iniciar ses
 
 - **No abre la cámara o la ubicación:** usa el enlace HTTPS de la empresa y autoriza ambos permisos en el navegador.
 - **Fuera de la zona:** revisa la ubicación, radio y sucursal del empleado; activa el GPS y prueba en un lugar despejado.
-- **No reconoce el rostro:** mejora la iluminación y verifica que RH haya registrado a la persona. Sigue las indicaciones de movimiento.
+- **No reconoce el rostro:** mejora la iluminación y verifica que RH haya registrado a la persona. Mira de frente y no te muevas mientras se toman las fotos.
 - **No carga el sitio:** revisa que el servidor y el túnel de Cloudflare estén encendidos y que haya internet.
 
 Para configurar HTTPS y respaldos, consulta [README.md](README.md). Los cambios se registran en [CAMBIOS-CHECADOR.md](CAMBIOS-CHECADOR.md).
