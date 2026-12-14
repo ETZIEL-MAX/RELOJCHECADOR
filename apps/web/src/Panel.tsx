@@ -74,7 +74,8 @@ export function Panel() {
       </header>
       {logoutError && <p className="error feedback" role="alert">{logoutError}</p>}
       <div className="panel-title panel-heading"><h1>Panel de asistencia</h1>
-        <Link className="btn" to={capabilities.value?.faceRequired === false ? '/checador' : '/checar'}>Abrir checador</Link>
+        <Link className="btn" to={capabilities.value?.faceRequired === false && import.meta.env.VITE_STATION_DEMO !== '1'
+          ? '/checador' : '/checar'}>Abrir checador</Link>
       </div>
       <nav className="panel-nav" aria-label="Secciones del panel">
         {hr && sectionButton('Empleados')}

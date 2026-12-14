@@ -4,8 +4,10 @@ import { hasRole, type LoginResponse, type MfaChallenge, type PublicUser, type R
 import { useAuth } from './auth.js';
 import { Checador } from './Checador.js';
 import { FaceStation } from './FaceStation.js';
+import { TestStation } from './TestStation.js';
 import { Panel } from './Panel.js';
 import { PasswordPage } from './PasswordPage.js';
+const testStation = import.meta.env.DEV && import.meta.env.VITE_STATION_DEMO === '1';
 
 export function App() {
   return (
@@ -14,7 +16,7 @@ export function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/contrasena" element={<PasswordPage />} />
       <Route path="/checador" element={<Checador />} />
-      <Route path="/checar" element={<FaceStation />} />
+      <Route path="/checar" element={testStation ? <TestStation /> : <FaceStation />} />
       <Route
         path="/panel"
         element={
@@ -34,7 +36,7 @@ function Home() {
       <section className="card stack entry-card">
         <h1>RELOchecador</h1>
         <nav className="stack" aria-label="Elige qué quieres hacer">
-          <Link className="btn primary" to="/checar">Checar con cámara</Link>
+          <Link className="btn primary" to="/checar">{testStation ? 'Simular una checada' : 'Checar con cámara'}</Link>
           <Link className="btn" to="/checador">Abrir mi cuenta de empleado</Link>
           <Link className="btn" to="/panel">Abrir el panel de RH</Link>
         </nav>

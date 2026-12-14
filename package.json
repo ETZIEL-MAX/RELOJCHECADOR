@@ -14,6 +14,7 @@
     "test:e2e": "pnpm --filter \"./packages/*\" run build && pnpm --filter @relochecador/web test:e2e",
     "dev:api": "pnpm --filter @relochecador/api dev",
     "dev:web": "pnpm --filter @relochecador/web dev",
+    "dev:pruebas": "node scripts/arrancar-pruebas.mjs",
     "db:generate": "pnpm --filter @relochecador/api db:generate",
     "db:migrate": "pnpm --filter @relochecador/api db:migrate",
     "db:deploy": "pnpm --filter @relochecador/api db:deploy",

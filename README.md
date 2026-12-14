@@ -1,5 +1,11 @@
 # RELOchecador · una empresa
 
+## Rama de pruebas locales
+
+Ejecuta `pnpm install --frozen-lockfile` y luego `pnpm dev:pruebas`. Abre [el checador de pruebas](http://127.0.0.2:5177/checar) y pulsa **Simular entrada** o **Simular salida**. El botón **Ver checadas en el panel de pruebas** abre el panel con la cuenta de demostración.
+
+La simulación usa un empleado ficticio y guarda sus registros en `apps/api/data/pruebas-sin-verificacion.sqlite`. El servidor de pruebas escucha exclusivamente en interfaces locales.
+
 Esta edición usa SQLite y guarda la información en un archivo local.
 
 Proyecto en desarrollo para asistencia y prenómina. El checador verifica el rostro y la geocerca desde el celular del empleado o desde una tablet vinculada a la sucursal. En el panel se pueden administrar sucursales, empleados, horarios, festivos, tablets y reglas, además de revisar checadas, calcular y justificar incidencias y descargar ambos libros Excel. Consulta el alcance en [PLAN.md](PLAN.md).
