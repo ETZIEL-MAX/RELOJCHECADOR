@@ -1,5 +1,24 @@
 # Plan para separar checador y administración
 
+## Actualización: tablet Android como servidor y checador
+
+La tablet Android será el equipo principal: ejecutará la interfaz de checadas y alojará los datos y los servicios de la empresa. El usuario solicita tener SQLite y Redis en la tablet. Esta es una nueva condición que sustituye la suposición anterior de una computadora Windows como servidor.
+
+La rama `codex/una-empresa-sqlite` usa SQLite; su API y su configuración de despliegue actuales no dependen de Redis. Existen instalaciones antiguas con Redis, por lo que antes de decidir cómo incorporarlo hay que identificar qué función concreta tendrá y si se necesita migrar algo. No debe inventarse una dependencia ni copiar datos incompatibles. Si Redis es un requisito definitivo, debe comprobarse su compilación, operación, recuperación y mantenimiento en el modelo de tablet elegido.
+
+### Arquitectura a investigar
+
+- Una aplicación Android para administrar el servicio y sus datos, con un servicio local y pantalla de configuración protegida para RH; el checador en la misma tablet consume ese servicio.
+- SQLite en almacenamiento privado de la aplicación, con respaldo consistente y restauración probada. Resguardar también las claves de biometría, sesiones y segundo factor que se utilicen; una copia de la base por sí sola no garantiza poder descifrar los rostros.
+- API accesible para las aplicaciones de checadas y administración. Si se necesita acceso desde otras redes, investigar un túnel HTTPS compatible con Android o una alternativa mantenible; la configuración actual de Docker y el conector que corre en Windows no se trasladan automáticamente a Android.
+- Los componentes nativos actuales del servidor Node, el adaptador SQLite, Argon2 y el motor facial deben verificarse para Android y la arquitectura del procesador. Si no son compatibles, habrá que adaptar o sustituir componentes y comparar resultados antes de migrar datos.
+- Android puede suspender procesos por energía, cerrar servicios o imponer restricciones de ejecución en segundo plano. Investigar servicio en primer plano, notificación visible, recuperación tras reinicio y políticas de la versión concreta; no se garantiza disponibilidad continua solo por habilitar un servicio.
+- Considerar acceso sin internet, persistencia ante reinicios, actualizaciones, operación 24/7, ventilación, almacenamiento disponible y respaldo externo. No guardar información de producción sin un procedimiento probado de recuperación.
+
+### Antes de implementar
+
+Confirmar marca, modelo, versión de Android, arquitectura, memoria y almacenamiento; si otras personas usarán la aplicación desde fuera del Wi-Fi; y cómo deben administrarse los respaldos. Construir primero una prueba de viabilidad en la tablet que verifique cámara, ubicación, SQLite, motor facial, acceso de otros dispositivos, reinicio y suspensión. Separar claramente el prototipo de los datos existentes. La presente arquitectura es una propuesta, no una implementación ya operativa.
+
 ## Objetivo
 
 Ofrecer dos aplicaciones claramente separadas para una sola empresa, usando la API y la base SQLite existentes:
