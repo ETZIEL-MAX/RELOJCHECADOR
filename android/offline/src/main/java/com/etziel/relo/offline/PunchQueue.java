@@ -67,11 +67,12 @@ public final class PunchQueue extends SQLiteOpenHelper {
     public static final class Event {
         public final String id;
         public final JSONObject payload;
-        Event(String id, JSONObject payload) { this.id = id; this.payload = payload; }
+        public final JSONObject receipt;
+        Event(String id, JSONObject payload, JSONObject receipt) { this.id = id; this.payload = payload; this.receipt = receipt; }
     }
     /** Devuelve el identificador persistente generado una sola vez para este evento. */
     public synchronized String add(String employeeId, String type, String capturedAt, Double lat, Double lng, Double accuracy) throws Exception {
-        UUID.fromString(employeeId);
+        if (!UUID.fromString(employeeId).toString().equalsIgnoreCase(employeeId)) throw new IllegalArgumentException("Empleado inválido");
         if (!type.equals("IN") && !type.equals("OUT")) throw new IllegalArgumentException("Tipo inválido");
         java.time.Instant.parse(capturedAt);
         boolean none = lat == null && lng == null && accuracy == null;
@@ -87,14 +88,18 @@ public final class PunchQueue extends SQLiteOpenHelper {
         getWritableDatabase().insertOrThrow("pending", null, values);
         return id;
     }
-    public synchronized List<Event> pending() throws Exception {
+    public synchronized List<Event> pending() throws Exception { return readEvents(true); }
+    /** Incluye los comprobantes cifrados para poder mostrar si el servidor rechazó un registro. */
+    public synchronized List<Event> history() throws Exception { return readEvents(false); }
+    private List<Event> readEvents(boolean onlyPending) throws Exception {
         List<Event> events = new ArrayList<>();
-        try (Cursor cursor = getReadableDatabase().query("pending", new String[]{"id", "payload"}, "receipt IS NULL", null, null, null, "created ASC, rowid ASC")) {
+        try (Cursor cursor = getReadableDatabase().query("pending", new String[]{"id", "payload", "receipt"}, onlyPending ? "receipt IS NULL" : null, null, null, null, "created ASC, rowid ASC")) {
             while (cursor.moveToNext()) {
                 String id = cursor.getString(0);
                 JSONObject payload = new JSONObject(decrypt(cursor.getBlob(1), id));
                 if (!id.equals(payload.getString("offlineId"))) throw new IllegalStateException("Identificador incorrecto");
-                events.add(new Event(id, payload));
+                JSONObject receipt = cursor.isNull(2) ? null : new JSONObject(decrypt(cursor.getBlob(2), id));
+                events.add(new Event(id, payload, receipt));
             }
         }
         return events;
