@@ -31,6 +31,7 @@ const incidentLabels = {
 
 export function Panel() {
   const { token, user, logout, logoutError, signingOut } = useAuth();
+  const capabilities = useRows((signal) => api.punchCapabilities(signal));
   const [section, setSection] = useState<Section>('Checadas');
   const [showSettings, setShowSettings] = useState(false);
   const [range, setRange] = useState(() => ({ start: today(), end: today() }));
@@ -69,7 +70,9 @@ export function Panel() {
         <div className="toolbar"><span className="muted">{user.name}</span><button className="btn" disabled={signingOut} onClick={logout}>Salir</button></div>
       </header>
       {logoutError && <p className="error feedback" role="alert">{logoutError}</p>}
-      <div className="panel-title panel-heading"><h1>Panel de asistencia</h1><Link className="btn" to="/checar">Abrir checador</Link></div>
+      <div className="panel-title panel-heading"><h1>Panel de asistencia</h1>
+        <Link className="btn" to={capabilities.value?.faceRequired === false ? '/checador' : '/checar'}>Abrir checador</Link>
+      </div>
       <nav className="panel-nav" aria-label="Secciones del panel">
         {hr && sectionButton('Empleados')}
         {dailySections.filter((item) => hr || item !== 'Prenómina').map(sectionButton)}
