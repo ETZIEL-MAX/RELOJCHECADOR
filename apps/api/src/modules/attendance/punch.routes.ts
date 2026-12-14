@@ -517,6 +517,29 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     return { approved: ids.size };
   });
 
+  // Instantánea completa para dispositivos vinculados; no incluye fotos ni registros de nómina.
+  app.get('/punches/offline-profiles', {
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    schema: { response: { 200: z.object({ model: z.literal(faceModel), profiles: z.array(z.object({
+      employeeId: z.uuid(), templates: z.array(z.array(z.number().finite()).length(1024)).min(1),
+    })) }) } },
+  }, async (req, reply) => {
+    if (!biometrics) throw app.httpErrors.serviceUnavailable('La biometría no está habilitada');
+    const snapshot = await db.$transaction(async (tx) => {
+      const { device } = await locateDevice(tx, req);
+      const [employees, profiles] = await Promise.all([
+        tx.employee.findMany({ where: { companyId: device.companyId, active: true }, include: { branch: true } }),
+        tx.faceProfile.findMany({ where: { companyId: device.companyId, model: faceModel } }),
+      ]);
+      const allowed = new Set(employees.filter((employee) => employee.branch.active && deviceAllowsEmployee(device, employee)).map((employee) => employee.id));
+      return profiles.filter((profile) => allowed.has(profile.employeeId)).map((profile) => ({
+        employeeId: profile.employeeId,
+        templates: biometrics.vault.open({ companyId: device.companyId, employeeId: profile.employeeId, model: faceModel }, profile.sealed),
+      }));
+    }, { isolationLevel: 'Serializable' });
+    return reply.header('Cache-Control', 'no-store, private').header('Pragma', 'no-cache').send({ model: faceModel, profiles: snapshot });
+  });
+
   // El dispositivo declara una identificación realizada sin conexión; el servidor no puede verificar el rostro retroactivamente.
   app.post('/punches/offline-local', {
     config: { rateLimit: { max: 60, timeWindow: '1 minute' } },

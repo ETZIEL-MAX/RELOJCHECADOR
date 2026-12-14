@@ -167,6 +167,18 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
     } });
     try {
       const headers = { 'x-device-token': deviceToken };
+      const profilesUrl = '/api/v1/punches/offline-profiles';
+      expect((await station.inject({ url: profilesUrl })).statusCode).toBe(401);
+      const provision = await station.inject({ url: profilesUrl, headers });
+      expect(provision.statusCode, provision.body).toBe(200);
+      expect(provision.headers['cache-control']).toContain('no-store');
+      expect(provision.json()).toEqual({ model: faceModel, profiles: [{ employeeId: stationEmployee.id, templates: [embedding] }] });
+      await db.employee.update({ where: { id: stationEmployee.id }, data: { active: false } });
+      expect((await station.inject({ url: profilesUrl, headers })).json()).toEqual({ model: faceModel, profiles: [] });
+      await db.employee.update({ where: { id: stationEmployee.id }, data: { active: true } });
+      await db.device.update({ where: { id: device.id }, data: { active: false } });
+      expect((await station.inject({ url: profilesUrl, headers })).statusCode).toBe(401);
+      await db.device.update({ where: { id: device.id }, data: { active: true } });
       const frame = (value: number) => jpeg(value).toString('base64');
       const framesFor = (turn: string) => [frame(120), frame(turn === 'LEFT' ? 25 : 225), frame(120)];
       const challengeResponse = await station.inject({ method: 'POST', url: '/api/v1/punches/challenge', headers, payload: {} });
