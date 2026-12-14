@@ -1,4 +1,6 @@
 plugins { id 'com.android.library' }
 android { namespace 'com.etziel.relo.offline'; compileSdk 35
-    defaultConfig { minSdk 26 }
+    defaultConfig { minSdk 26; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
 }
+
+dependencies { androidTestImplementation 'androidx.test:runner:1.6.2'; androidTestImplementation 'androidx.test.ext:junit:1.2.1' }
