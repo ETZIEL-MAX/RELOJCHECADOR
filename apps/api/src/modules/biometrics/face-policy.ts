@@ -18,10 +18,11 @@ export const defaultFacePolicy = {
   continuityMin: .55, frontalRadians: .16, turnRadians: .24,
 };
 
-// El giro es más pequeño que en el flujo original, pero sigue siendo obligatorio y aleatorio.
-export const stationPresencePolicy = { ...defaultFacePolicy, liveMin: .45, realMin: .5, frontalRadians: .25, turnRadians: .16, ambiguousReview: true };
-// En el modo rápido se usan umbrales menores; no sustituyen una prueba de presencia robusta.
+// El anti-foto de Human varía mucho en caras auténticas (0.2 a 0.8 según cámara y luz), por eso estos mínimos son bajos.
+// No sustituyen una prueba de presencia robusta.
 export const quickPresencePolicy = { liveMin: .2, realMin: .25 };
+// Checada con giro (tablet y empleado): mismos mínimos, giro pequeño pero obligatorio y aleatorio.
+export const stationPresencePolicy = { ...defaultFacePolicy, ...quickPresencePolicy, frontalRadians: .25, turnRadians: .16, ambiguousReview: true };
 
 type FacePolicy = typeof defaultFacePolicy;
 

@@ -35,6 +35,13 @@ describe('política de verificación facial', () => {
     expect(identifyFace1toN([frame(0), frame(0), frame(0)], candidates, 'RIGHT', stationPresencePolicy)).toMatchObject({ kind: 'LIVENESS_FAILED' });
     expect(identifyFace1toN([frame(0), frame(.18, { real: .1 }), frame(0)], candidates, 'RIGHT', stationPresencePolicy)).toMatchObject({ kind: 'LIVENESS_FAILED' });
   });
+  it('acepta a una persona real con los puntajes que da una cámara normal', () => {
+    // Valores medidos con el motor local en fotos auténticas: anti-foto 0.3-0.6 y frente levemente ladeada.
+    const real = { live: .86, real: .39 };
+    expect(verifyFace([frame(-.18, real), frame(-.36, real), frame(-.19, real)], [descriptor()], 'LEFT', stationPresencePolicy))
+      .toMatchObject({ status: 'OK' });
+  });
+
   it('acepta la identidad registrada con las tres poses de la prueba de vida', () => {
     expect(verifyFace([frame(0), frame(-.35), frame(.05)], [descriptor()], 'LEFT'))
       .toMatchObject({ status: 'OK', score: 1, reason: null });

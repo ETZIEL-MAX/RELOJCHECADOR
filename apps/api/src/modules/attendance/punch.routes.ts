@@ -21,11 +21,15 @@ import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { localClock, punchTimes, rangeSchema, type PeriodRange } from '../../period-range.js';
 import { hashDeviceToken } from '../auth/device-token.js';
-import { faceModel, identifyFace1toN, quickPresencePolicy, stationPresencePolicy, verifyFace, type FaceDecision } from '../biometrics/face-policy.js';
+import { faceModel, identifyFace1toN, quickPresencePolicy, stationPresencePolicy, verifyFace, type FaceDecision, type FaceSample } from '../biometrics/face-policy.js';
 import type { Biometrics } from '../biometrics/face.routes.js';
 import { buildPunchesWorkbook } from '../reports/excel.js';
 import { evaluatePunchGeofence } from './geofence.js';
 import { employeeBranchIds } from '../org/employee-branches.js';
+
+// Solo puntajes y pose (nunca fotos ni plantillas), para diagnosticar por qué no pasa un rostro.
+const faceReadings = (samples: (FaceSample | null | undefined)[]) => samples.map((s) =>
+  s ? { yaw: +s.yaw.toFixed(2), live: +s.live.toFixed(2), real: +s.real.toFixed(2) } : 'sin rostro');
 
 export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: Biometrics | undefined }> = async (app, { db, biometrics }) => {
   const reviewers = [app.authenticate, app.requireRole('HR', 'SUPERVISOR')];
@@ -512,6 +516,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     const photo = Buffer.from(req.body.photo, 'base64');
     try { [sample] = await biometrics.analyzer.analyze([photo]); }
     catch { throw app.httpErrors.serviceUnavailable('No se pudo analizar el rostro. Intenta de nuevo.'); }
+    req.log.info({ face: faceReadings([sample]) }, 'lectura facial automática');
     if (!sample) throw app.httpErrors.badRequest('No se detectó un rostro. Mira de frente y acércate.');
     if (![sample.live, sample.real].every((value) => Number.isFinite(value) && value >= 0 && value <= 1) ||
         sample.live < quickPresencePolicy.liveMin || sample.real < quickPresencePolicy.realMin) {
@@ -671,6 +676,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         } catch {
           throw app.httpErrors.serviceUnavailable('No se pudo completar el análisis facial. Intenta de nuevo');
         }
+        req.log.info({ turn, face: faceReadings(samples) }, 'lectura facial con giro');
         const [front, turned, returned] = samples;
         if (!front || !turned || !returned) {
           throw app.httpErrors.badRequest('No se pudo confirmar el movimiento o la presencia. Intenta de nuevo con buena luz');
@@ -746,9 +752,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           } catch {
             throw app.httpErrors.serviceUnavailable('No se pudo completar el análisis facial. Intenta de nuevo');
           }
+          req.log.info({ turn: challenge.turn, face: faceReadings(samples) }, 'lectura facial con giro');
           const [front, turned, returned] = samples;
           const result = front && turned && returned
-            ? verifyFace([front, turned, returned], biometrics.vault.open({ ...owner, model: faceModel }, profile.sealed), challenge.turn)
+            ? verifyFace([front, turned, returned], biometrics.vault.open({ ...owner, model: faceModel }, profile.sealed), challenge.turn, stationPresencePolicy)
             : { status: 'REJECTED' as const, reason: 'FACE_LIVENESS_FAILED' as const, score: null, liveness: 0 };
           face = { profileId: profile.id, employeeId: employee.id, subject, result };
         }
