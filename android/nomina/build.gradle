@@ -1,6 +1,0 @@
-plugins { id 'com.android.application' }
-android { namespace 'com.etziel.relo.nomina'; compileSdk 35
-    defaultConfig { applicationId 'com.etziel.relo.nomina'; minSdk 26; targetSdk 35; versionCode 2; versionName '0.2' }
-}
-
-dependencies { implementation project(':webshell') }
