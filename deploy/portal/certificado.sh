@@ -16,5 +16,5 @@ install -m 640 -o root -g relo-portal /etc/letsencrypt/live/${DOMAIN}/privkey.pe
 HOOK
 chmod 755 /etc/letsencrypt/renewal-hooks/deploy/relo-portal.sh
 certbot certonly --dns-cloudflare --dns-cloudflare-credentials /etc/relo-portal/cloudflare.ini \
-  -d "$DOMAIN" ${EMAIL:+-m "$EMAIL"} ${EMAIL:---register-unsafely-without-email} --agree-tos --no-eff-email --non-interactive --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/relo-portal.sh
+  -d "$DOMAIN" -d "*.$DOMAIN" ${EMAIL:+-m "$EMAIL"} ${EMAIL:---register-unsafely-without-email} --expand --agree-tos --no-eff-email --non-interactive --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/relo-portal.sh
 echo "Listo. El portal recarga el certificado solo en unas horas; para verlo ya: sudo systemctl restart relo-portal"
