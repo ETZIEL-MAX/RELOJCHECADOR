@@ -47,7 +47,20 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await expect(row.getByText('Sucursal', { exact: true })).toBeVisible();
     await row.getByText('Más acciones', { exact: true }).click();
     await expect(row.getByRole('button', { name: 'Acceso móvil' })).toBeVisible();
+    // RH genera la clave del teléfono: se muestra una sola vez junto con la empresa que debe escribir el empleado.
+    await page.route('**/api/v1/access-info', (route) => route.fulfill({ json: { empresa: 'test' } }));
+    await page.route('**/api/v1/access-keys', (route) => route.request().method() === 'GET' ? route.fulfill({ json: [] })
+      : route.fulfill({ status: 201, json: { id: crypto.randomUUID(), kind: 'EMPLOYEE', label: 'Ana', employeeId: null, branchId: null,
+        linked: false, linkedAt: null, createdAt: new Date().toISOString(), key: 'ABCD-EFGH-JKLM' } }));
+    await row.getByRole('button', { name: 'Clave del teléfono' }).click();
+    await page.getByRole('button', { name: 'Generar clave', exact: true }).click();
+    await expect(page.getByLabel('Clave', { exact: true })).toHaveValue('ABCD-EFGH-JKLM');
+    await expect(page.getByLabel('Empresa')).toHaveValue('test');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await openSetting(page, 'Sucursales');
+    await page.getByRole('button', { name: 'Clave de la tablet' }).first().click();
+    await expect(page.getByRole('heading', { name: /Clave de la tablet de/ })).toBeVisible();
   });
   test('RH crea sucursal con mapa de geocerca, da de alta un empleado, emite acceso móvil y el empleado activa su cuenta y checa', async ({
     page,

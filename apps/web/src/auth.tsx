@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { LoginOutcome, LoginResponse, PublicUser } from '@relochecador/shared';
 import { api, ApiError, browserSession, temporaryPunchError } from './api.js';
+import { recoverNativeAccess } from './native-access.js';
 import { clearPunchSync } from './offline-punches.js';
 
 interface AuthState {
@@ -33,8 +34,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sessionStorage.removeItem('relochecador.token');
     if (!token) return;
     let cancelled = false;
+    const signal = AbortSignal.timeout(6_000);
     api
-      .me(token, AbortSignal.timeout(6_000))
+      .me(token, signal)
+      // La app Android recuerda la clave que dio RH: si la sesión venció, entra sola.
+      .catch(async (error: unknown) => {
+        if (!(error instanceof ApiError && error.status === 401) || !(await recoverNativeAccess('EMPLOYEE'))) throw error;
+        return api.me(token, signal);
+      })
       .then((u) => {
         if (cancelled) return;
         setUser(u);

@@ -2,7 +2,7 @@ import type {
   BranchDto, CreatePunchRequest, IncidentDto, LoginOutcome, LoginResponse, PayrollPreviewResponse,
   PayrollRuleSetDto, PayrollRuleSetInput, AttendanceReportDto, PeriodRangeQuery, PublicUser, PunchDto,
   CreateBranchInput, UpdateBranchInput, CreateEmployeeInput, EmployeeDto, UpdateEmployeeInput,
-  CreateScheduleInput, ScheduleDto, HolidayDto, CompanyProfileDto, CompanySettingsDto, PayFrequency, MobileAccount, IssuedMobileAccount, PayPeriodDto,
+  CreateScheduleInput, ScheduleDto, HolidayDto, CompanyProfileDto, CompanySettingsDto, PayFrequency, MobileAccount, IssuedMobileAccount, AccessKey, IssuedAccessKey, RedeemedAccess, PayPeriodDto,
   ExternalPayrollTarget, ExportTemplate, ExportTemplateInput, UpdateCompanyProfileInput, UpdateCompanySettingsInput,
   FiscalCloseInput, FiscalConfig, FiscalTable, FiscalPreview, FiscalPreviewRequest,
   BankDestination, BankLayoutInput, BankLayout,
@@ -168,6 +168,13 @@ export const api = {
   updateBranch: (token: string, id: string, input: UpdateBranchInput) =>
     request<BranchDto>(`/branches/${encodeURIComponent(id)}`, json('PATCH', input, token)),
   employees: (token: string, signal?: AbortSignal) => request<EmployeeDto[]>('/employees', { token, signal }),
+  accessInfo: (token: string, signal?: AbortSignal) => request<{ empresa: string }>('/access-info', { token, signal }),
+  accessKeys: (token: string, signal?: AbortSignal) => request<AccessKey[]>('/access-keys', { token, signal }),
+  issueAccessKey: (token: string, target: { kind: 'EMPLOYEE'; employeeId: string } | { kind: 'BRANCH'; branchId: string }) =>
+    request<IssuedAccessKey>('/access-keys', json('POST', target, token)),
+  revokeAccessKey: (token: string, id: string) => send(`/access-keys/${encodeURIComponent(id)}`, { token, method: 'DELETE' }),
+  redeemAccessKey: (key: string, deviceId: string) =>
+    request<RedeemedAccess>('/access/redeem', json('POST', { key, deviceId }, browserSession)),
   mobileAccount: (token: string, id: string, signal?: AbortSignal) =>
     request<MobileAccount | null>(`/employees/${encodeURIComponent(id)}/mobile-account`, { token, signal }),
   issueMobileAccount: (token: string, id: string, email: string, reissue: boolean) =>

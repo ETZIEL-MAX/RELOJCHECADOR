@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { FaceChallengeSchema, type PunchDto } from '@relochecador/shared';
 import { api, ApiError, temporaryPunchError } from './api.js';
 import { punchLabels, punchReason } from './Checador.js';
+import { recoverNativeAccess } from './native-access.js';
 import { FaceFrame, readGuide, type FaceGuide } from './face-guide.js';
 import { currentLocation } from './location.js';
 import { PunchUnconfirmedError, retryPunch } from './punch-retry.js';
@@ -31,6 +32,11 @@ function Clock() {
 export function FaceStation() {
   const navigate = useNavigate();
   const [token, setToken] = useState(() => localStorage.getItem(deviceKey) ?? sessionStorage.getItem(deviceKey) ?? '');
+  // Tablet fija con clave de sucursal: la app recuerda la clave y se vuelve a ligar sola si se borraron los datos.
+  useEffect(() => {
+    if (token) return;
+    void recoverNativeAccess('BRANCH').then((result) => { if (result?.kind === 'BRANCH') setToken(result.deviceToken); });
+  }, [token]);
   // «Es mi teléfono» se recuerda: la próxima vez se abre directo en el botón de checar.
   const [mobile, setMobileState] = useState(() => localStorage.getItem(ownPhoneKey) === '1');
   const setMobile = (value: boolean) => {

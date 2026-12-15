@@ -56,6 +56,9 @@ export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (a
     if (key.deviceRecordId) await tx.device.updateMany({ where: { id: key.deviceRecordId }, data: { active: false } });
   }
 
+  // Con esto RH sabe qué empresa debe escribir el empleado junto con su clave.
+  app.get('/access-info', { preHandler: hr, schema: { response: { 200: z.object({ empresa: z.string() }) } } }, async () => ({ empresa: company }));
+
   app.get('/access-keys', { preHandler: hr, schema: { response: { 200: z.array(AccessKeySchema) } } }, async (req, reply) => {
     const rows = await db.accessKey.findMany({ where: { companyId: req.user.companyId, revokedAt: null }, orderBy: { label: 'asc' } });
     return reply.header('Cache-Control', 'no-store').send(rows.map(dto));

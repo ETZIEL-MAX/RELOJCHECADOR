@@ -5,6 +5,7 @@ import {
 } from '@relochecador/shared';
 import { api } from './api.js';
 import { Feedback, Table, useAction, useRows } from './PanelUi.js';
+import { AccessKeyForm } from './AccessKeyForm.js';
 import { MobileAccountForm } from './MobileAccountForm.js';
 import { currentLocation } from './location.js';
 import { FaceEnrollmentForm } from './FaceEnrollmentForm.js';
@@ -40,18 +41,23 @@ function Heading({ title, action }: { title: string; action?: ReactNode }) {
 export function Branches({ token }: { token: string }) {
   const data = useRows((signal) => api.branches(token, signal));
   const [editing, edit] = useState<BranchDto | null>();
+  const [keyOf, selectKey] = useState<BranchDto>();
   return <div className="workspace"><section className="card workspace">
     <Heading title="Sucursales" action={<button className="btn primary" disabled={editing !== undefined} onClick={() => edit(null)}>Nueva sucursal</button>} />
     <Feedback error={data.error} />
     {!data.value && !data.error && <p role="status">Cargando sucursales…</p>}
     {editing !== undefined && <BranchForm key={editing?.id ?? 'new'} token={token} current={editing} cancel={() => edit(undefined)}
       save={(branch) => { data.setValue((rows) => upsert(rows, branch)); edit(undefined); }} />}
+    {keyOf && <AccessKeyForm key={keyOf.id} token={token} target={{ kind: 'BRANCH', branchId: keyOf.id }} name={keyOf.name} close={() => selectKey(undefined)} />}
     {data.value?.length === 0 && <p className="muted">No hay sucursales registradas.</p>}
     {Boolean(data.value?.length) && <Table columns={['Sucursal', 'Coordenadas', 'Radio', 'Precisión máxima', 'Estado', 'Acciones']}>
       {data.value?.map((row) => <tr key={row.id}>
         <td>{row.name}</td><td>{row.lat.toFixed(6)}, {row.lng.toFixed(6)}</td>
         <td>{row.radiusMeters} m</td><td>{row.maxAccuracyMeters} m</td><td>{row.active ? 'Activa' : 'Inactiva'}</td>
-        <td><button className="btn" disabled={editing !== undefined} onClick={() => edit(row)}>Editar sucursal</button></td>
+        <td><div className="employee-actions">
+          <button className="btn" disabled={editing !== undefined || Boolean(keyOf)} onClick={() => edit(row)}>Editar sucursal</button>
+          {row.active && <button className="btn" disabled={editing !== undefined || Boolean(keyOf)} onClick={() => selectKey(row)}>Clave de la tablet</button>}
+        </div></td>
       </tr>)}
     </Table>}
   </section>
@@ -180,10 +186,11 @@ export function Employees({ token, setup }: { token: string; setup: (section: 'S
   ] as const));
   const [editing, edit] = useState<EmployeeDto | null>();
   const [account, selectAccount] = useState<EmployeeDto>();
+  const [keyOf, selectKey] = useState<EmployeeDto>();
   const [face, selectFace] = useState<EmployeeDto>();
   const [saved, setSaved] = useState<EmployeeDto>();
   const capabilities = useRows((signal) => api.punchCapabilities(signal));
-  const formOpen = editing !== undefined || Boolean(account || face);
+  const formOpen = editing !== undefined || Boolean(account || face || keyOf);
   const [employees, branches, schedules] = data.value ?? [];
   const hasBranch = Boolean(branches?.some((branch) => branch.active));
   const hasSchedule = Boolean(schedules?.length);
@@ -217,6 +224,7 @@ export function Employees({ token, setup }: { token: string; setup: (section: 'S
       }}>Registrar su rostro</button></div>}
     </div>}
     {account && <MobileAccountForm key={account.id} token={token} employee={account} close={() => selectAccount(undefined)} />}
+    {keyOf && <AccessKeyForm key={keyOf.id} token={token} target={{ kind: 'EMPLOYEE', employeeId: keyOf.id }} name={keyOf.name} close={() => selectKey(undefined)} />}
     {face && <FaceEnrollmentForm key={face.id} token={token} employee={face} close={() => selectFace(undefined)} />}
     {employees?.length === 0 && <p className="muted">No hay empleados registrados.</p>}
     {Boolean(employees?.length) && <Table mobileCards columns={['Empleado', 'Sucursal', 'Horario', 'Acciones']}>
@@ -231,6 +239,7 @@ export function Employees({ token, setup }: { token: string; setup: (section: 'S
             <summary>Más acciones</summary>
             <div className="stack">
               <button className="btn" disabled={formOpen} onClick={() => edit(row)}>Editar empleado</button>
+              {row.active && <button className="btn" disabled={formOpen} onClick={() => selectKey(row)}>Clave del teléfono</button>}
               {row.active && <button className="btn" disabled={formOpen} onClick={() => selectAccount(row)}>Acceso móvil</button>}
             </div>
           </details>

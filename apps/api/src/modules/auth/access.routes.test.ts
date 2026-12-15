@@ -60,6 +60,10 @@ describe('claves de acceso de empleados y sucursales', () => {
     expect(anonymous.statusCode).toBe(401);
   });
 
+  it('RH ve el nombre de la empresa que debe escribir el empleado', async () => {
+    expect((await app.inject({ url: '/api/v1/access-info', headers: hr })).json()).toEqual({ empresa: 'test' });
+  });
+
   it('RH genera la clave de un empleado, se muestra una sola vez y se publica en el directorio', async () => {
     const response = await issue({ kind: 'EMPLOYEE', employeeId });
     expect(response.statusCode).toBe(201);
