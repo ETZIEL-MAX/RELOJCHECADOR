@@ -47,7 +47,7 @@ Tener un reloj checador sencillo y confiable: el empleado se identifica con la c
 - [ ] Mejorar el Excel de checadas: fecha y hora de **captura**, zona horaria de la empresa, encabezados claros y tipos y estados en español. Ejemplo: «Entrada», «Salida», «Registrada» o «Revisar ubicación».
 - [ ] Preparar una hoja de asistencia semanal fácil de leer por persona y día, con una leyenda clara. No inventar faltas, horas trabajadas ni pagos cuando falten datos o no se hayan calculado.
 - [ ] Comprobar que lo mostrado en pantalla coincida con el Excel, incluyendo cruces de medianoche, horas de verano donde apliquen, rechazos y registros enviados después de estar sin conexión.
-- [ ] Preparar una salida para **CONTPAQi Nóminas** usando el mecanismo real de importación de la instalación del usuario. Confirmar producto, versión y plantilla o archivo de ejemplo; no suponer que cualquier Excel de asistencia se puede importar.
+- [ ] Preparar una salida para **CONTPAQi Nóminas** usando el mecanismo real de importación de la instalación del usuario. Producto confirmado: CONTPAQi Nóminas; la versión todavía se desconoce. Confirmar versión y plantilla o archivo de ejemplo; no suponer que cualquier Excel de asistencia se puede importar.
 - [ ] Explicar cada campo de la configuración para CONTPAQi con un ejemplo: empleado y su clave en CONTPAQi, periodo, concepto, tipo de movimiento y cantidad o importe según la plantilla real. Mostrar qué datos faltan antes de exportar.
 - [ ] Validar claves y periodos, generar un archivo de prueba sin datos reales y comprobar su importación en una empresa de prueba de CONTPAQi. Mantener separado el Excel legible para personas del archivo específico de importación si el formato de CONTPAQi lo requiere.
 
