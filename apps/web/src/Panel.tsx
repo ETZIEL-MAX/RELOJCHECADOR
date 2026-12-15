@@ -166,6 +166,7 @@ function addDays(date: string, days: number) {
 
 function WeeklyAttendance({ token }: { token: string }) {
   const company = useRows((signal) => api.company(token, signal));
+  const download = useAction();
   const [offset, setOffset] = useState(0);
   if (company.error) return <Feedback error={company.error} />;
   if (!company.value) return <p role="status">Cargando semana…</p>;
@@ -179,7 +180,10 @@ function WeeklyAttendance({ token }: { token: string }) {
       <button className="btn" onClick={() => setOffset((value) => value - 1)}>Semana anterior</button>
       <button className="btn" onClick={() => setOffset(0)} disabled={offset === 0}>Esta semana</button>
       <button className="btn" onClick={() => setOffset((value) => value + 1)}>Semana siguiente</button>
+      <button className="btn primary" disabled={download.pending} onClick={() => void download.run(() => api.download(token, 'checadas', range))}>
+        {download.pending ? 'Preparando Excel…' : 'Descargar esta semana en Excel'}</button>
     </div></div>
+    <Feedback error={download.error} />
     <p className="muted">Del {range.start} al {range.end}. Un día sin checadas no significa necesariamente una falta.</p>
     <WeekDays key={range.start} token={token} range={range} timezone={timezone} />
   </section>;
