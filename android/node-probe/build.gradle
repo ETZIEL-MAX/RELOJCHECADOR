@@ -11,6 +11,22 @@ android {
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
         externalNativeBuild { cmake { arguments "-DRELO_NODE_MOBILE=${nodeHome}", "-DANDROID_STL=c++_shared" } }
     }
-    sourceSets { main { jniLibs.srcDirs = ["${nodeHome}/bin"] } }
+    sourceSets { main {
+        jniLibs.srcDirs = ["${nodeHome}/bin"]
+        assets.srcDirs = [layout.buildDirectory.dir('server-assets').get().asFile]
+    } }
     externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }
 }
+
+// El servidor se arma antes con: node android/node-probe/build-server.mjs
+def serverFiles = layout.buildDirectory.dir('server')
+def packServer = tasks.register('packServer', Zip) {
+    doFirst {
+        if (!serverFiles.get().file('dist/android-server.js').asFile.exists())
+            throw new GradleException('Falta el servidor: ejecuta node android/node-probe/build-server.mjs')
+    }
+    from serverFiles
+    archiveFileName = 'server.zip'
+    destinationDirectory = layout.buildDirectory.dir('server-assets')
+}
+tasks.named('preBuild') { dependsOn packServer }
