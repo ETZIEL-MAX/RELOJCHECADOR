@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { openSetting } from './panel-navigation.js';
 
+/** Semana en curso y anterior (lunes a domingo): con fechas fijas la prueba caducaba. */
+const week = (() => {
+  const today = new Date(`${new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Mexico_City' }).format(new Date())}T12:00:00Z`);
+  const day = (offset: number) => new Date(today.getTime() + (offset - ((today.getUTCDay() + 6) % 7)) * 86_400_000).toISOString().slice(0, 10);
+  return { thisMonday: day(0), thisSunday: day(6), lastMonday: day(-7), lastSunday: day(-1) };
+})();
+
 // Coordenadas semilla de la sucursal Matriz en createInMemoryPlatformDeps / seed.ts
 const MATRIZ_INSIDE = { latitude: 19.43262, longitude: -99.13321, accuracy: 12 };
 const MATRIZ_OUTSIDE = { latitude: 19.45, longitude: -99.133209, accuracy: 15 };
@@ -163,6 +170,7 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
 
     // 4. RH vuelve al panel y aprueba la checada pendiente
     await page.goto('/panel');
+    await page.getByRole('button', { name: 'Checadas', exact: true }).click();
     const luisPunchRow = page.getByRole('row').filter({ hasText: 'Luis' }).first();
     await expect(luisPunchRow).toContainText('En revisión');
     await luisPunchRow.getByRole('button', { name: 'Revisar' }).click();
@@ -182,18 +190,19 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByLabel('Contraseña').fill('Admin#2026');
     await page.getByRole('button', { name: 'Entrar' }).click();
 
-    await page.getByRole('button', { name: 'Incidencias' }).click();
+    await page.getByRole('button', { name: 'Nómina', exact: true }).click();
+    await page.getByRole('button', { name: 'Incidencias', exact: true }).click();
     await page.getByText('Cambiar fechas', { exact: true }).click();
     // Si hay checadas sin revisar en la semana actual (2026-12-07..13), el sistema bloquea el cálculo
-    await page.getByLabel('Desde').fill('2026-12-07');
-    await page.getByLabel('Hasta').fill('2026-12-13');
+    await page.getByLabel('Desde').fill(week.thisMonday);
+    await page.getByLabel('Hasta').fill(week.thisSunday);
     await page.getByRole('button', { name: 'Aplicar fechas' }).click();
     await page.getByRole('button', { name: 'Calcular incidencias' }).click();
     await expect(page.getByRole('alert')).toContainText('Hay checadas pendientes de revisión');
 
     // En la semana previa completa (2026-11-30..2026-12-06) calcula, justifica y previsualiza prenómina
-    await page.getByLabel('Desde').fill('2026-11-30');
-    await page.getByLabel('Hasta').fill('2026-12-06');
+    await page.getByLabel('Desde').fill(week.lastMonday);
+    await page.getByLabel('Hasta').fill(week.lastSunday);
     await page.getByRole('button', { name: 'Aplicar fechas' }).click();
 
     await page.getByRole('button', { name: 'Calcular incidencias' }).click();
@@ -271,6 +280,7 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
 
     // 4. RH abre el Panel → Checadas, filtra a Laura Ventas y visualiza el mapa de ruta del día con sus 2 pines numerados
     await page.goto('/panel');
+    await page.getByRole('button', { name: 'Checadas', exact: true }).click();
     await page.getByLabel('Filtrar empleado').selectOption({ label: '0088 · Laura Ventas' });
     await page.getByRole('button', { name: 'Ver mapa de ruta' }).click();
     await expect(page.getByLabel('Mapa de ruta de checadas')).toBeVisible();

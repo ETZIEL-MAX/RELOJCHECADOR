@@ -205,6 +205,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
   await page.goto('/login');
   await login(page, 'rh@demo.mx');
+  await page.getByRole('button', { name: 'Checadas', exact: true }).click();
 
   // RH consulta la evidencia facial cifrada de la checada en REVIEW y al aprobarla se borra al instante la captura temporal
   const reviewRow = page.getByRole('row').filter({ hasText: 'Inicio de comida / descanso' });

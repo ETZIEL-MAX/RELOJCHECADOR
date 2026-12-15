@@ -1,6 +1,6 @@
 import type {
   BranchDto, CreatePunchRequest, IncidentDto, LoginOutcome, LoginResponse, PayrollPreviewResponse,
-  PayrollRuleSetDto, PayrollRuleSetInput, PeriodRangeQuery, PublicUser, PunchDto,
+  PayrollRuleSetDto, PayrollRuleSetInput, AttendanceReportDto, PeriodRangeQuery, PublicUser, PunchDto,
   CreateBranchInput, UpdateBranchInput, CreateEmployeeInput, EmployeeDto, UpdateEmployeeInput,
   CreateScheduleInput, ScheduleDto, HolidayDto, CompanyProfileDto, CompanySettingsDto, PayFrequency, MobileAccount, IssuedMobileAccount, PayPeriodDto,
   ExternalPayrollTarget, ExportTemplate, ExportTemplateInput, UpdateCompanyProfileInput, UpdateCompanySettingsInput,
@@ -96,6 +96,11 @@ export const api = {
     request<FaceEnrollmentStatus>(`/employees/${encodeURIComponent(id)}/face`, json('PUT', input, token)),
   revokeFace: (token: string, id: string) =>
     send(`/employees/${encodeURIComponent(id)}/face`, { method: 'DELETE', token }),
+  attendance: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
+    request<AttendanceReportDto>(`/reports/attendance?${query(range)}`, { token, signal, cache: 'no-store' }),
+  downloadAttendance: (token: string, range: PeriodRangeQuery, branchId?: string) => downloadFile(token,
+    `/reports/asistencia.xlsx?${query(range)}${branchId ? `&branchId=${encodeURIComponent(branchId)}` : ''}`,
+    `asistencia_${range.start}_${range.end}.xlsx`),
   punches: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
     request<PunchDto[]>(`/punches?${query(range)}`, { token, signal }),
   review: (token: string, id: string, status: 'OK' | 'REJECTED', note: string) =>

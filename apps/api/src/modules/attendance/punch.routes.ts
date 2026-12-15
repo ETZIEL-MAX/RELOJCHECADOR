@@ -992,7 +992,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               result = { ...result, status: face.result.status === 'OK' ? gps.status : 'REJECTED',
                 reason: face.result.status === 'OK' ? gps.reason : face.result.reason,
                 faceScore: face.result.score, livenessScore: face.result.liveness };
-            } else if (biometrics) {
+            } else if (biometrics && !offlineCapturedAt) {
               if (!face) {
                 throw app.httpErrors.conflict('La identidad cambió o aún no está verificada. Inicia otro reto facial');
               }
@@ -1007,7 +1007,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               result = {
                 ...result,
                 status: 'REVIEW',
-                reason: gps.status === 'REVIEW' ? gps.reason : 'BIOMETRY_PENDING',
+                // Sin conexión no hay rostro que comparar: solo llega aquí un empleado con sesión y RH decide.
+                reason: gps.status === 'REVIEW' ? gps.reason : offlineCapturedAt ? 'OFFLINE_SYNC' : 'BIOMETRY_PENDING',
               };
             }
           }

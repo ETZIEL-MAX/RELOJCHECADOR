@@ -11,6 +11,9 @@ import { punchLabels, punchReason, punchStatuses } from './Checador.js';
 import { Feedback, Table, useAction, useRows } from './PanelUi.js';
 import { Branches, CompanyFrequency, Employees, Schedules } from './Organization.js';
 import { PayrollExport, payrollOutputLabels } from './PayrollExport.js';
+import { Calendar } from './Calendar.js';
+import { Dashboard } from './Dashboard.js';
+import { spanRange } from './attendance-ui.js';
 import { FiscalClosePanel, FiscalTables } from './FiscalPayroll.js';
 import { FiscalOutputs } from './BankPayroll.js';
 import { clearPunchSync, listStationPunches, stationDeviceKey } from './offline-punches.js';
@@ -19,12 +22,16 @@ const PunchRouteMap = lazy(() => import('./PunchRouteMap.js'));
 const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 const displayTime = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short' });
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
-const dailySections = ['Semana', 'Checadas', 'Incidencias', 'Prenómina'] as const;
+const mainGroups = [
+  { title: 'Inicio', sections: ['Resumen', 'Checadas'] },
+  { title: 'Calendario', sections: ['Calendario'] },
+  { title: 'Nómina', sections: ['Incidencias', 'Prenómina'] },
+] as const;
 const settingsGroups = [
   { title: 'Empresa y lugares de trabajo', sections: ['Empresa', 'Sucursales', 'Horarios', 'Tablets'] },
   { title: 'Ajustes de nómina', sections: ['Reglas', 'Exportación', 'Tablas fiscales'] },
 ] as const;
-type Section = 'Empleados' | (typeof dailySections)[number] | (typeof settingsGroups)[number]['sections'][number];
+type Section = 'Empleados' | (typeof mainGroups)[number]['sections'][number] | (typeof settingsGroups)[number]['sections'][number];
 const settingsHelp: Partial<Record<Section, string[]>> = {
   Empresa: [
     'Razón social: nombre de la empresa. Ejemplo: Comercial Ejemplo.',
@@ -72,7 +79,7 @@ export function Panel() {
   const capabilities = useRows((signal) => api.punchCapabilities(signal));
   const [params] = useSearchParams();
   const [section, setSection] = useState<Section>(() =>
-    params.get('seccion') === 'tablets' && user && hasRole(user.role, ['HR']) ? 'Tablets' : 'Checadas');
+    params.get('seccion') === 'tablets' && user && hasRole(user.role, ['HR']) ? 'Tablets' : 'Resumen');
   const [showSettings, setShowSettings] = useState(false);
   const [range, setRange] = useState(() => ({ start: today(), end: today() }));
   const [dateError, setDateError] = useState('');
@@ -97,12 +104,23 @@ export function Panel() {
 
   const key = `${user.id}:${revision}`;
   const dateSection = section === 'Checadas' || section === 'Incidencias' || section === 'Prenómina';
+  const open = (next: Section) => {
+    setShowSettings(false);
+    setSection(next);
+  };
   const sectionButton = (item: Section) => (
-    <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => {
-      setShowSettings(false);
-      setSection(item);
-    }}>{item}</button>
+    <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => open(item)}>{item}</button>
   );
+  const group = mainGroups.find((item) => (item.sections as readonly Section[]).includes(section));
+  const groupSections = (group?.sections ?? []).filter((item) => hr || item !== 'Prenómina');
+  const mainButton = ({ title, sections }: (typeof mainGroups)[number]) => (
+    <button key={title} type="button" aria-current={group?.title === title ? 'page' : undefined} onClick={() => open(sections[0])}>{title}</button>
+  );
+  function quickRange(next: PeriodRangeQuery) {
+    setDateError('');
+    setRange(next);
+    setRevision((value) => value + 1);
+  }
   return (
     <main className="page panel-page">
       <header className="bar">
@@ -114,11 +132,14 @@ export function Panel() {
         <Link className="btn" to={capabilities.value?.faceRequired === false ? '/checador' : '/checar'}>Abrir checador</Link>
       </div>
       <nav className="panel-nav" aria-label="Secciones del panel">
+        {mainButton(mainGroups[0])}
+        {mainButton(mainGroups[1])}
         {hr && sectionButton('Empleados')}
-        {dailySections.filter((item) => hr || item !== 'Prenómina').map(sectionButton)}
+        {mainButton(mainGroups[2])}
         {hr && <button className="settings-toggle" type="button" aria-expanded={showSettings} aria-controls="panel-settings"
-          onClick={() => setShowSettings((open) => !open)}>Configuración</button>}
+          onClick={() => setShowSettings((value) => !value)}>Configuración</button>}
       </nav>
+      {groupSections.length > 1 && <nav className="sub-nav" aria-label={group!.title}>{groupSections.map(sectionButton)}</nav>}
       {hr && <nav id="panel-settings" className="panel-settings" hidden={!showSettings} aria-label="Configuración">
         {settingsGroups.map((group) => <section className="stack" key={group.title}>
           <h2>{group.title}</h2>
@@ -128,7 +149,12 @@ export function Panel() {
       {dateSection && (
         <details className="period-disclosure">
           <summary>{range.start === today() && range.end === range.start ? 'Hoy' : `${range.start} a ${range.end}`} <span>Cambiar fechas</span></summary>
-        <form className="card toolbar period" onSubmit={applyRange}>
+        <div className="segmented" role="group" aria-label="Fechas rápidas">
+          <button type="button" onClick={() => quickRange({ start: today(), end: today() })}>Hoy</button>
+          {([['week', 'Esta semana'], ['fortnight', 'Quincena'], ['month', 'Mes']] as const).map(([span, label]) =>
+            <button key={span} type="button" onClick={() => quickRange(spanRange(span, today(), 1))}>{label}</button>)}
+        </div>
+        <form key={`${range.start}:${range.end}`} className="card toolbar period" onSubmit={applyRange}>
           <label>Desde<input name="start" type="date" defaultValue={range.start} required /></label>
           <label>Hasta<input name="end" type="date" defaultValue={range.end} required /></label>
           <button className="btn">Aplicar fechas</button>
@@ -140,7 +166,8 @@ export function Panel() {
         <summary><span className="settings-help-icon" aria-hidden="true">i</span> ¿Qué significa esta configuración?</summary>
         <div>{settingsHelp[section]?.map((item) => <p key={item}>{item}</p>)}</div>
       </details>}
-      {section === 'Semana' && <WeeklyAttendance token={token} />}
+      {section === 'Resumen' && <Dashboard token={token} openPunches={(date) => { quickRange({ start: date, end: date }); open('Checadas'); }} />}
+      {section === 'Calendario' && <Calendar token={token} />}
       {section === 'Checadas' && <Punches key={key} token={token} range={range} />}
       {section === 'Incidencias' && <Incidents key={key} token={token} range={range} hr={Boolean(hr)} />}
       {section === 'Prenómina' && hr && <Payroll key={key} token={token} range={range} openIncidents={() => setSection('Incidencias')} />}
@@ -157,57 +184,6 @@ export function Panel() {
 }
 
 type RangeProps = { token: string; range: PeriodRangeQuery };
-
-function addDays(date: string, days: number) {
-  const value = new Date(`${date}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}
-
-function WeeklyAttendance({ token }: { token: string }) {
-  const company = useRows((signal) => api.company(token, signal));
-  const download = useAction();
-  const [offset, setOffset] = useState(0);
-  if (company.error) return <Feedback error={company.error} />;
-  if (!company.value) return <p role="status">Cargando semana…</p>;
-  const { timezone, weekStartsOn } = company.value;
-  const currentDate = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone }).format(new Date());
-  const weekday = new Date(`${currentDate}T12:00:00Z`).getUTCDay();
-  const start = addDays(currentDate, -((weekday - weekStartsOn + 7) % 7) + offset * 7);
-  const range = { start, end: addDays(start, 6) };
-  return <section className="card workspace">
-    <div className="panel-title"><h2>Asistencia de la semana</h2><div className="toolbar">
-      <button className="btn" onClick={() => setOffset((value) => value - 1)}>Semana anterior</button>
-      <button className="btn" onClick={() => setOffset(0)} disabled={offset === 0}>Esta semana</button>
-      <button className="btn" onClick={() => setOffset((value) => value + 1)}>Semana siguiente</button>
-      <button className="btn primary" disabled={download.pending} onClick={() => void download.run(() => api.download(token, 'checadas', range))}>
-        {download.pending ? 'Preparando Excel…' : 'Descargar esta semana en Excel'}</button>
-    </div></div>
-    <Feedback error={download.error} />
-    <p className="muted">Del {range.start} al {range.end}. Un día sin checadas no significa necesariamente una falta.</p>
-    <WeekDays key={range.start} token={token} range={range} timezone={timezone} />
-  </section>;
-}
-
-function WeekDays({ token, range, timezone }: RangeProps & { timezone: string }) {
-  const data = useRows((signal) => api.punches(token, range, signal));
-  const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone });
-  const timeFormat = new Intl.DateTimeFormat('es-MX', { timeZone: timezone, hour: 'numeric', minute: '2-digit' });
-  const headingFormat = new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });
-  if (data.error) return <Feedback error={data.error} />;
-  if (!data.value) return <p role="status">Cargando checadas…</p>;
-  return <div className="attendance-week">{Array.from({ length: 7 }, (_, index) => {
-    const date = addDays(range.start, index);
-    const punches = data.value!.filter((row) => dayFormat.format(new Date(row.offlineCapturedAt ?? row.at)) === date);
-    return <section className="attendance-day" key={date}>
-      <h3>{headingFormat.format(new Date(`${date}T12:00:00Z`))}</h3>
-      {punches.length === 0 ? <p className="muted">Sin checadas</p> : <ul>{punches.map((row) => <li key={row.id}>
-        <strong>{row.employeeName ?? row.employeeNumber ?? 'Empleado'}</strong><br />
-        {timeFormat.format(new Date(row.offlineCapturedAt ?? row.at))} · {punchLabels[row.type]} · {punchStatuses[row.status]}
-      </li>)}</ul>}
-    </section>;
-  })}</div>;
-}
 
 function Punches({ token, range }: RangeProps) {
   const data = useRows((signal) => api.punches(token, range, signal));
