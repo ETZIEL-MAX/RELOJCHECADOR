@@ -1,0 +1,106 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#06141b}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const N = 1024;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(N, N); renderer.setPixelRatio(1); renderer.autoClear = false;
+document.body.appendChild(renderer.domElement);
+
+// ---- Relieve del rostro (altura z para cada x,y) ----
+const g = (v, s) => Math.exp(-(v * v) / (s * s));
+function relief(x, y) {
+  const inside = 1 - (x / 0.86) ** 2 - (y / 1.2) ** 2;
+  if (inside <= 0) return null;
+  let z = 0.46 * Math.sqrt(inside);
+  z += 0.46 * g(x, 0.11) * Math.max(0, Math.min(1, (y + 0.28) / 0.5)) * (y < 0.30 ? 1 : 0);          // puente de la nariz
+  z += 0.30 * g(x, 0.15) * g(y + 0.24, 0.12);                                                         // punta
+  z += 0.12 * g(Math.abs(x) - 0.18, 0.07) * g(y + 0.28, 0.06);                                        // aletas
+  z += 0.16 * g(y - 0.38, 0.07) * (Math.abs(x) < 0.62 ? 1 : 0);                                       // cejas
+  z -= 0.22 * g((Math.abs(x) - 0.33) / 0.18, 1) * g((y - 0.26) / 0.09, 1);                            // cuencas
+  z += 0.08 * g((Math.abs(x) - 0.33) / 0.10, 1) * g((y - 0.24) / 0.05, 1);                            // ojos
+  z += 0.16 * g(y + 0.56, 0.07) * g(x, 0.25);                                                          // labios
+  z -= 0.10 * g(y + 0.66, 0.03) * g(x, 0.27);                                                         // boca
+  z += 0.13 * g(y + 0.98, 0.16) * g(x, 0.27);                                                          // barbilla
+  z += 0.12 * g((Math.abs(x) - 0.52) / 0.17, 1) * g((y + 0.05) / 0.19, 1);                            // pómulos
+  return z;
+}
+
+// ---- Malla y puntos ----
+const COLS = 56, ROWS = 76;
+const pts = [], idx = new Map(), tris = [];
+for (let j = 0; j <= ROWS; j++) for (let i = 0; i <= COLS; i++) {
+  const x = -0.9 + 1.8 * i / COLS, y = -1.25 + 2.5 * j / ROWS, z = relief(x, y);
+  if (z !== null) { idx.set(j * (COLS + 1) + i, pts.length); pts.push([x, y, z]); }
+}
+for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+  const a = idx.get(j * (COLS + 1) + i), b = idx.get(j * (COLS + 1) + i + 1), c = idx.get((j + 1) * (COLS + 1) + i), d = idx.get((j + 1) * (COLS + 1) + i + 1);
+  if (a !== undefined && b !== undefined && c !== undefined) tris.push(a, c, b);
+  if (b !== undefined && c !== undefined && d !== undefined) tris.push(b, c, d);
+}
+const pos = new Float32Array(pts.length * 3); pts.forEach((p, k) => pos.set(p, k * 3));
+const face = new THREE.Group();
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(tris);
+geo.computeVertexNormals();
+// cuerpo oscuro con sombreado para dar volumen
+face.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x2a8a9a, roughness: 0.45, metalness: 0.1, transparent: true, opacity: 1, flatShading: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
+// rejilla del escaneo
+face.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x3fe0cf, wireframe: true, transparent: true, opacity: 0.28 })));
+// puntos brillantes, más intensos cerca de la línea de escaneo
+const SCAN_Y = 0.10;
+const colors = new Float32Array(pts.length * 3);
+
+const teal = new THREE.Color(0x56f0dc), orange = new THREE.Color(0xff8a2a);
+pts.forEach((p, k) => {
+  const d = Math.abs(p[1] - SCAN_Y);
+  const t = Math.max(0, 1 - d / 0.14);
+  const c = teal.clone().lerp(orange, Math.pow(t, 1.5)).multiplyScalar(0.55 + 0.9 * t);
+  colors.set([c.r, c.g, c.b], k * 3);
+});
+const cv = document.createElement('canvas'); cv.width = cv.height = 32; const cx = cv.getContext('2d');
+const grd = cx.createRadialGradient(16, 16, 0, 16, 16, 16); grd.addColorStop(0, '#fff'); grd.addColorStop(0.45, '#fff'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+cx.fillStyle = grd; cx.fillRect(0, 0, 32, 32); const dot = new THREE.CanvasTexture(cv);
+const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); pg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+face.add(new THREE.Points(pg, new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 1, map: dot, alphaTest: 0.2, depthWrite: false })));
+// línea de escaneo (contorno del rostro a la altura SCAN_Y), gruesa y naranja
+const scan = [];
+for (let i = 0; i <= 400; i++) { const x = -0.95 + 1.9 * i / 400, z = relief(x, SCAN_Y); if (z !== null) scan.push(new THREE.Vector3(x, SCAN_Y, z + 0.01)); }
+const scanLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(scan), new THREE.LineBasicMaterial({ color: 0xffa14a }));
+face.add(scanLine);
+// plano de luz del escaneo
+const band = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 0.06), new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+band.position.set(0, SCAN_Y, 0.55); face.add(band);
+
+face.rotation.set(-0.05, 0.42, 0.0);
+face.position.set(-0.02, 0.02, 0);
+const scene = new THREE.Scene();
+scene.add(face);
+scene.add(new THREE.AmbientLight(0x6fb7c4, 0.9));
+const key = new THREE.DirectionalLight(0xffffff, 3.2); key.position.set(-3, 2.5, 3); scene.add(key);
+const rim = new THREE.DirectionalLight(0xff8a2a, 2.0); rim.position.set(3, -1, 2); scene.add(rim);
+const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 50); camera.position.set(0, 0, 10.6); camera.lookAt(0, 0, 0);
+
+// ---- Fondo y marcos de enfoque (2D) ----
+const bg = new THREE.Scene(); const bgCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const bgMat = new THREE.ShaderMaterial({
+  uniforms: {}, depthTest: false,
+  vertexShader: 'varying vec2 u; void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: `varying vec2 u; float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+    void main(){ vec2 c=u-vec2(.55,.62); float d=length(c);
+      vec3 col=mix(vec3(.05,.20,.25),vec3(.012,.04,.06),smoothstep(0.,.85,d));
+      col+=vec3(.9,.38,.08)*.16*smoothstep(.75,0.,length(u-vec2(.05,.05)));
+      col+=(h(gl_FragCoord.xy)-.5)*.02; gl_FragColor=vec4(col,1.);}`,
+});
+bg.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bgMat));
+const hud = new THREE.Scene(); const hudCam = new THREE.OrthographicCamera(0, N, N, 0, -1, 1);
+const L = 74, m = 272, t = 12, mat = new THREE.MeshBasicMaterial({ color: 0xff8a2a });
+function bar(x, y, w, h) { const b = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); b.position.set(x + w / 2, y + h / 2, 0); hud.add(b); }
+for (const [cx, cy, sx, sy] of [[m, m, 1, 1], [N - m, m, -1, 1], [m, N - m, 1, -1], [N - m, N - m, -1, -1]]) {
+  bar(sx > 0 ? cx : cx - L, sy > 0 ? cy : cy - t, L, t);
+  bar(sx > 0 ? cx : cx - t, sy > 0 ? cy : cy - L, t, L);
+}
+renderer.clear(); renderer.render(bg, bgCam); renderer.clearDepth(); renderer.render(scene, camera); renderer.clearDepth(); renderer.render(hud, hudCam);
+window.done = true;
+</script>

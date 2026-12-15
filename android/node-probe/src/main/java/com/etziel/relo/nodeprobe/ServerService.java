@@ -50,20 +50,24 @@ public final class ServerService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        // Android mata la app si startForegroundService() no llega a startForeground(): se avisa SIEMPRE primero,
+        // también cuando todavía no hay empresa registrada y enseguida el servicio se detiene solo.
+        showNotification();
         Enrollment registered = Enrollment.load(this);
         if (registered == null || !"servidor".equals(registered.rol)) {
             // Sin registro no hay servidor que levantar: sin esto Android lo reinicia en bucle y mata la pantalla de registro.
             cancelHeartbeat();
+            stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             return START_NOT_STICKY;
         }
         if (!new File(getFilesDir(), RH_READY_FILE).isFile() && !new File(getFilesDir(), PENDING_ADMIN_FILE).isFile()) {
             // Todavía no se crea la cuenta de RH: no hay nada que encender.
             cancelHeartbeat();
+            stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             return START_NOT_STICKY;
         }
-        showNotification();
         if (!started) {
             started = true;
             holdLocks();
