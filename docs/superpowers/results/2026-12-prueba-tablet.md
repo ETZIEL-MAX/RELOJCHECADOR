@@ -15,6 +15,7 @@
 | Cortar la conexión a media tanda y reenviar | Sin duplicados ni faltantes | **Pasa.** 162 confirmadas antes del corte; al reenviar, 172 repetidas y 328 nuevas |
 | Reiniciar sin abrir la app | < 3 min | **Pasa.** 138 s tras un reinicio; 102 s tras un apagado forzado |
 | Apagado forzado a media tanda | `integrity_check` ok y ninguna confirmada perdida | **Pasa.** 256 confirmadas, ninguna falta; 1,256 checadas sin repetir |
+| Android mata el proceso | Vuelve solo | **Pasa.** Proceso nuevo y respondiendo en 19 s (`kill -9`) |
 | Prenómina Excel, 100 empleados | < 30 s | **Pasa.** 0.2 s; el archivo está íntegro |
 | Cierre fiscal y recibo PDF | < 30 s | **Pasa.** Cierre 0.3 s, PDF 0.1 s, nómina Excel 0.1 s |
 | Abrir la base en la PC | Mismos datos | **Pasa.** Inicio de sesión y 100 empleados |
@@ -23,6 +24,10 @@
 Los tiempos son del emulador en una PC; en una tablet serán mayores. Las cuotas y exenciones fiscales usadas fueron inventadas para generar documentos.
 
 **Consumo:** 225 MB de memoria, 186 MB instalados del servidor y 4 MB de base. El APK de prueba pesa 380 MB porque lleva Node para tres procesadores; para el producto debe quedar en uno.
+
+## Fallo encontrado y corregido
+
+Al aplicar migraciones sin la herramienta de Prisma, rehacer una tabla borraba las filas que dependían de ella. Las cuatro migraciones actuales no rehacen tablas, así que no se perdió nada. Quedó corregido y con prueba (`sqlite-migrate.test.ts`).
 
 ## Qué falta antes de usar datos reales
 
