@@ -13,9 +13,29 @@ import {
 
 const messageFor = (error: unknown) => error instanceof Error ? error.message : 'No se pudo completar la checada.';
 
+const ownPhoneKey = 'relo.ownPhone';
+
+/** Hora y fecha grandes: lo primero que se ve y confirma que el equipo tiene la hora correcta. */
+function Clock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <div className="station-clock" aria-hidden="true">
+    <strong>{now.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</strong>
+    <span>{now.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+  </div>;
+}
+
 export function FaceStation() {
   const [token, setToken] = useState(() => localStorage.getItem(deviceKey) ?? sessionStorage.getItem(deviceKey) ?? '');
-  const [mobile, setMobile] = useState(false);
+  // «Es mi teléfono» se recuerda: la próxima vez se abre directo en el botón de checar.
+  const [mobile, setMobileState] = useState(() => localStorage.getItem(ownPhoneKey) === '1');
+  const setMobile = (value: boolean) => {
+    setMobileState(value);
+    if (value) localStorage.setItem(ownPhoneKey, '1'); else localStorage.removeItem(ownPhoneKey);
+  };
   const [pending, setPending] = useState(0);
   const [busy, setBusy] = useState(false);
   const [capture, setCapture] = useState<GeolocationCoordinates>();
@@ -86,7 +106,7 @@ export function FaceStation() {
 
   useEffect(() => {
     if (!result && !error) return;
-    const timer = window.setTimeout(() => { setResult(undefined); setError(''); }, 8_000);
+    const timer = window.setTimeout(() => { setResult(undefined); setError(''); }, result?.status === 'OK' ? 5_000 : 8_000);
     return () => window.clearTimeout(timer);
   }, [result, error]);
 
@@ -144,6 +164,7 @@ export function FaceStation() {
     <div className="station-wrap">
       <section className="card station-card stack">
         <h1>Checar con cámara</h1>
+        <Clock />
         {!token && !mobile ? <div className="stack"><button type="button" className="btn primary" onClick={() => setMobile(true)}>Usar mi teléfono</button>
           <details><summary>Vincular equipo fijo de la sucursal</summary><form className="stack" onSubmit={(event) => void pair(event)}>
           <p>RH vincula este equipo una sola vez con el código del dispositivo.</p>
@@ -154,12 +175,14 @@ export function FaceStation() {
         </form></details></div> : <button type="button" className="btn primary check-button" disabled={busy} onClick={() => void start()}>
             {busy ? 'Preparando checada…' : 'Abrir cámara'}
           </button>}
-        {mobile && !token && <button type="button" className="text-button" onClick={() => setMobile(false)}>Volver</button>}
-        {result && <div className={`feedback status-${result.status.toLowerCase()}`} role="status">
+        {mobile && !token && <button type="button" className="text-button" onClick={() => setMobile(false)}>Este no es mi teléfono</button>}
+        {result && <div className={`result-screen status-${result.status.toLowerCase()}`} role="status">
+          <span className="result-mark" aria-hidden="true">{result.status === 'OK' ? '✓' : result.status === 'REVIEW' ? '!' : '✕'}</span>
           <strong>{result.status === 'OK' ? 'Checada registrada' : result.status === 'REVIEW' ? 'Checada recibida para revisión' : 'Checada rechazada'}</strong>
           <span>{punchLabels[result.type]} · {new Date(result.offlineCapturedAt ?? result.at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
             {result.reason === 'FACE_MATCH_UNCERTAIN' ? ' · Identidad por confirmar' : result.employeeName ? ` · ${result.employeeName}` : ''}</span>
           {result.reason && <span>{punchReason(result.reason)}</span>}
+          <button type="button" className="btn" onClick={() => setResult(undefined)}>Listo</button>
         </div>}
         {pending > 0 && <p className="feedback status-review" role="status">
           Checadas guardadas en este dispositivo: {pending}. Se enviarán al recuperar la conexión.
@@ -186,6 +209,7 @@ export function FaceStation() {
               sessionStorage.removeItem(deviceKey);
               void clearPunchSync('station').catch(() => undefined);
               setToken('');
+              setMobile(false);
               setResult(undefined);
               setError('');
             }}>Desvincular dispositivo</button>

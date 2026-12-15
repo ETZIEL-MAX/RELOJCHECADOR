@@ -99,7 +99,8 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
 
   await context.setGeolocation(outside);
   await page.goto('/checar');
-  await page.getByRole('button', { name: 'Usar mi teléfono' }).click();
+  // Ya se eligió «Usar mi teléfono» en la visita anterior: se recuerda y abre directo.
+  await expect(page.getByRole('button', { name: 'Usar mi teléfono' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Abrir cámara' }).click();
   await expect(page.getByRole('status')).toContainText('validar la ubicación', { timeout: 15_000 });
   await context.setGeolocation(inside);
