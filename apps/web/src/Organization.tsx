@@ -324,7 +324,7 @@ export function CompanyFrequency({ token }: { token: string }) {
           data.setValue(await api.saveOptionalModules(token, {
             fieldVisits: form.has('fieldVisits'),
             offlineQueue: form.has('offlineQueue'),
-            fakeGpsHeuristics: form.has('fakeGpsHeuristics'),
+            fakeGpsHeuristics: true,
             flexibleSchedules: form.has('flexibleSchedules'),
           }));
           action.setMessage('Opciones de campo guardadas.');
@@ -333,10 +333,25 @@ export function CompanyFrequency({ token }: { token: string }) {
         <div className="form-grid">
           <label className="check-label"><input type="checkbox" name="fieldVisits" defaultChecked={modules?.fieldVisits} />Visitas a clientes (vendedores)</label>
           <label className="check-label"><input type="checkbox" name="offlineQueue" defaultChecked={modules?.offlineQueue} />Cola sin conexión (Offline PWA)</label>
-          <label className="check-label"><input type="checkbox" name="fakeGpsHeuristics" defaultChecked={modules?.fakeGpsHeuristics ?? true} />Detección anti-Fake GPS</label>
+          <p className="check-label"><strong>Detección anti-Fake GPS:</strong> siempre activa</p>
           <label className="check-label"><input type="checkbox" name="flexibleSchedules" defaultChecked={modules?.flexibleSchedules} />Horarios flexibles</label>
         </div>
         <div><button className="btn" disabled={action.pending}>Guardar opciones</button></div>
+        <details className="form-disclosure">
+          <summary>¿Para qué sirve cada opción? Ejemplos de uso</summary>
+          <dl className="option-help">
+            <dt>Visitas a clientes</dt>
+            <dd>Para quien trabaja fuera de la sucursal. Un técnico llega a una tienda, pulsa «Inicio de visita» y al terminar «Fin de visita». RH ve cuánto estuvo en cada cliente y que de verdad estuvo ahí, porque se compara su ubicación con la del cliente (los registras en Sucursales &gt; Clientes / puntos de visita).</dd>
+            <dt>Mapa de ruta</dt>
+            <dd>En Checadas, el mapa dibuja el recorrido del día: dónde checó entrada, comida, cada visita y salida, en orden. Sirve para revisar la jornada de un vendedor en campo o aclarar una checada dudosa. Ejemplo: Luis checó entrada en la bodega, visitó tres tiendas y salió en la última; el mapa muestra los cuatro puntos y la hora de cada uno.</dd>
+            <dt>Cola sin conexión</dt>
+            <dd>Si no hay señal o internet, la checada se guarda en el teléfono y se envía sola cuando vuelva la conexión, sin duplicarse. Ejemplo: en una bodega sin señal, el empleado checa y la checada llega a RH al salir.</dd>
+            <dt>Anti-Fake GPS (siempre activa)</dt>
+            <dd>Detecta ubicaciones falsas: saltos imposibles entre dos checadas, precisión sospechosa o la misma coordenada exacta una y otra vez. La checada sospechosa no se rechaza: pasa a revisión de RH.</dd>
+            <dt>Horarios flexibles</dt>
+            <dd>Para quien no tiene una hora fija. En vez de «entra a las 9:00», se cuenta que cumpla sus horas del día. Ejemplo: un repartidor que puede entrar entre 7:00 y 10:00.</dd>
+          </dl>
+        </details>
       </form>
     </div>}
     <Feedback error={action.error || data.error || profile.error} message={action.message} />

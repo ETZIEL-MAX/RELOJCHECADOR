@@ -160,7 +160,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       clientSite && clientSite.lat !== null && clientSite.lng !== null
         ? { lat: clientSite.lat.toNumber(), lng: clientSite.lng.toNumber(), radiusMeters: clientSite.radiusMeters }
         : null;
-    return { effectiveWorkMode, allowedBranches, fakeGpsHeuristics: modules.fakeGpsHeuristics, targetSite, clientSite,
+    // La detección anti-Fake GPS ya no es opcional: siempre se aplica.
+    return { effectiveWorkMode, allowedBranches, fakeGpsHeuristics: true, targetSite, clientSite,
       offlineQueue: modules.offlineQueue };
   }
 
@@ -319,7 +320,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
   /** En el celular de cada persona, si la empresa publicó su reglamento hay que aceptarlo antes de checar. */
   async function requireRulesAccepted(req: FastifyRequest, employee: { companyId: string; id: string }) {
     if (req.headers['x-device-token'] !== undefined || req.headers['x-mobile-station'] === '1') return;
-    const rules = await db.companyRules.findUnique({ where: { companyId: employee.companyId }, select: { version: true } });
+    const rules = await db.companyRules?.findUnique?.({ where: { companyId: employee.companyId }, select: { version: true } });
     if (!rules) return;
     const accepted = await db.rulesAcceptance.findUnique({
       where: { companyId_employeeId: { companyId: employee.companyId, employeeId: employee.id } }, select: { version: true },

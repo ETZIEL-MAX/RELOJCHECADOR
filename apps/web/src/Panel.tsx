@@ -39,7 +39,7 @@ const settingsHelp: Partial<Record<Section, string[]>> = {
     'RFC: clave fiscal de la empresa, si la tienes. Zona horaria: la hora usada para las checadas; por ejemplo, Ciudad de México.',
     'Estado (ISN): estado donde se aplica el impuesto sobre nómina. Inicio de semana: día con el que comienzan los periodos semanales.',
     'Periodicidad predeterminada: cada cuánto se paga, por ejemplo semanal o quincenal.',
-    'Visitas: permite registrar visitas a clientes. Cola sin conexión: guarda checadas para enviarlas después. Detección GPS: envía señales sospechosas a revisión. Horarios flexibles: habilita las opciones de turno flexible.',
+    'Visitas: permite registrar visitas a clientes. Cola sin conexión: guarda checadas para enviarlas después. Detección GPS (siempre activa): envía señales sospechosas a revisión. Mapa de ruta: en Checadas, dibuja por dónde checó la persona durante el día. Horarios flexibles: habilita las opciones de turno flexible.',
   ],
   Sucursales: [
     'Sucursal: lugar de trabajo, por ejemplo Sucursal Centro. El nombre identifica el lugar en el panel.',
@@ -262,7 +262,8 @@ function Punches({ token, range }: RangeProps) {
       </form>}
       {mapOpen && (
         <div className="stack inline-form">
-          <h3>Ruta de checadas ({locatedRows.length} con ubicación)</h3>
+          <h3>Mapa de ruta ({locatedRows.length} checadas con ubicación)</h3>
+          <p className="muted">Muestra en orden por dónde checó la persona: entrada, comida, visitas y salida. Útil para vendedores en campo y para aclarar una checada dudosa.</p>
           {locatedRows.length === 0 ? (
             <p className="muted">Las checadas seleccionadas no conservan coordenadas GPS exactas.</p>
           ) : (

@@ -297,6 +297,6 @@ test.describe('RELOchecador E2E: empleados, geolocalización y prenómina', () =
     await page.getByLabel('Filtrar empleado').selectOption({ label: '0088 · Laura Ventas' });
     await page.getByRole('button', { name: 'Ver mapa de ruta' }).click();
     await expect(page.getByLabel('Mapa de ruta de checadas')).toBeVisible();
-    await expect(page.getByText('Ruta de checadas (2 con ubicación)')).toBeVisible();
+    await expect(page.getByText('Mapa de ruta (2 checadas con ubicación)')).toBeVisible();
   });
 });

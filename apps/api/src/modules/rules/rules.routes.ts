@@ -21,7 +21,8 @@ export const rulesRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (a
     schema: { response: { 200: RulesSchema.nullable() } },
   }, async (req, reply) => {
     const { companyId, sub } = req.user;
-    const rules = await db.companyRules.findUnique({ where: { companyId }, select: { version: true, text: true, updatedAt: true, pdf: true } });
+    // El servidor de pruebas en memoria no trae esta tabla: ahí simplemente no hay reglamento.
+    const rules = await db.companyRules?.findUnique?.({ where: { companyId }, select: { version: true, text: true, updatedAt: true, pdf: true } });
     if (!rules) return reply.header('Cache-Control', 'no-store').send(null);
     const employeeId = await sessionEmployeeId(sub, companyId);
     const acceptance = employeeId

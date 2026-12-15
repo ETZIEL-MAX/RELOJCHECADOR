@@ -35,8 +35,10 @@ import java.util.zip.ZipInputStream;
 /** Mantiene el servidor encendido en primer plano. Prueba con datos ficticios. */
 public final class ServerService extends Service {
     static { System.loadLibrary("node"); System.loadLibrary("relo_probe"); }
-    static final String ADMIN_EMAIL = "admin@prueba.mx";
-    static final String PASSWORD_FILE = "admin-password.txt";
+    /** Cuenta de RH que escribió la persona al registrar la tablet; el servidor la lee una vez y la borra. */
+    static final String PENDING_ADMIN_FILE = "pending-admin.json";
+    /** El servidor deja aquí el correo del administrador cuando ya existe la cuenta. */
+    static final String RH_READY_FILE = "rh-account.txt";
     static final int PORT = 8443;
     static final String FINGERPRINT_PATH = "data/tls/fingerprint.txt";
     private static boolean started;
@@ -51,6 +53,12 @@ public final class ServerService extends Service {
         Enrollment registered = Enrollment.load(this);
         if (registered == null || !"servidor".equals(registered.rol)) {
             // Sin registro no hay servidor que levantar: sin esto Android lo reinicia en bucle y mata la pantalla de registro.
+            cancelHeartbeat();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!new File(getFilesDir(), RH_READY_FILE).isFile() && !new File(getFilesDir(), PENDING_ADMIN_FILE).isFile()) {
+            // Todavía no se crea la cuenta de RH: no hay nada que encender.
             cancelHeartbeat();
             stopSelf();
             return START_NOT_STICKY;
@@ -131,7 +139,7 @@ public final class ServerService extends Service {
         manager.createNotificationChannel(new NotificationChannel("server", "Servidor", NotificationManager.IMPORTANCE_LOW));
         Notification notification = new Notification.Builder(this, "server")
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setContentTitle("RELO: servidor de la tablet encendido")
+            .setContentTitle("Nóminas RELO: servidor encendido")
             .setOngoing(true)
             .build();
         // specialUse: el tipo dataSync se corta a las 6 horas desde Android 15.
@@ -202,16 +210,16 @@ public final class ServerService extends Service {
         SharedPreferences secrets = getSharedPreferences("server-secrets", MODE_PRIVATE);
         String jwt = secret(secrets, "jwt", 48);
         String biometric = secret(secrets, "biometric", 32);
-        String password = secret(secrets, "admin", 18);
         Enrollment company = Enrollment.load(this);
         if (company == null) throw new IOException("Esta tablet aún no está registrada como servidor de una empresa");
         DirectoryApi directory = new DirectoryApi(this);
-        write(new File(getFilesDir(), PASSWORD_FILE), password);
         String[][] environment = {
             {"NODE_ENV", "production"}, {"HOST", "0.0.0.0"}, {"PORT", Integer.toString(PORT)}, {"LOG_LEVEL", "info"},
             {"DATABASE_URL", "file:" + new File(data, "relo.sqlite").getAbsolutePath()},
             {"JWT_SECRET", jwt}, {"BIOMETRIC_KEY", biometric},
-            {"SEED_COMPANY_NAME", company.nombreEmpresa}, {"SEED_ADMIN_EMAIL", ADMIN_EMAIL}, {"SEED_ADMIN_PASSWORD", password},
+            {"SEED_COMPANY_NAME", company.nombreEmpresa},
+            {"PENDING_ADMIN_FILE", new File(getFilesDir(), PENDING_ADMIN_FILE).getAbsolutePath()},
+            {"RH_READY_FILE", new File(getFilesDir(), RH_READY_FILE).getAbsolutePath()},
             {"TMPDIR", getCacheDir().getAbsolutePath()}, {"HOME", getFilesDir().getAbsolutePath()},
             {"DIRECTORY_COMPANY", company.empresa}, {"DIRECTORY_URL", directory.url()},
             {"DIRECTORY_FINGERPRINT", directory.fingerprint()}, {"DIRECTORY_TOKEN", company.deviceToken},

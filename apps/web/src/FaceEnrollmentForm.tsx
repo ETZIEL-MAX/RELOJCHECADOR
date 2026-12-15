@@ -56,7 +56,7 @@ export function FaceEnrollmentForm({ token, employee, close }: { token: string; 
     {data.value === undefined && !data.error && <p role="status">Consultando registro facial…</p>}
     {data.value === null && <p>Sin registro facial.</p>}
     {data.value && <p>Registro activo desde {new Date(data.value.enrolledAt).toLocaleDateString('es-MX')}..</p>}
-    {capturing ? <FaceCapture onComplete={enroll} onCancel={() => setCapturing(false)} /> :
+    {capturing ? <FaceCapture auto onComplete={enroll} onCancel={() => setCapturing(false)} /> :
       data.value !== undefined && employee.active && !revoking && <form className="stack" onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);

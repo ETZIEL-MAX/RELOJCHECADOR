@@ -14,6 +14,7 @@ const guides = {
   TURN_RIGHT: { arrow: '↷', side: 'right', text: 'Voltea a la derecha, mira de frente' },
 } as const;
 export type FaceGuide = keyof typeof guides;
+export const guideText = (guide: FaceGuide) => guides[guide].text;
 
 /** Pregunta al servidor hacia dónde mover el rostro. Devuelve undefined si no hay respuesta. */
 export async function readGuide(video: HTMLVideoElement, signal: AbortSignal): Promise<FaceGuide | undefined> {
@@ -40,12 +41,13 @@ export async function readGuide(video: HTMLVideoElement, signal: AbortSignal): P
 }
 
 /** Vista de cámara con el óvalo donde va el rostro y la flecha de hacia dónde moverse. */
-export function FaceFrame({ guide, children }: { guide: FaceGuide | undefined; children: ReactNode }) {
+export function FaceFrame({ guide, children, done = false, flash = false }: { guide: FaceGuide | undefined; children: ReactNode; done?: boolean; flash?: boolean }) {
   const current = guides[guide ?? 'NONE'];
-  return <div className={`face-frame${guide === 'OK' ? ' aligned' : ''}`}>
+  return <div className={`face-frame${guide === 'OK' ? ' aligned' : ''}${done ? ' done' : ''}${flash ? ' flash' : ''}`}>
     {children}
     <span className="face-oval" aria-hidden="true" />
     {current.arrow && <span className={`face-arrow ${current.side}`} aria-hidden="true">{current.arrow}</span>}
-    <strong className="face-hint" aria-live="polite">{current.text}</strong>
+    {done && <span className="face-done" aria-hidden="true">✓</span>}
+    <strong className="face-hint" aria-live="polite">{done ? 'Listo, rostro leído' : current.text}</strong>
   </div>;
 }

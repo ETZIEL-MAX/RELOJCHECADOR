@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { FaceFrame, readGuide, type FaceGuide } from './face-guide.js';
+import { FaceFrame, guideText, readGuide, type FaceGuide } from './face-guide.js';
+import { setVoiceMuted, signal, speak, voiceMuted } from './feedback.js';
 
-// Con `auto` toma tres fotos de frente por sí sola; sin `auto`, una sola foto al pulsar el botón.
-export function FaceCapture({ onComplete, onCancel, auto = false }: {
+// Por defecto toma las fotos por sí sola, guiando con flechas, texto y voz. Con `auto={false}` hay botón manual.
+export function FaceCapture({ onComplete, onCancel, auto = true }: {
   onComplete: (frames: [string, string, string]) => void; onCancel: () => void; auto?: boolean;
 }) {
   const preview = useRef<HTMLVideoElement>(null);
@@ -13,6 +14,9 @@ export function FaceCapture({ onComplete, onCancel, auto = false }: {
   const [error, setError] = useState('');
   const [guide, setGuide] = useState<FaceGuide>();
   const [aligned, setAligned] = useState(false);
+  const [flash, setFlash] = useState(false);
+  const [done, setDone] = useState(false);
+  const [muted, setMuted] = useState(voiceMuted);
 
   useEffect(() => {
     let active = true;
@@ -68,13 +72,21 @@ export function FaceCapture({ onComplete, onCancel, auto = false }: {
     }
     setError('');
     frames.current.push(jpeg);
+    setFlash(true);
+    window.setTimeout(() => setFlash(false), 220);
     const [first, second, third] = frames.current;
     if (first && (!auto || (second && third))) {
+      // Aviso de que la captura salió bien antes de enviarla: marco verde, sonido, vibración y voz.
+      signal('face-ok');
+      speak('Listo, rostro leído');
       setReady(false);
+      setDone(true);
       stream.current?.getTracks().forEach((track) => track.stop());
       frames.current = [];
-      onComplete([first, second ?? first, third ?? first]);
+      const photos: [string, string, string] = [first, second ?? first, third ?? first];
+      window.setTimeout(() => onComplete(photos), 700);
     } else {
+      signal('frame');
       setStep(frames.current.length);
     }
   }
@@ -89,7 +101,8 @@ export function FaceCapture({ onComplete, onCancel, auto = false }: {
       const next = preview.current ? await readGuide(preview.current, controller.signal) : undefined;
       if (controller.signal.aborted) return;
       setGuide(next);
-      if (!next || next === 'OK' || ++tries >= 8) setAligned(true);
+      if (next) speak(guideText(next));
+      if (!next || next === 'OK' || ++tries >= 20) setAligned(true);
       else timer = window.setTimeout(() => void look(), 600);
     }
     timer = window.setTimeout(() => void look(), 800);
@@ -105,13 +118,14 @@ export function FaceCapture({ onComplete, onCancel, auto = false }: {
   return <section className="stack face-capture" aria-label="Captura facial">
     <div className="camera-guide" role="status">
       {auto && <span>Foto {step + 1} de 3</span>}
-      <strong>{auto ? 'Mira de frente y no te muevas' : 'Mira de frente a la cámara'}</strong>
+      <strong>{done ? 'Rostro leído ✓' : auto ? 'Mira de frente y no te muevas' : 'Mira de frente a la cámara'}</strong>
     </div>
-    <FaceFrame guide={guide}><video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" /></FaceFrame>
-    {!ready && !error && <p role="status">Abriendo cámara…</p>}
+    <FaceFrame guide={done ? 'OK' : guide} done={done} flash={flash}><video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" /></FaceFrame>
+    {!ready && !error && !done && <p role="status">Abriendo cámara…</p>}
     {error && <p className="error feedback" role="alert">{error}</p>}
     <div className="toolbar">
       {!auto && <button type="button" className="btn primary" disabled={!ready} onClick={capture}>Capturar foto</button>}
+      <button type="button" className="btn" onClick={() => { setVoiceMuted(!muted); setMuted(!muted); }}>{muted ? 'Activar voz' : 'Silenciar voz'}</button>
       <button type="button" className="btn" onClick={onCancel}>Cancelar captura</button>
     </div>
   </section>;

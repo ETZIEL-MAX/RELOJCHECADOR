@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { configureSqlite, createPrisma } from './db.js';
-import { ensureCompany } from './first-company.js';
+import { writeFileSync } from 'node:fs';
+import { adminEmail, ensureCompany, takePendingAdmin } from './first-company.js';
 import { createDirectoryClient } from './directory-client.js';
 import { startDirectorySync } from './directory-sync.js';
 import { HumanFaceAnalyzer } from './modules/biometrics/human-analyzer.js';
@@ -26,11 +27,16 @@ const applied = migrate(sqlitePath(config.DATABASE_URL), migrations);
 
 const prisma = createPrisma(config.DATABASE_URL);
 await configureSqlite(prisma);
+// La cuenta de RH la escribe la persona al registrar la tablet (correo y contraseña propios).
+const pending = process.env.PENDING_ADMIN_FILE ? takePendingAdmin(process.env.PENDING_ADMIN_FILE) : null;
 await ensureCompany(prisma, {
   name: process.env.SEED_COMPANY_NAME?.trim() || 'Mi empresa',
-  email: process.env.SEED_ADMIN_EMAIL ?? '',
-  password: process.env.SEED_ADMIN_PASSWORD ?? '',
+  email: pending?.email ?? process.env.SEED_ADMIN_EMAIL ?? '',
+  password: pending?.password ?? process.env.SEED_ADMIN_PASSWORD ?? '',
 });
+// La app lee este archivo para mostrar con qué correo entra RH (la contraseña nunca se guarda en claro).
+const rhEmail = await adminEmail(prisma);
+if (process.env.RH_READY_FILE && rhEmail) writeFileSync(process.env.RH_READY_FILE, rhEmail);
 
 // Los teléfonos reconocen a la tablet por la huella de este certificado (la app la anuncia en la red).
 const tls = loadOrCreateTls(join(dirname(sqlitePath(config.DATABASE_URL)), 'tls'), ['localhost', '127.0.0.1']);

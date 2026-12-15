@@ -221,3 +221,14 @@ td .btn { padding: .55rem .7rem; white-space: nowrap; }
 .access-key { font-family: ui-monospace, Consolas, monospace; font-size: 1.6rem; letter-spacing: 0.08em; text-align: center; }
 
 .rules-text { max-height: 45vh; overflow: auto; white-space: pre-wrap; padding: .9rem 1rem; border: 1px solid var(--line, #cfd8cf); border-radius: .8rem; background: #fff; line-height: 1.5; }
+
+.face-frame.done::after, .face-frame.flash::after { content: ''; position: absolute; inset: 0; border-radius: .6rem; pointer-events: none; }
+.face-frame.flash::after { background: #fff; opacity: .75; animation: face-flash .22s ease-out forwards; }
+.face-frame.done::after { box-shadow: inset 0 0 0 6px #6fdc8c; background: #6fdc8c33; }
+.face-done { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 5.5rem; height: 5.5rem; border-radius: 50%; background: #1f9d55; color: #fff; display: grid; place-items: center; font-size: 3.4rem; animation: face-pop .35s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes face-flash { to { opacity: 0; } }
+@keyframes face-pop { from { transform: translate(-50%, -50%) scale(.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .face-done, .face-frame.flash::after { animation: none; } }
+
+.option-help dt { font-weight: 700; margin-top: .8rem; }
+.option-help dd { margin: .2rem 0 0; color: var(--muted, #4d5b52); line-height: 1.5; }

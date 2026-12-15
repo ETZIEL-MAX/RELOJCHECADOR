@@ -13,15 +13,16 @@ async function login(page: Page, email: string) {
 }
 
 async function pose(page: Page, red: number, green = 55) {
-  const button = page.getByRole('button', { name: 'Capturar foto' });
-  await expect(button).toBeEnabled();
+  // La captura es automática; si hubiera botón manual, se usa.
+  await expect(page.locator('video')).toBeVisible();
   await page.evaluate(async ([r, g]) => {
     const video = document.querySelector('video')!;
     const frame = new Promise<void>((resolve) => video.requestVideoFrameCallback(() => resolve()));
     window.dispatchEvent(new CustomEvent('camera-pose', { detail: [r, g] }));
     await frame;
   }, [red, green]);
-  await button.click();
+  const button = page.getByRole('button', { name: 'Capturar foto' });
+  if (await button.count()) await button.click();
 }
 
 async function capturePunch(page: Page, green = 55) {
@@ -138,7 +139,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   // Consentimiento expreso LFPDPPP desde el checador móvil
   await page.getByText('Aviso de privacidad y protección de datos', { exact: true }).click();
   await page.getByRole('button', { name: 'Ya leí el aviso de privacidad' }).click();
-  await expect(page.getByText(/Consentimiento expreso registrado/)).toBeVisible();
+  await expect(page.getByText(/Ya confirmaste que leíste el aviso de privacidad/)).toBeVisible();
 
   // Checada con GPS sospechoso (accuracy = 0) cae en REVIEW y retiene temporalmente 1 foto cifrada para RH
   await context.setGeolocation({ ...inside, accuracy: 0 });

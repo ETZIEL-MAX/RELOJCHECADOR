@@ -1,3 +1,4 @@
+import { readFileSync, rmSync } from 'node:fs';
 import type { PrismaClient } from './db.js';
 import { hashPassword } from './modules/auth/password.js';
 
@@ -45,4 +46,24 @@ export async function ensureCompany(db: PrismaClient, input: FirstCompany): Prom
       },
     });
   });
+}
+
+/**
+ * Cuenta de RH que la persona escribió al registrar la tablet. Se lee una sola vez y el archivo
+ * (que trae la contraseña en claro) se borra al instante. Un archivo ilegible se ignora.
+ */
+export function takePendingAdmin(file: string): { email: string; password: string } | null {
+  let raw: string;
+  try { raw = readFileSync(file, 'utf8'); } catch { return null; }
+  rmSync(file, { force: true });
+  try {
+    const { email, password } = JSON.parse(raw) as { email?: unknown; password?: unknown };
+    return typeof email === 'string' && typeof password === 'string' ? { email, password } : null;
+  } catch { return null; }
+}
+
+/** Correo del administrador de la empresa (null si todavía no hay empresa). */
+export async function adminEmail(db: PrismaClient): Promise<string | null> {
+  const admin = await db.user.findFirst({ where: { role: 'ADMIN' }, orderBy: { createdAt: 'asc' }, select: { email: true } });
+  return admin?.email ?? null;
 }
