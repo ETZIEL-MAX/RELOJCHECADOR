@@ -27,7 +27,8 @@ test('el servidor se registra con la clave de RH y recibe la dirección .1', () 
   const r = dir.enroll({ empresa: ' TEST ', clave: '1234', publicKey: pk(1), nombre: 'Tablet', rol: 'servidor' });
   assert.equal(r.rol, 'servidor');
   assert.equal(r.tunel.address, '10.77.1.1');
-  assert.deepEqual(r.tunel.allowedIps, ['10.77.1.0/24']);
+  // La red de la empresa y el VPS (10.77.0.1): la puerta pública entra desde ahí y la respuesta tiene que poder regresar.
+  assert.deepEqual(r.tunel.allowedIps, ['10.77.1.0/24', '10.77.0.1/32']);
   assert.equal(r.servidor, null);
   assert.ok(r.deviceToken.length > 20);
   assert.deepEqual(calls.at(-1), ['add', pk(1), '10.77.1.1']);

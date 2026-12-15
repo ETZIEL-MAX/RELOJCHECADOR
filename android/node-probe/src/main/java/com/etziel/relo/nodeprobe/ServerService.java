@@ -182,6 +182,12 @@ public final class ServerService extends Service {
             Log.w("relo", "Falta autorizar la VPN: abre la app una vez para permitirla");
             return;
         }
+        try {
+            // Rutas y datos del túnel al día (el directorio puede haberlos cambiado); sin internet se usan los guardados.
+            Enrollment latest = Enrollment.fromAnswer(new DirectoryApi(this).config(e.deviceToken), e);
+            latest.save(this);
+            e = latest;
+        } catch (DirectoryApi.Failure | org.json.JSONException ignored) { /* se usan los datos guardados */ }
         try { Vpn.up(this, e); Log.i("relo", "VPN encendida en " + e.address); } catch (Exception failure) { Log.e("relo", "No se pudo encender la VPN", failure); }
     }
 
