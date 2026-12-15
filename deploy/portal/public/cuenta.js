@@ -62,9 +62,9 @@ function registerView() {
   render(
     h('h1', {}, 'Crea tu empresa'), h('p', {}, 'Te mandamos un correo para confirmar. Al abrirlo, creamos tu empresa y te damos su contraseña.'),
     form(async (v) => {
-      await call('/api/registro', v);
+      await call('/api/registro', { ...v, acepto: v.acepto === 'si' });
       render(h('h1', {}, 'Revisa tu correo'), h('p', {}, `Te mandamos un enlace a ${v.email}. Ábrelo para terminar (vale 24 horas). Si no llega, revisa la carpeta de spam.`), link('Volver', loginView));
-    }, [...field('Nombre de tu empresa', 'empresa', 'text', { autocomplete: 'organization', maxlength: 80 }), ...field('Correo', 'email', 'email', { autocomplete: 'email' }), ...field('Contraseña (mínimo 10 caracteres)', 'password', 'password', { autocomplete: 'new-password', minlength: 10 })], 'Crear mi empresa', box),
+    }, [...field('Nombre de tu empresa', 'empresa', 'text', { autocomplete: 'organization', maxlength: 80 }), ...field('Correo', 'email', 'email', { autocomplete: 'email' }), ...field('Contraseña (mínimo 10 caracteres)', 'password', 'password', { autocomplete: 'new-password', minlength: 10 }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'acepto', value: 'si' }), h('span', {}, 'Leí el ', h('a', { href: '/privacidad', target: '_blank', rel: 'noopener' }, 'aviso de privacidad'), ' y estoy de acuerdo.'))], 'Crear mi empresa', box),
     h('div', { class: 'form-actions' }, link('Ya tengo cuenta', loginView)),
   );
 }

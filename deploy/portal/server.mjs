@@ -54,6 +54,7 @@ const portal = createPortal({ state, save, dir, mail, baseUrl: BASE_URL });
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/cuenta': ['cuenta.html', 'text/html; charset=utf-8'],
+  '/privacidad': ['privacidad.html', 'text/html; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/landing.js': ['landing.js', 'text/javascript; charset=utf-8'],
   '/cuenta.js': ['cuenta.js', 'text/javascript; charset=utf-8'],

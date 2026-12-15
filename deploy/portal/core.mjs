@@ -76,8 +76,9 @@ export function createPortal({ state, save, dir, mail, baseUrl, now = () => Date
 
   function account(email) { return state.accounts[normalizeEmail(email)]; }
 
-  async function register({ email, password, empresa }, ip) {
+  async function register({ email, password, empresa, acepto }, ip) {
     limit(`reg:${ip}`, 5, 3600_000);
+    if (acepto !== true) throw fail(400, 'Para crear la cuenta confirma que leíste el aviso de privacidad.');
     const mailbox = normalizeEmail(email);
     validCredentials(mailbox, password);
     const name = String(empresa ?? '').trim().slice(0, 80);
@@ -86,7 +87,7 @@ export function createPortal({ state, save, dir, mail, baseUrl, now = () => Date
     if (existing?.verified) return { ok: true }; // no se revela qué correos ya existen
     if (!existing) {
       const salt = randomBytes(16).toString('hex');
-      state.accounts[mailbox] = { email: mailbox, salt, hash: scrypt(password, salt), verified: false, pendingName: name, slug: null, createdAt: new Date(now()).toISOString() };
+      state.accounts[mailbox] = { email: mailbox, salt, hash: scrypt(password, salt), verified: false, pendingName: name, slug: null, privacyAcceptedAt: new Date(now()).toISOString(), createdAt: new Date(now()).toISOString() };
     }
     const token = issue('verify', mailbox, VERIFY_TTL);
     save();

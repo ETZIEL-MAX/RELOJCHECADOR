@@ -27,7 +27,7 @@ const expectError = async (promise, status) => assert.rejects(promise, (e) => e 
 const PASS = 'una-clave-larga-123';
 
 async function registered(ctx, email = 'rh@empresa.mx', name = 'Taller Pérez') {
-  await ctx.portal.register({ email, password: PASS, empresa: name }, 'ip1');
+  await ctx.portal.register({ email, password: PASS, empresa: name, acepto: true }, 'ip1');
   return ctx.portal.verify(ctx.tokenFrom(ctx.sent.at(-1)), 'ip1');
 }
 
@@ -39,7 +39,7 @@ test('slugify quita acentos y deja un identificador válido para el directorio',
 
 test('registrar manda un correo de confirmación y no crea la empresa hasta confirmarlo', async () => {
   const ctx = setup();
-  assert.deepEqual(await ctx.portal.register({ email: 'RH@Empresa.mx ', password: PASS, empresa: 'Taller Pérez' }, 'ip1'), { ok: true });
+  assert.deepEqual(await ctx.portal.register({ email: 'RH@Empresa.mx ', password: PASS, empresa: 'Taller Pérez', acepto: true }, 'ip1'), { ok: true });
   assert.equal(ctx.sent.length, 1);
   assert.equal(ctx.sent[0].to, 'rh@empresa.mx');
   assert.match(ctx.sent[0].text, /https:\/\/reloj\.example:8445\/cuenta#verificar=/);
@@ -66,25 +66,25 @@ test('dos empresas con el mismo nombre reciben identificadores distintos', async
 
 test('rechaza correos o contraseñas inválidos y no revela si un correo ya existe', async () => {
   const ctx = setup();
-  await expectError(ctx.portal.register({ email: 'no-es-correo', password: PASS, empresa: 'X' }, 'ip1'), 400);
-  await expectError(ctx.portal.register({ email: 'a@x.mx', password: 'corta', empresa: 'X' }, 'ip1'), 400);
-  await expectError(ctx.portal.register({ email: 'a@x.mx', password: PASS, empresa: '' }, 'ip1'), 400);
+  await expectError(ctx.portal.register({ email: 'no-es-correo', password: PASS, empresa: 'X', acepto: true }, 'ip1'), 400);
+  await expectError(ctx.portal.register({ email: 'a@x.mx', password: 'corta', empresa: 'X', acepto: true }, 'ip1'), 400);
+  await expectError(ctx.portal.register({ email: 'a@x.mx', password: PASS, empresa: '', acepto: true }, 'ip1'), 400);
   await registered(ctx, 'dup@x.mx');
   const before = ctx.sent.length;
-  assert.deepEqual(await ctx.portal.register({ email: 'dup@x.mx', password: 'otra-clave-larga-9', empresa: 'Otra' }, 'ip2'), { ok: true });
+  assert.deepEqual(await ctx.portal.register({ email: 'dup@x.mx', password: 'otra-clave-larga-9', empresa: 'Otra', acepto: true }, 'ip2'), { ok: true });
   assert.equal(ctx.sent.length, before);
 });
 
 test('un enlace de confirmación vencido ya no sirve', async () => {
   const ctx = setup();
-  await ctx.portal.register({ email: 'a@x.mx', password: PASS, empresa: 'X' }, 'ip1');
+  await ctx.portal.register({ email: 'a@x.mx', password: PASS, empresa: 'X', acepto: true }, 'ip1');
   ctx.advance(25 * 3600_000);
   await expectError(ctx.portal.verify(ctx.tokenFrom(ctx.sent[0]), 'ip1'), 400);
 });
 
 test('entrar exige correo confirmado y da el mismo error para correo o contraseña mal', async () => {
   const ctx = setup();
-  await ctx.portal.register({ email: 'a@x.mx', password: PASS, empresa: 'X' }, 'ip1');
+  await ctx.portal.register({ email: 'a@x.mx', password: PASS, empresa: 'X', acepto: true }, 'ip1');
   await expectError(ctx.portal.login({ email: 'a@x.mx', password: PASS }, 'ip1'), 403);
   await ctx.portal.verify(ctx.tokenFrom(ctx.sent[0]), 'ip1');
   await expectError(ctx.portal.login({ email: 'a@x.mx', password: 'mala-mala-mala' }, 'ip1'), 401);
@@ -153,5 +153,16 @@ test('olvidé mi contraseña: el enlace cambia la clave y cierra las sesiones ab
 
 test('si no se puede mandar el correo, el registro avisa en vez de callar', async () => {
   const ctx = setup({ mail: { async send() { throw new Error('smtp caído'); } } });
-  await expectError(ctx.portal.register({ email: 'a@x.mx', password: PASS, empresa: 'X' }, 'ip1'), 502);
+  await expectError(ctx.portal.register({ email: 'a@x.mx', password: PASS, empresa: 'X', acepto: true }, 'ip1'), 502);
+});
+
+test('no se puede crear la cuenta sin aceptar el aviso de privacidad, y queda registrada la aceptación', async () => {
+  const ctx = setup();
+  await expectError(ctx.portal.register({ email: 'a@x.mx', password: PASS, empresa: 'X' }, 'ip1'), 400);
+  await expectError(ctx.portal.register({ email: 'a@x.mx', password: PASS, empresa: 'X', acepto: false }, 'ip1'), 400);
+  assert.equal(ctx.sent.length, 0);
+  const state = {};
+  const c2 = setup({ state });
+  await c2.portal.register({ email: 'a@x.mx', password: PASS, empresa: 'X', acepto: true }, 'ip1');
+  assert.ok(state.accounts['a@x.mx'].privacyAcceptedAt);
 });
