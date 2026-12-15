@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { FaceChallengeSchema, type PunchDto } from '@relochecador/shared';
 import { api, ApiError, temporaryPunchError } from './api.js';
 import { punchLabels, punchReason } from './Checador.js';
+import { punchAnnouncement, signal, speak } from './feedback.js';
 import { recoverNativeAccess } from './native-access.js';
 import { FaceFrame, readGuide, type FaceGuide } from './face-guide.js';
 import { currentLocation } from './location.js';
@@ -55,6 +56,12 @@ export function FaceStation() {
   const [busy, setBusy] = useState(false);
   const [capture, setCapture] = useState<GeolocationCoordinates>();
   const [result, setResult] = useState<PunchDto>();
+  // La tablet dice en voz alta si fue entrada o salida y el nombre de quien checó.
+  useEffect(() => {
+    if (!result) return;
+    signal(result.status === 'OK' ? 'punch-ok' : result.status === 'REJECTED' ? 'error' : 'punch-review');
+    speak(punchAnnouncement(result));
+  }, [result]);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const syncing = useRef(false);

@@ -14,7 +14,7 @@ import { api, ApiError, temporaryPunchError, type PunchCredentials } from './api
 import { useAuth } from './auth.js';
 import { FaceCapture } from './FaceCapture.js';
 import { RulesReader } from './Reglamento.js';
-import { signal, speak } from './feedback.js';
+import { punchAnnouncement, signal, speak } from './feedback.js';
 import { useRows } from './PanelUi.js';
 import { listOfflinePunches, removeOfflinePunch, saveOfflinePunch, schedulePunchSync } from './offline-punches.js';
 import { currentLocation } from './location.js';
@@ -295,7 +295,7 @@ export function Checador() {
     setResult(punch);
     const accepted = punch.status === 'OK';
     signal(accepted ? 'punch-ok' : punch.status === 'REJECTED' ? 'error' : 'punch-review');
-    speak(accepted ? 'Checada registrada' : punch.status === 'REJECTED' ? 'Checada rechazada' : 'Checada enviada a revisión');
+    speak(punchAnnouncement(punch));
     setSyncMessage('');
     if ('deviceToken' in credentials) {
       if (punch.status !== 'REJECTED') setNumber('');

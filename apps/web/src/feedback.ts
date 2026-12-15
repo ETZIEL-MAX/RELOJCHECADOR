@@ -71,3 +71,16 @@ export function speak(text: string) {
     window.speechSynthesis.speak(utterance);
   } catch { /* sin voz disponible */ }
 }
+
+const spokenType: Record<string, string> = {
+  IN: 'Entrada registrada', OUT: 'Salida registrada', BREAK_OUT: 'Inicio de comida registrado',
+  BREAK_IN: 'Regreso de comida registrado', VISIT_IN: 'Inicio de visita registrado', VISIT_OUT: 'Fin de visita registrado',
+};
+
+/** Lo que se dice en voz alta al terminar una checada: el tipo (entrada, salida…) y el nombre de pila. */
+export function punchAnnouncement(punch: { type: string; status: string; employeeName?: string | undefined }) {
+  if (punch.status === 'REJECTED') return 'Checada rechazada';
+  if (punch.status !== 'OK') return 'Checada enviada a revisión';
+  const first = punch.employeeName?.trim().split(/\s+/)[0];
+  return `${spokenType[punch.type] ?? 'Checada registrada'}${first ? `, ${first}` : ''}`;
+}

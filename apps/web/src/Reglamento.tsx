@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { RulesDto } from '@relochecador/shared';
 import { api } from './api.js';
 import { Feedback, Table, useAction, useRows } from './PanelUi.js';
+import { draftRulesText } from './rules-draft.js';
 
 async function openPdf(token: string) {
   const url = URL.createObjectURL(await api.rulesPdf(token));
@@ -52,7 +53,21 @@ export function RulesEditor({ token }: { token: string }) {
       Escribe o pega el reglamento de tu empresa (puntualidad, retardos, faltas, descuentos) o sube un PDF. Cada empleado debe
       leerlo y aceptarlo en su celular antes de su siguiente checada. Si lo cambias, todos tendrán que aceptarlo de nuevo.
     </p>
+    <div className="notice warning" role="note">
+      <strong>Importante: esto no es asesoría legal.</strong> El reglamento interior de trabajo es un documento formal. Tu abogado debe revisarlo
+      y la empresa debe seguir el proceso legal que corresponda antes de aplicarlo a su personal. Puedes <em>generar un borrador</em> con las reglas
+      que ya configuraste, o <em>subir el reglamento que ya tengas</em> (texto o PDF).
+    </div>
     <Feedback error={action.error || rules.error} message={action.message} />
+    <div className="toolbar">
+      <button type="button" className="btn" disabled={action.pending}
+        onClick={() => void action.run(async () => {
+          if (shown.trim() && !window.confirm('Esto reemplaza el texto de la caja. ¿Continuar?')) return;
+          const [payroll, company] = await Promise.all([api.rules(token), api.company(token)]);
+          setText(draftRulesText(company.name, payroll));
+          action.setMessage('Borrador generado con tus reglas de nómina. Revísalo, edítalo y que lo valide tu abogado antes de publicarlo.');
+        })}>Generar borrador con mis reglas</button>
+    </div>
     <form className="stack" onSubmit={(event) => {
       event.preventDefault();
       void action.run(async () => {

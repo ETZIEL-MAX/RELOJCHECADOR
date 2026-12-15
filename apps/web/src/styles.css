@@ -239,3 +239,5 @@ td .btn { padding: .55rem .7rem; white-space: nowrap; }
 .hours-facts dt { font-size: .8rem; color: #5b6b5f; }
 .hours-facts dd { margin: 0; font-weight: 700; font-size: 1.1rem; }
 .hours-statement { border-top: 1px solid var(--line); padding-top: 1rem; }
+
+.notice.warning { background: #fff6e0; border: 1px solid #e6c36a; border-radius: 10px; padding: .8rem 1rem; color: #5b4300; }
