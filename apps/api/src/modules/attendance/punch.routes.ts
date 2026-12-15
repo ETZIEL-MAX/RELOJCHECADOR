@@ -367,7 +367,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         ...(clientSiteName && { clientSiteName }),
       }];
     });
-    return { companyName: company.name, punches };
+    return { companyName: company.name, timezone: company.timezone, punches };
   }
 
   app.get('/punches', {

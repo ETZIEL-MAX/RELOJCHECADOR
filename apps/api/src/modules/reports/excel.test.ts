@@ -7,6 +7,7 @@ describe('Reportes Excel (exceljs)', () => {
   it('genera checadas_<periodo>.xlsx con encabezados y filas de checadas', async () => {
     const buf = await buildPunchesWorkbook({
       companyName: 'Empresa Demo',
+      timezone: 'America/Mexico_City',
       start: '2026-12-07',
       end: '2026-12-13',
       punches: [
@@ -19,7 +20,8 @@ describe('Reportes Excel (exceljs)', () => {
           branchId: 'b1',
           branchName: 'Matriz',
           type: 'IN',
-          at: '2026-12-07T15:02:00.000Z',
+          at: '2026-12-08T05:02:00.000Z',
+          offlineCapturedAt: '2026-12-07T15:02:00.000Z',
           lat: 19.4326,
           lng: -99.1332,
           accuracy: 14,
@@ -38,6 +40,12 @@ describe('Reportes Excel (exceljs)', () => {
     expect(ws!.rowCount).toBeGreaterThanOrEqual(2);
     expect(String(ws!.getRow(2).getCell(1).value)).toBe('0001');
     expect(String(ws!.getRow(2).getCell(2).value)).toBe('Ana López');
+    expect(ws!.getRow(2).getCell(3).value).toBe('2026-12-07');
+    expect(ws!.getRow(2).getCell(4).value).toBe('09:02');
+    expect(ws!.getRow(2).getCell(5).value).toBe('Entrada');
+    expect(ws!.getRow(2).getCell(9).value).toBe('Aprobada');
+    expect(wb.getWorksheet('Asistencia')!.getRow(2).getCell(3).value).toBe('09:02 Entrada');
+    expect(wb.getWorksheet('Cómo leer')).toBeDefined();
   });
 
   it('genera prenomina_<periodo>.xlsx con las 4 hojas (Resumen con fórmulas, Incidencias, Asistencia, Reglas)', async () => {

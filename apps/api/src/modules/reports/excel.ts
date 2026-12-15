@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import type { AccountingLayout, EmployeePayrollSummary, IncidentDto, PayrollPeriodSnapshot, PayrollRuleSetDto, PunchDto } from '@relochecador/shared';
 import { payrollPostings } from './payroll-accounting.js';
+import { localClock } from '../../period-range.js';
 
 function headers(sheet: ExcelJS.Worksheet, labels: string[]) {
   const row = sheet.addRow(labels);
@@ -93,23 +94,79 @@ export async function buildFiscalWorkbook(input: {
   return Buffer.from(await book.xlsx.writeBuffer());
 }
 
+const punchTypeLabels: Record<PunchDto['type'], string> = {
+  IN: 'Entrada', OUT: 'Salida', BREAK_OUT: 'Inicio de comida o descanso', BREAK_IN: 'Fin de comida o descanso',
+  VISIT_IN: 'Inicio de visita', VISIT_OUT: 'Fin de visita',
+};
+const punchStatusLabels: Record<PunchDto['status'], string> = { OK: 'Aprobada', REVIEW: 'En revisión', REJECTED: 'Rechazada' };
+const punchReasonLabels: Record<string, string> = {
+  LOW_GPS_ACCURACY: 'Ubicación poco precisa', OUTSIDE_GEOFENCE: 'Fuera del área de la sucursal',
+  OUTSIDE_CLIENT_GEOFENCE: 'Fuera del área del cliente', SUSPICIOUS_GPS: 'Ubicación sospechosa',
+  OFFLINE_LOCATION_UNAVAILABLE: 'Sin ubicación', OFFLINE_SYNC: 'Sincronizada para revisión',
+  DUPLICATE_PUNCH: 'Checada repetida', IMPOSSIBLE_JUMP: 'Cambio de ubicación imposible',
+  INVALID_LOCATION: 'Ubicación inválida', MANUAL_REJECTION: 'Rechazada por una persona administradora',
+  BIOMETRY_PENDING: 'Identidad pendiente', FACE_LIVENESS_FAILED: 'No se confirmó la presencia',
+  FACE_MISMATCH: 'Rostro no coincidente', FACE_MATCH_UNCERTAIN: 'Coincidencia facial incierta',
+};
+
 export async function buildPunchesWorkbook(input: {
   companyName: string;
+  timezone: string;
   start: string;
   end: string;
   punches: PunchDto[];
 }): Promise<Buffer> {
   const book = new ExcelJS.Workbook();
   book.title = `Checadas · ${input.companyName} · ${input.start} a ${input.end}`;
+  const clock = localClock(input.timezone);
   const sheet = book.addWorksheet('Checadas');
-  headers(sheet, ['Número', 'Empleado', 'Fecha y hora (UTC)', 'Tipo', 'Sucursal',
+  headers(sheet, ['Clave de empleado', 'Empleado', 'Fecha', 'Hora', 'Movimiento', 'Lugar',
     'Distancia (m)', 'Precisión (m)', 'Estado', 'Motivo']);
   sheet.getColumn(2).width = 30;
-  sheet.getColumn(3).width = 30;
+  sheet.getColumn(5).width = 29;
+  sheet.getColumn(10).width = 38;
+  const attendance = new Map<string, { number: string; name: string; dates: Map<string, string[]> }>();
   for (const punch of input.punches) {
-    sheet.addRow([punch.employeeNumber ?? punch.employeeId, punch.employeeName, punch.at,
-      punch.type, punch.branchName ?? punch.branchId, punch.distanceM, punch.accuracy, punch.status, punch.reason]);
+    const { date, localTime } = clock(new Date(punch.offlineCapturedAt ?? punch.at));
+    const reason = punch.reason ? punchReasonLabels[punch.reason] ?? `Otro motivo: ${punch.reason}` : '';
+    sheet.addRow([punch.employeeNumber ?? punch.employeeId, punch.employeeName ?? '', date, localTime,
+      punchTypeLabels[punch.type], punch.clientSiteName ?? punch.branchName ?? punch.branchId,
+      punch.distanceM, punch.accuracy, punchStatusLabels[punch.status], reason]);
+    const employee = attendance.get(punch.employeeId) ?? {
+      number: punch.employeeNumber ?? punch.employeeId, name: punch.employeeName ?? '', dates: new Map<string, string[]>(),
+    };
+    const events = employee.dates.get(date) ?? [];
+    events.push(`${localTime} ${punchTypeLabels[punch.type]}${punch.status === 'OK' ? '' : ` (${punchStatusLabels[punch.status]})`}`);
+    employee.dates.set(date, events);
+    attendance.set(punch.employeeId, employee);
   }
+  const dates: string[] = [];
+  for (let day = new Date(`${input.start}T00:00:00Z`); day.toISOString().slice(0, 10) <= input.end; day.setUTCDate(day.getUTCDate() + 1))
+    dates.push(day.toISOString().slice(0, 10));
+  const week = book.addWorksheet('Asistencia');
+  headers(week, ['Clave de empleado', 'Empleado', ...dates]);
+  week.getColumn(2).width = 30;
+  for (let column = 3; column <= dates.length + 2; column++) week.getColumn(column).width = 30;
+  for (const employee of [...attendance.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'))) {
+    const row = week.addRow([employee.number, employee.name, ...dates.map((date) => (employee.dates.get(date) ?? []).join('\n'))]);
+    row.alignment = { vertical: 'top', wrapText: true };
+  }
+  const help = book.addWorksheet('Cómo leer');
+  headers(help, ['Campo', 'Significado y ejemplo']);
+  help.getColumn(1).width = 25; help.getColumn(2).width = 95;
+  for (const row of [
+    ['Periodo', `Del ${input.start} al ${input.end}; horario de ${input.timezone}.`],
+    ['Clave de empleado', 'Identificador del empleado en la empresa; por ejemplo 0001.'],
+    ['Fecha y hora', 'Momento de la checada en la zona horaria de la empresa. Si se sincronizó después, se usa la hora de captura.'],
+    ['Movimiento', 'Tipo de registro; por ejemplo Entrada o Salida.'],
+    ['Lugar', 'Sucursal o punto de visita asociado a la checada.'],
+    ['Estado', 'Aprobada, En revisión o Rechazada; los registros rechazados se muestran para consulta.'],
+    ['Motivo', 'Explica por qué una checada requiere atención o fue rechazada.'],
+    ['Distancia (m)', 'Distancia aproximada entre la ubicación y el lugar de trabajo, en metros.'],
+    ['Precisión (m)', 'Margen de error reportado por el dispositivo, en metros; por ejemplo 20 m.'],
+    ['Asistencia', 'Muestra solo personas con checadas en el periodo. Una celda vacía no confirma una falta.'],
+    ['CONTPAQi', 'Este reporte es para consulta. No se ha validado como archivo de importación a CONTPAQi.'],
+  ]) help.addRow(row).alignment = { vertical: 'top', wrapText: true };
   return Buffer.from(await book.xlsx.writeBuffer());
 }
 
