@@ -1,9 +1,20 @@
-# Aplicaciones Android (en desarrollo)
+# Aplicaciones Android
 
-Este proyecto contiene dos módulos Android independientes. Son prototipos: **no registran asistencia ni ejecutan el servidor todavía**. No usarlos para datos reales ni distribuirlos como versión terminada.
+Dos aplicaciones **que se conectan al servidor de la empresa** (la misma instalación web de siempre, con su dirección `https`). Son un envoltorio de la web: la primera vez piden la dirección del servidor y después abren directo.
 
-- `nomina`: aplicación que alojará el servidor y la base de la empresa.
-- `checador`: aplicación que identificará al empleado y sincronizará registros pendientes.
+- `checador` («Checador RELO»): abre `/checar`, la pantalla de un solo botón para checar con cámara.
+- `nomina` («Nómina RELO»): abre `/panel`, el panel de RH (inicio por sucursal, calendario, empleados, nómina y configuración; descarga Excel y PDF a Descargas).
+- `webshell`: la parte común (dirección del servidor, permisos de cámara y ubicación **solo para ese servidor**, descargas, pantalla de error con reintento). Si se abre un enlace de otro sitio, se manda al navegador.
+
+Solo se permite `https`; `http` únicamente para `localhost`, `127.0.0.1` y `10.0.2.2` (pruebas). Las aplicaciones **no** incluyen el servidor, no checan sin internet por sí solas (esa cola la sigue manejando la web) y no usan VPN.
+
+Compilar (desde `android/`, con el JDK 17 y el SDK ya instalados): `./gradlew :checador:assembleDebug :nomina:assembleDebug`. Los APK quedan en `checador/build/outputs/apk/debug/` y `nomina/build/outputs/apk/debug/` (firmados con la llave de pruebas de Android: sirven para instalar a mano, no para publicar en una tienda).
+
+# Prototipos anteriores (en desarrollo)
+
+Estos módulos y notas son de los experimentos de servidor y checada sin conexión dentro del teléfono; **no se usan en las aplicaciones de arriba**.
+
+
 - `offline`: módulo para almacenamiento y sincronización local del checador.
 
 La instalación de herramientas, la compatibilidad del servidor Node y la inferencia facial en Android requieren validación antes de migrar la instalación existente. Los archivos de producción y sus claves permanecen separados de estos prototipos.
@@ -12,7 +23,7 @@ La instalación de herramientas, la compatibilidad del servidor Node y la infere
 
 El módulo `offline` contiene la cola SQLite cifrada, el almacén cifrado de plantillas, la comparación de descriptores y sincronizadores HTTPS. Las pruebas pasaron en un emulador Android 15 para cifrado, persistencia, actualizaciones inválidas y revocación simulada; falta probar cámara, servidor HTTPS real y dispositivos físicos. Estos componentes todavía no están conectados a la cámara ni a las pantallas. La vista previa de cámara se abrió y liberó correctamente en el emulador, pero todavía no realiza reconocimiento ni registra asistencia.
 
-Las dos aplicaciones de desarrollo y el paquete de pruebas instrumentadas ya compilan con el SDK de Android. Sus pantallas todavía no son funcionales. La app de nómina todavía no incluye el servidor Node, sus componentes nativos ni la base de datos; la app de checador todavía no identifica rostros ni funciona sin conexión para el usuario.
+Las dos aplicaciones nuevas son solo clientes de la web (arriba). El paquete de pruebas instrumentadas de `offline` y `checador` compila con el SDK de Android; el servidor Node dentro del teléfono es un experimento aparte (`node-probe`) y no forma parte de estas aplicaciones.
 
 El servidor actual declara Node.js 22 o posterior y usa Prisma 7, SQLite con módulo nativo y Argon2. La última versión estable publicada por el proyecto original Node.js Mobile es Node 18. Una compilación no oficial de Node 24 ejecutó SQLite en un emulador Android y conservó una base de prueba tras reiniciar; un adaptador experimental pasó las pruebas de la API en escritorio. Aún falta integrar y comprobar el servidor completo, sus dependencias, las migraciones y su operación continua en Android antes de usar datos reales. Véase `node-probe/README.md`.
 
