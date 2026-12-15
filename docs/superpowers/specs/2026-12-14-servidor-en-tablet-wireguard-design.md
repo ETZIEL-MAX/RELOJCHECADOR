@@ -15,7 +15,7 @@ Que el producto crezca a muchas empresas sin que quien lo entrega pague procesam
 
 ## No entra
 
-iPhone, timbrado CFDI, cobro o suscripciones, portal de recibos para empleados, varias empresas en una misma base y PostgreSQL.
+App para iPhone (por ahora usan un enlace; ver abajo), timbrado CFDI, cobro o suscripciones, portal de recibos para empleados, varias empresas en una misma base y PostgreSQL.
 
 ## Sería un fracaso si
 
@@ -35,15 +35,17 @@ Empresa B: teléfonos ──┘            └── tablet B: ...
 | Pieza | Qué hace |
 |---|---|
 | **App Nómina** | Panel actual. En modo servidor aloja la API y SQLite; en modo cliente se conecta al de su empresa. |
-| **App Checador** | Siempre cliente. Reconoce el rostro en el aparato, toma la ubicación, guarda y envía. |
+| **App Checador** | Android, siempre cliente. Reconoce el rostro en el aparato, toma la ubicación, guarda y envía. Lleva el túnel dentro. |
+| **App de Windows** | Para RH: panel, nóminas y descargas. Cliente por defecto; también puede restaurar la empresa y ser el servidor. |
+| **Enlace para iPhone** | Checador web personal mientras no haya app. |
 | **VPS** (uno, de quien entrega el producto) | Conecta aparatos con WireGuard y da altas y bajas. No calcula ni guarda datos de las empresas. |
 | **R2** (cuenta de cada empresa) | Guarda sus respaldos cifrados. |
 
-Las dos apps son la web actual empaquetada con Capacitor. Solo Android.
+Las apps de Android son la web actual empaquetada con Capacitor; la de Windows, la misma web empaquetada con Electron, que ya trae lo necesario para correr el servidor. El panel se usa desde la tablet y desde Windows.
 
 ## Cómo se entra
 
-**App Nómina, primera vez:**
+**App Nómina (Android) y app de Windows, primera vez:**
 
 | Opción | Pide | Resultado |
 |---|---|---|
@@ -55,13 +57,23 @@ Las dos apps son la web actual empaquetada con Capacitor. Solo Android.
 
 El **código de activación** lo emite quien administra el VPS, para que nadie use el VPS sin permiso y se pueda desactivar una empresa.
 
+## iPhone: enlace personal (provisional)
+
+- RH genera un enlace para cada empleado, de un solo uso para el alta. Ese iPhone queda ligado al enlace y se puede revocar.
+- El empleado lo abre en Safari y usa «Agregar a pantalla de inicio». Sin eso, iOS puede borrar lo guardado.
+- No necesita VPN. El VPS reenvía la conexión cifrada hasta el servidor de la empresa **sin abrirla**, y por ese camino solo se expone lo necesario para checar: ni panel ni nómina.
+- Cada empresa tiene un subdominio con certificado público; la llave privada se queda en su servidor. La cámara y la ubicación lo exigen.
+- Diferencias con Android: es una puerta visible desde internet; la llave del aparato está menos protegida; sin conexión, los envíos salen al volver a abrir la app, no en segundo plano.
+
+La app de iPhone, solo cliente, queda para después. Reutiliza el mismo código, pero requiere una Mac para compilar y cuenta de desarrollador de Apple.
+
 ## Seguridad
 
 - Cada aparato genera sus propias llaves; las privadas no salen de él.
 - El QR lleva el dominio del VPS, un código de un solo uso y la huella del certificado del servidor de la empresa. La app solo confía en ese certificado.
 - HTTPS va de punta a punta entre aparato y servidor. El VPS descifra la capa de WireGuard, pero no el contenido.
 - El VPS deja pasar cada cliente solo hacia el servidor de su empresa: ni entre empresas ni entre teléfonos.
-- El túnel va dentro de las apps y solo lo usan ellas. Hay un túnel por aparato: si están las dos apps, lo maneja Nómina para ambas. Android permite una sola VPN activa, así que un teléfono con otra VPN tendrá que alternar.
+- En Android el túnel va dentro de las apps y solo lo usan ellas. Hay un túnel por aparato: en los teléfonos lo maneja Checador; en la tablet con las dos apps, Nómina para ambas. En Windows, el instalador agrega el túnel y pide permiso de administrador una vez. Android permite una sola VPN activa, así que un teléfono con otra VPN tendrá que alternar.
 - El panel pide usuario y contraseña además del aparato dado de alta.
 
 ## Checadas
@@ -103,7 +115,7 @@ La firma prueba qué aparato envió el registro, no que ese aparato esté sin ma
 ## Qué cambia respecto a hoy
 
 - **Se agrega:** modo servidor, servicio de altas en el VPS, reconocimiento en el aparato, firma de checadas, respaldo a R2 y restauración.
-- **Se quita:** Cloudflare Tunnel, el checador público «Usar mi teléfono» y el acceso web abierto.
+- **Se quita:** Cloudflare Tunnel, el checador público «Usar mi teléfono» y el acceso web abierto. Solo queda el enlace personal de iPhone.
 - **Se conserva:** reglas de nómina, motor fiscal, Excel, panel, SQLite, y la cola cifrada como base.
 - **Migración:** la instalación actual en la computadora pasa al equipo nuevo mediante un respaldo. Sigue en uso hasta que eso se compruebe.
 
@@ -111,7 +123,7 @@ La firma prueba qué aparato envió el registro, no que ese aparato esté sin ma
 
 El servidor dentro de Android no está demostrado. Primero, una prueba en una tablet real: servidor completo arrancando, reinicio, 48 horas encendida, Excel y PDF generados y sincronización desde otro teléfono. **Si no pasa**, el mismo producto usa una PC como servidor y se vuelve a revisar este diseño.
 
-Después: VPS y altas, app Checador con reconocimiento en el aparato, respaldo y restauración, migración. Las urgencias de `docs/superpowers/plans/2026-12-14-lo-que-falta.md` sobre la instalación actual, sobre todo el respaldo, no esperan a este diseño.
+Después: VPS y altas, app Checador con reconocimiento en el aparato, respaldo y restauración, app de Windows, enlace para iPhone, migración. Las urgencias de `docs/superpowers/plans/2026-12-14-lo-que-falta.md` sobre la instalación actual, sobre todo el respaldo, no esperan a este diseño.
 
 ## Lo que decide quien programa
 
