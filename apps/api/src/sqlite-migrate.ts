@@ -20,7 +20,9 @@ const historyTable = `CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
 
 export function migrate(databasePath: string, migrationsDir: string): string[] {
   mkdirSync(dirname(databasePath), { recursive: true });
-  const db = new DatabaseSync(databasePath);
+  // Las migraciones de Prisma que rehacen una tabla necesitan las llaves foráneas apagadas, y el PRAGMA que lo
+  // pide no hace nada dentro de una transacción. Se apagan al abrir y se revisan antes de guardar.
+  const db = new DatabaseSync(databasePath, { enableForeignKeyConstraints: false });
   try {
     db.exec(historyTable);
     const done = new Set(
@@ -42,6 +44,8 @@ export function migrate(databasePath: string, migrationsDir: string): string[] {
       db.exec('BEGIN IMMEDIATE');
       try {
         db.exec(sql);
+        const broken = db.prepare('PRAGMA foreign_key_check').all().length;
+        if (broken) throw new Error(`deja ${broken} referencias rotas`);
         db.prepare(
           'INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at, finished_at, applied_steps_count) VALUES (?, ?, ?, ?, ?, 1)',
         ).run(randomUUID(), createHash('sha256').update(bytes).digest('hex'), name, started, Date.now());

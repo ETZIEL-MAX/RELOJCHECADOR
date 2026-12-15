@@ -62,4 +62,40 @@ describe('migrate', () => {
       expect(query(database, 'SELECT * FROM _prisma_migrations')).toEqual([]);
     }
   });
+
+  it('rehacer una tabla como lo hace Prisma no borra las filas que dependen de ella', () => {
+    const migrations = join(dir, 'rehacer');
+    const add = (name: string, sql: string) => {
+      mkdirSync(join(migrations, name), { recursive: true });
+      writeFileSync(join(migrations, name, 'migration.sql'), sql);
+    };
+    add('1_base', `CREATE TABLE padre (id INTEGER PRIMARY KEY);
+CREATE TABLE hijo (id INTEGER PRIMARY KEY, padre INTEGER NOT NULL REFERENCES padre(id) ON DELETE CASCADE);
+INSERT INTO padre VALUES (1);
+INSERT INTO hijo VALUES (1, 1);`);
+    const database = join(dir, 'rehacer.sqlite');
+    migrate(database, migrations);
+    add('2_rehacer', `PRAGMA defer_foreign_keys=ON;
+PRAGMA foreign_keys=OFF;
+CREATE TABLE new_padre (id INTEGER PRIMARY KEY, nombre TEXT);
+INSERT INTO new_padre (id) SELECT id FROM padre;
+DROP TABLE padre;
+ALTER TABLE new_padre RENAME TO padre;
+PRAGMA foreign_keys=ON;
+PRAGMA defer_foreign_keys=OFF;`);
+    migrate(database, migrations);
+    expect(query(database, 'SELECT * FROM hijo')).toHaveLength(1);
+  });
+
+  it('rechaza una migración que deja referencias rotas', () => {
+    const migrations = join(dir, 'rotas');
+    mkdirSync(join(migrations, '1_rota'), { recursive: true });
+    writeFileSync(
+      join(migrations, '1_rota', 'migration.sql'),
+      'CREATE TABLE padre (id INTEGER PRIMARY KEY);\nCREATE TABLE hijo (padre INTEGER REFERENCES padre(id));\nINSERT INTO hijo VALUES (9);',
+    );
+    const database = join(dir, 'rotas.sqlite');
+    expect(() => migrate(database, migrations)).toThrow(/1_rota/);
+    expect(query(database, 'SELECT * FROM _prisma_migrations')).toEqual([]);
+  });
 });
