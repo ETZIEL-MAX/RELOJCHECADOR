@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from 'rea
 import { hasRole, type LoginResponse, type MfaChallenge, type PublicUser, type Role } from '@relochecador/shared';
 import { useAuth } from './auth.js';
 import { HoursPage } from './Horas.js';
+import { EntrarPage } from './Entrar.js';
 import { Checador } from './Checador.js';
 import { FaceStation } from './FaceStation.js';
 import { Panel } from './Panel.js';
@@ -16,6 +17,7 @@ export function App() {
       <Route path="/contrasena" element={<PasswordPage />} />
       <Route path="/checador" element={<Checador />} />
       <Route path="/checar" element={<FaceStation />} />
+      <Route path="/entrar" element={<EntrarPage />} />
       <Route path="/horas" element={<HoursPage />} />
       <Route path="/privacidad" element={<PrivacyPage />} />
       <Route

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { IssuedAccessKey } from '@relochecador/shared';
+import { accessLink } from './access-link.js';
 import { api } from './api.js';
 import { Feedback, useAction, useRows } from './PanelUi.js';
 
@@ -28,6 +29,8 @@ export function AccessKeyForm({ token, target, name, close }: Props) {
       <p>Entrega esta clave {employee ? 'al empleado' : 'a quien instala la tablet'} en privado. Solo se muestra ahora.</p>
       <label>Empresa<input value={info.value?.empresa ?? ''} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
       <label>Clave<input className="access-key" value={issued.key} readOnly autoComplete="off" onFocus={(event) => event.currentTarget.select()} /></label>
+      {employee && <label>Enlace para iPhone o cualquier navegador<input value={accessLink(window.location.origin, issued.key)} readOnly autoComplete="off" onFocus={(event) => event.currentTarget.select()} /></label>}
+      {employee && <p className="muted">Sin instalar nada: el empleado abre el enlace en Safari, permite la cámara y la ubicación, y lo agrega a su pantalla de inicio.</p>}
       <p className="muted">{employee
         ? 'Se escribe una sola vez en la app Checador. Después el teléfono recuerda todo y no pide iniciar sesión.'
         : 'Se escribe una sola vez en la app Checador de la tablet. Después queda ligada a esta sucursal.'}</p>
