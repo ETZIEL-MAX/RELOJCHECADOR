@@ -24,7 +24,8 @@ Tener un reloj checador sencillo y confiable: el empleado se identifica con la c
 
 - [x] Respaldar la base SQLite y las claves necesarias para leer los rostros, restaurar una copia aislada y comprobar empleados y checadas. Se configuró copia diaria local; falta una copia externa y verificar qué versión está instalada antes de publicar.
 - [ ] Revisar si existen checadas pendientes en teléfonos o estaciones y recuperar las que estén atoradas, sin borrar datos ni marcarlas dos veces.
-- [ ] Corregir la sincronización existente con biometría activa y probar que una respuesta perdida se reintente con el mismo identificador. También agregar identificador único al flujo automático `/checar`.
+- [x] Agregar en el código un identificador único al flujo automático `/checar` y probar que un corte de respuesta reintente el mismo intento. Falta desplegarlo y verificarlo con cámara real.
+- [ ] Corregir la sincronización antigua con biometría activa sin aprobar una identidad facial no verificada; conservar los registros pendientes hasta resolverlos.
 - [ ] Comprobar que los límites de peticiones y la configuración del proxy permitan checar a varias personas en la entrada, sin confiar en direcciones falsificadas.
 - [ ] Corregir las pruebas de navegador que fallen y repetirlas con la versión actual.
 
@@ -43,10 +44,10 @@ Tener un reloj checador sencillo y confiable: el empleado se identifica con la c
 ### Prioridad 3 — Ver la asistencia fácil y exportarla a Excel
 
 - [ ] Revisar la vista **Semana** en celular y computadora: avanzar y retroceder, ver nombre, día, hora y estado, y distinguir «sin checadas» de una falta confirmada.
-- [ ] Simplificar el panel y los filtros de semana, empleado y sucursal; añadir una explicación breve y un ejemplo junto a cada campo y opción que requiera configuración.
+- [ ] Seguir simplificando el panel y los filtros de semana, empleado y sucursal. Ya se agregó la descarga de la semana y ayuda con ejemplos en los campos de la plantilla de CONTPAQi; faltan explicaciones donde hagan falta en las demás pantallas.
 - [x] Mejorar en el código el Excel de checadas: hora de captura, zona horaria de la empresa, encabezados claros y tipos y estados en español. Falta desplegarlo y abrirlo en una instalación real de Excel.
 - [x] Preparar en el código una hoja de asistencia por persona y día, además de una hoja con explicaciones; no inventa faltas, horas trabajadas ni pagos. Falta desplegarla y validarla en Excel real.
-- [ ] Comprobar que lo mostrado en pantalla coincida con el Excel, incluyendo cruces de medianoche, horas de verano donde apliquen, rechazos y registros enviados después de estar sin conexión.
+- [ ] Comprobar con más casos que pantalla y Excel coincidan, incluyendo cruces de medianoche, horas de verano donde apliquen y rechazos. Ya se probó que el Excel usa la hora de captura de un registro enviado después de estar sin conexión.
 - [ ] Preparar una salida para **CONTPAQi Nóminas** usando el mecanismo real de importación de la instalación del usuario. Producto confirmado: CONTPAQi Nóminas; la versión todavía se desconoce. Confirmar versión y plantilla o archivo de ejemplo; no suponer que cualquier Excel de asistencia se puede importar.
 - [ ] Explicar cada campo de la configuración para CONTPAQi con un ejemplo: empleado y su clave en CONTPAQi, periodo, concepto, tipo de movimiento y cantidad o importe según la plantilla real. Mostrar qué datos faltan antes de exportar.
 - [ ] Validar claves y periodos, generar un archivo de prueba sin datos reales y comprobar su importación en una empresa de prueba de CONTPAQi. Mantener separado el Excel legible para personas del archivo específico de importación si el formato de CONTPAQi lo requiere.
@@ -78,3 +79,5 @@ Tener un reloj checador sencillo y confiable: el empleado se identifica con la c
 - [Estado del proyecto Android](android/README.md) y [prueba de Node y SQLite](android/node-probe/README.md).
 
 La programación local y el manejo de la llave se explican en [la guía de respaldos](GUIA-RESPALDOS.md). Las copias en el mismo equipo no sustituyen una copia externa.
+
+**Prueba pendiente:** el flujo antiguo de sincronización sin conexión con biometría activa todavía devuelve 409 en una prueba de navegador. No se ha cambiado para aceptar identidades sin verificación facial.
