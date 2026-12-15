@@ -48,7 +48,7 @@ Tener un reloj checador sencillo y confiable: el empleado se identifica con la c
 - [x] Mejorar en el código el Excel de checadas: hora de captura, zona horaria de la empresa, encabezados claros y tipos y estados en español. Falta desplegarlo y abrirlo en una instalación real de Excel.
 - [x] Preparar en el código una hoja de asistencia por persona y día, además de una hoja con explicaciones; no inventa faltas, horas trabajadas ni pagos. Falta desplegarla y validarla en Excel real.
 - [ ] Comprobar con más casos que pantalla y Excel coincidan, incluyendo cruces de medianoche, horas de verano donde apliquen y rechazos. Ya se probó que el Excel usa la hora de captura de un registro enviado después de estar sin conexión.
-- [ ] Preparar una salida para **CONTPAQi Nóminas** usando el mecanismo real de importación de la instalación del usuario. Producto confirmado: CONTPAQi Nóminas; la versión todavía se desconoce. Confirmar versión y plantilla o archivo de ejemplo; no suponer que cualquier Excel de asistencia se puede importar.
+- [ ] Preparar una salida para **CONTPAQi Nóminas** usando el mecanismo real de importación de la instalación del usuario. Producto confirmado: CONTPAQi Nóminas; versión desconocida y aún no hay archivos de ejemplo. Su manual de reloj checador describe un TXT/ASCII y una configuración CFG para movimientos de días y horas; investigar la configuración aplicable, generar un ejemplo seguro y comprobarlo en la instalación real. No suponer que el Excel de consulta se puede importar.
 - [ ] Explicar cada campo de la configuración para CONTPAQi con un ejemplo: empleado y su clave en CONTPAQi, periodo, concepto, tipo de movimiento y cantidad o importe según la plantilla real. Mostrar qué datos faltan antes de exportar.
 - [ ] Validar claves y periodos, generar un archivo de prueba sin datos reales y comprobar su importación en una empresa de prueba de CONTPAQi. Mantener separado el Excel legible para personas del archivo específico de importación si el formato de CONTPAQi lo requiere.
 
@@ -81,3 +81,5 @@ Tener un reloj checador sencillo y confiable: el empleado se identifica con la c
 La programación local y el manejo de la llave se explican en [la guía de respaldos](GUIA-RESPALDOS.md). Las copias en el mismo equipo no sustituyen una copia externa.
 
 **Prueba pendiente:** el flujo antiguo de sincronización sin conexión con biometría activa todavía devuelve 409 en una prueba de navegador. No se ha cambiado para aceptar identidades sin verificación facial.
+
+La documentación de CONTPAQi describe la importación desde **Interfaz → Reloj checador** con archivo de texto y configuración: [manual de CONTPAQi Nóminas](https://sistema.contpaqi.com/contpaqi/cms/filesup/pdf/capacitacion/nominas/configuracionmantenimiento_nominas/files/assets/basic-html/page62.html). Hay que confirmar el formato y las claves de la versión que se usará.
