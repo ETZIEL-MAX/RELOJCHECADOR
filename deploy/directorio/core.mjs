@@ -202,6 +202,23 @@ export function createDirectory({ state, net, save, endpoint, now = () => new Da
     revokeDevice(c, device); save();
   }
 
+  function companyInfo(slug) {
+    const c = company(slug); if (!c) throw new DirError(404, 'No existe esa empresa.');
+    return {
+      empresa: c.slug, nombre: c.name, red: `${subnet(c)}.0/24`, servidor: serverInfo(c),
+      equipos: c.devices.filter((d) => !d.revoked).map((d) => ({ id: d.id, rol: d.role, nombre: d.name, ip: d.ip, etiqueta: d.label })),
+    };
+  }
+
+  /** Baja total: quita de la VPN a todos los equipos, borra la empresa y deja libre su red. */
+  function deleteCompany(slug) {
+    const c = company(slug); if (!c) throw new DirError(404, 'No existe esa empresa.');
+    for (const device of c.devices) revokeDevice(c, device);
+    net.dropCompany(c);
+    delete state.companies[c.slug];
+    save();
+  }
+
   /** Al arrancar, vuelve a dar de alta en la VPN a todos los equipos vigentes. */
   function restore() {
     for (const c of Object.values(state.companies)) {
@@ -210,5 +227,5 @@ export function createDirectory({ state, net, save, endpoint, now = () => new Da
     }
   }
 
-  return { createCompany, setRhKey, enroll, config, setServer, syncKeys, describe, revoke, restore };
+  return { createCompany, setRhKey, enroll, config, setServer, syncKeys, describe, companyInfo, deleteCompany, revoke, restore };
 }

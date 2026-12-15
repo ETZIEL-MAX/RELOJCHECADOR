@@ -5,7 +5,7 @@ import { createDirectory, DirError, keyHash } from './core.mjs';
 const pk = (n) => Buffer.alloc(32, n).toString('base64');
 function setup() {
   const calls = [];
-  const net = { hubPublicKey: () => pk(250), addPeer: (p, ip) => calls.push(['add', p, ip]), removePeer: (p) => calls.push(['remove', p]), syncCompany: (c) => calls.push(['sync', c.slug]) };
+  const net = { hubPublicKey: () => pk(250), addPeer: (p, ip) => calls.push(['add', p, ip]), removePeer: (p) => calls.push(['remove', p]), syncCompany: (c) => calls.push(['sync', c.slug]), dropCompany: (c) => calls.push(['drop', c.slug]) };
   const state = {}; let saves = 0;
   const dir = createDirectory({ state, net, save: () => { saves += 1; }, endpoint: '3.18.181.56:51820' });
   return { dir, calls, state, saves: () => saves };
@@ -122,4 +122,42 @@ test('las empresas no se mezclan', () => {
   const { dir } = withServer();
   dir.createCompany({ slug: 'otra', name: 'Otra', rhKey: 'abcd' });
   expectError(() => dir.enroll({ empresa: 'otra', clave: 'ABCD-EFGH-JKLM', publicKey: pk(6), nombre: 'x', rol: 'telefono' }), 401);
+});
+
+test('dar de baja una empresa revoca todos sus equipos, libera su red y borra sus datos', () => {
+  const { dir, calls, state } = setup();
+  dir.createCompany({ slug: 'uno', name: 'Uno', rhKey: '1234' });
+  dir.createCompany({ slug: 'dos', name: 'Dos', rhKey: '5678' });
+  dir.enroll({ empresa: 'uno', clave: '1234', publicKey: pk(1), nombre: 'Tablet', rol: 'servidor' });
+  dir.enroll({ empresa: 'uno', clave: '1234', publicKey: pk(2), nombre: 'PC', rol: 'rh' });
+  calls.length = 0;
+  dir.deleteCompany('UNO');
+  assert.deepEqual(calls.filter((c) => c[0] === 'remove').map((c) => c[1]).sort(), [pk(1), pk(2)].sort());
+  assert.ok(calls.some((c) => c[0] === 'drop' && c[1] === 'uno'));
+  assert.equal(state.companies.uno, undefined);
+  assert.equal(dir.describe().length, 1);
+  // la red 10.77.1.0/24 queda libre para la siguiente empresa
+  assert.equal(dir.createCompany({ slug: 'tres', name: 'Tres', rhKey: '9999' }).red, '10.77.1.0/24');
+  expectError(() => dir.deleteCompany('uno'), 404);
+});
+
+test('los equipos de una empresa dada de baja ya no pueden pedir su configuración', () => {
+  const { dir } = setup();
+  dir.createCompany({ slug: 'uno', name: 'Uno', rhKey: '1234' });
+  const { deviceToken } = dir.enroll({ empresa: 'uno', clave: '1234', publicKey: pk(1), nombre: 'Tablet', rol: 'servidor' });
+  dir.deleteCompany('uno');
+  expectError(() => dir.config(deviceToken), 401);
+});
+
+test('companyInfo da el servidor de la empresa para la puerta pública y no inventa datos', () => {
+  const { dir } = setup();
+  dir.createCompany({ slug: 'uno', name: 'Uno', rhKey: '1234' });
+  assert.deepEqual(dir.companyInfo('uno'), { empresa: 'uno', nombre: 'Uno', red: '10.77.1.0/24', servidor: null, equipos: [] });
+  const { deviceToken } = dir.enroll({ empresa: 'uno', clave: '1234', publicKey: pk(1), nombre: 'Tablet', rol: 'servidor' });
+  dir.setServer(deviceToken, { fingerprint: 'a'.repeat(64), port: 8443 });
+  const info = dir.companyInfo('uno');
+  assert.deepEqual(info.servidor, { address: '10.77.1.1', port: 8443, fingerprint: 'a'.repeat(64) });
+  assert.equal(info.equipos.length, 1);
+  assert.equal(info.equipos[0].rol, 'servidor');
+  expectError(() => dir.companyInfo('nadie'), 404);
 });

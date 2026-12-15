@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Servicio del directorio de RELOchecador (VPS). Sin dependencias: solo Node 18+.
 //   node server.mjs                      -> arranca el servicio
-//   node server.mjs crear <id> <nombre> <claveRH>   | listar | clave-rh <id> <nueva> | revocar <id> <equipo>
+//   node server.mjs crear <id> <nombre> <claveRH>   | listar | clave-rh <id> <nueva> | revocar <id> <equipo> | baja <id>
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -11,7 +11,8 @@ import { createDirectory, DirError } from './core.mjs';
 const DATA = process.env.RELO_DIR_DATA ?? '/var/lib/relo-directorio';
 const CONF = process.env.RELO_DIR_CONF ?? '/etc/relo-directorio';
 const PORT = Number(process.env.RELO_DIR_PORT ?? 8444);
-const ADMIN_PORT = Number(process.env.RELO_DIR_ADMIN_PORT ?? 8445);
+// El 8445 es del portal público: la administración local va en el 8446 (solo 127.0.0.1).
+const ADMIN_PORT = Number(process.env.RELO_DIR_ADMIN_PORT ?? 8446);
 const IFACE = process.env.RELO_WG_IFACE ?? 'wg0';
 const ENDPOINT = process.env.RELO_WG_ENDPOINT ?? '3.18.181.56:51820';
 const CHAIN = 'RELO-WG';
@@ -29,11 +30,12 @@ async function admin(path, body) {
 }
 const [command, ...args] = process.argv.slice(2);
 if (command) {
-  const usage = () => { console.error('Uso: crear <id> <nombre> <claveRH> | listar | clave-rh <id> <nueva> | revocar <id> <equipo>'); process.exit(2); };
+  const usage = () => { console.error('Uso: crear <id> <nombre> <claveRH> | listar | clave-rh <id> <nueva> | revocar <id> <equipo> | baja <id>'); process.exit(2); };
   if (command === 'crear') { if (args.length < 3) usage(); console.log(await admin('/crear', { slug: args[0], name: args[1], rhKey: args[2] })); }
   else if (command === 'listar') console.log(JSON.stringify(await admin('/listar'), null, 2));
   else if (command === 'clave-rh') { if (args.length < 2) usage(); await admin('/clave-rh', { slug: args[0], rhKey: args[1] }); console.log('Clave de RH cambiada.'); }
   else if (command === 'revocar') { if (args.length < 2) usage(); await admin('/revocar', { slug: args[0], id: args[1] }); console.log('Equipo dado de baja.'); }
+  else if (command === 'baja') { if (args.length < 1) usage(); await admin('/baja', { slug: args[0] }); console.log('Empresa dada de baja.'); }
   else usage();
   process.exit(0);
 }
@@ -56,11 +58,17 @@ function resetChain() {
   run('iptables', ['-A', CHAIN, '-o', IFACE, '-j', 'DROP']);
   ensureJump();
 }
+function disallow(rule) { while (tryRun('iptables', ['-D', CHAIN, ...rule, '-j', 'ACCEPT'])); }
 function allow(rule) { if (!tryRun('iptables', ['-C', CHAIN, ...rule, '-j', 'ACCEPT'])) run('iptables', ['-I', CHAIN, '1', ...rule, '-j', 'ACCEPT']); }
 const net = {
   hubPublicKey: () => run('wg', ['show', IFACE, 'public-key']),
   addPeer: (publicKey, ip) => run('wg', ['set', IFACE, 'peer', publicKey, 'allowed-ips', `${ip}/32`]),
   removePeer: (publicKey) => run('wg', ['set', IFACE, 'peer', publicKey, 'remove']),
+  dropCompany: (c) => {
+    const base = `10.77.${c.n}`;
+    disallow(['-i', IFACE, '-o', IFACE, '-s', `${base}.0/24`, '-d', `${base}.1/32`]);
+    disallow(['-i', IFACE, '-o', IFACE, '-s', `${base}.1/32`, '-d', `${base}.0/24`]);
+  },
   syncCompany: (c) => {
     const base = `10.77.${c.n}`;
     allow(['-i', IFACE, '-o', IFACE, '-s', `${base}.0/24`, '-d', `${base}.1/32`]);
@@ -121,9 +129,11 @@ https.createServer({ key: readFileSync(`${CONF}/key.pem`), cert: readFileSync(`$
 http.createServer(handler(async (req, res) => {
   const { pathname } = new URL(req.url ?? '/', 'http://x');
   if (req.method === 'GET' && pathname === '/listar') return send(res, 200, directory.describe());
+  if (req.method === 'GET' && pathname.startsWith('/empresa/')) return send(res, 200, directory.companyInfo(decodeURIComponent(pathname.slice(9))));
   const body = await readJson(req);
   if (pathname === '/crear') return send(res, 200, directory.createCompany(body));
   if (pathname === '/clave-rh') { directory.setRhKey(body.slug, body.rhKey); return send(res, 200, { ok: true }); }
   if (pathname === '/revocar') { directory.revoke(body.slug, body.id); return send(res, 200, { ok: true }); }
+  if (pathname === '/baja') { directory.deleteCompany(body.slug); return send(res, 200, { ok: true }); }
   throw new DirError(404, 'No existe.');
 })).listen(ADMIN_PORT, '127.0.0.1');
