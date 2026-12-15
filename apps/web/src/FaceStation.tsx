@@ -5,6 +5,7 @@ import { api, ApiError, temporaryPunchError } from './api.js';
 import { punchLabels, punchReason } from './Checador.js';
 import { FaceFrame, readGuide, type FaceGuide } from './face-guide.js';
 import { currentLocation } from './location.js';
+import { PunchUnconfirmedError, retryPunch } from './punch-retry.js';
 import {
   clearPunchSync, exportStationPunches, importStationPunches, listStationPunches, removeOfflinePunch,
   schedulePunchSync, sendStationPunch, stationDeviceKey as deviceKey,
@@ -235,13 +236,18 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
               if (!active) return;
             }
             const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(token ? { 'x-device-token': token } : { 'x-mobile-station': '1' }) };
-            const response = await fetch('/api/v1/punches/automatic-face', { method: 'POST', headers,
-              body: JSON.stringify({ photo, lat: latestPosition.latitude, lng: latestPosition.longitude, accuracy: latestPosition.accuracy }), signal: controller.signal });
-            const result = await response.json();
+            const attemptId = crypto.randomUUID();
+            const payload = JSON.stringify({ photo, lat: latestPosition.latitude, lng: latestPosition.longitude, accuracy: latestPosition.accuracy, attemptId });
+            const { response, result } = await retryPunch(async () => {
+              const response = await fetch('/api/v1/punches/automatic-face', { method: 'POST', headers, body: payload, signal: controller.signal });
+              if (response.status >= 500 || response.status === 429) throw new ApiError(response.status, 'El servidor no respondió.');
+              const result: unknown = await response.json();
+              return { response, result };
+            }, () => delay(800));
             if (!active) return;
             if (response.ok) { onRecognized(result as PunchDto); return; }
             if (response.status === 428) {
-              const challenge = FaceChallengeSchema.parse(result.challenge);
+              const challenge = FaceChallengeSchema.parse((result as { challenge?: unknown }).challenge);
               setMessage('Sigue mirando de frente…');
               await delay(1200); if (!active) return;
               context.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -256,13 +262,17 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
               latestPosition = await currentLocation('Permite usar tu ubicación para registrar la checada.');
               if (!active) return;
               const credentials = token ? { deviceToken: token } : { mobileStation: true as const };
-              const receipt = await api.punch({ type: 'IN', automatic: true, lat: latestPosition.latitude, lng: latestPosition.longitude,
-                accuracy: latestPosition.accuracy, offlineId: crypto.randomUUID(), faceProof: { challengeId: challenge.id, frames: [photo, second, front] } }, credentials, controller.signal);
+              const challengePayload = { type: 'IN' as const, automatic: true as const, lat: latestPosition.latitude, lng: latestPosition.longitude,
+                accuracy: latestPosition.accuracy, offlineId: attemptId, faceProof: { challengeId: challenge.id, frames: [photo, second, front] as [string, string, string] } };
+              const receipt = await retryPunch(() => api.punch(challengePayload, credentials, controller.signal), () => delay(800));
               if (active) onRecognized(receipt);
               return;
             }
-            setMessage(result.message ?? 'Mira de frente y acércate a la cámara.');
-          } catch (failure) { if (active) setMessage(messageFor(failure)); }
+            setMessage((result as { message?: string }).message ?? 'Mira de frente y acércate a la cámara.');
+          } catch (failure) {
+            if (active) setMessage(messageFor(failure));
+            if (failure instanceof PunchUnconfirmedError) return;
+          }
         }
       }
       if (active) timer = setTimeout(() => void scan(), 4000);

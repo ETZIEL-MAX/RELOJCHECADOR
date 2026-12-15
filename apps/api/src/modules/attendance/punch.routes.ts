@@ -607,8 +607,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     bodyLimit: 300_000,
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     schema: { body: z.object({ photo: z.base64().min(24).max(240_000), lat: z.number().min(-90).max(90),
-      lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100_000) }),
-      response: { 201: PunchSchema, 428: z.object({ message: z.string(), challenge: FaceChallengeSchema }) } },
+      lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100_000), attemptId: z.uuid().optional() }),
+      response: { 200: PunchSchema, 201: PunchSchema, 428: z.object({ message: z.string(), challenge: FaceChallengeSchema }) } },
   }, async (req, reply) => {
     if (!biometrics) throw app.httpErrors.serviceUnavailable('La biometría no está habilitada');
     const token = req.headers['x-device-token'];
@@ -618,6 +618,23 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     const company = mobile ? await db.company.findUnique({ where: { instanceSlot: 1 }, select: { id: true } }) : null;
     const companyId = located?.device.companyId ?? company?.id;
     if (!companyId) throw app.httpErrors.notFound('Empresa no disponible');
+    const findAttempt = async (tx: Prisma.TransactionClient) => {
+      if (!req.body.attemptId) return null;
+      const prior = await tx.punch.findUnique({ where: { companyId_offlineId: { companyId, offlineId: req.body.attemptId } } });
+      if (!prior) return null;
+      if (prior.deviceId !== (located?.device.id ?? null) || prior.offlineCapturedAt !== null || prior.note !== null ||
+          prior.lat?.toNumber() !== req.body.lat || prior.lng?.toNumber() !== req.body.lng || prior.accuracy !== req.body.accuracy) {
+        throw app.httpErrors.conflict('El identificador de checada ya se usó con otros datos.');
+      }
+      const [employee, branch] = await Promise.all([
+        tx.employee.findFirst({ where: { id: prior.employeeId, companyId }, select: { name: true, number: true } }),
+        tx.branch.findFirst({ where: { id: prior.branchId, companyId }, select: { name: true } }),
+      ]);
+      return { ...formatPunch(prior), ...(employee && { employeeName: employee.name, employeeNumber: employee.number }),
+        ...(branch && { branchName: branch.name }) };
+    };
+    const previous = await findAttempt(db);
+    if (previous) return reply.code(200).header('Cache-Control', 'no-store').send(previous);
     let sample;
     const photo = Buffer.from(req.body.photo, 'base64');
     try { [sample] = await biometrics.analyzer.analyze([photo]); }
@@ -653,7 +670,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         challenge: { id: challenge.id, turn, expiresAt: expiresAt.toISOString() },
       });
     }
-    const row = await db.$transaction(async (tx) => {
+    let row;
+    try { row = await db.$transaction(async (tx) => {
+      const duplicate = await findAttempt(tx);
+      if (duplicate) return { duplicate };
       const employee = await tx.employee.findFirst({ where: { id: match.employeeId, companyId, active: true }, include: { branch: true } });
       const profile = await tx.faceProfile.findUnique({ where: { companyId, employeeId: match.employeeId }, select: { id: true } });
       if (!employee || !employee.branch.active || profile?.id !== match.profileId || (located && !deviceAllowsEmployee(located.device, employee))) {
@@ -684,14 +704,21 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       const needsReview = gps.status === 'REVIEW';
       const reviewPhoto = needsReview ? Uint8Array.from(biometrics.vault.sealReviewPhoto({ companyId, employeeId: employee.id }, photo)) : null;
       const created = await tx.punch.create({ data: { companyId, employeeId: employee.id, branchId: branch.id,
-        deviceId: located?.device.id ?? null, type, at: now, lat: req.body.lat, lng: req.body.lng, accuracy: req.body.accuracy,
+        deviceId: located?.device.id ?? null, offlineId: req.body.attemptId ?? null, type, at: now, lat: req.body.lat, lng: req.body.lng, accuracy: req.body.accuracy,
         distanceM: gps.distanceM, status: needsReview ? 'REVIEW' : 'OK',
         reason: gps.reason,
         reviewPhoto: null, faceScore: match.score, livenessScore: Math.min(sample.live, sample.real) } });
       if (located) await tx.device.update({ where: { id: located.device.id }, data: { lastSeenAt: now } });
       await tx.outboxEvent.create({ data: { companyId, type: 'punch.recorded', payload: { punchId: created.id, employeeId: employee.id, status: created.status } } });
       return { created, reviewPhoto, employeeName: employee.name, employeeNumber: employee.number, branchName: branch.name };
-    }, { isolationLevel: 'Serializable' });
+    }, { isolationLevel: 'Serializable' }); } catch (error) {
+      if (req.body.attemptId && error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
+        const duplicate = await findAttempt(db);
+        if (duplicate) return reply.code(200).header('Cache-Control', 'no-store').send(duplicate);
+      }
+      throw error;
+    }
+    if ('duplicate' in row && row.duplicate) return reply.code(200).header('Cache-Control', 'no-store').send(row.duplicate);
     if (row.reviewPhoto) rememberReviewImage(companyId, row.created.id, row.reviewPhoto);
     return reply.code(201).header('Cache-Control', 'no-store').send({ ...formatPunch(row.created),
       employeeName: row.employeeName, employeeNumber: row.employeeNumber, branchName: row.branchName });
@@ -721,7 +748,6 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     if (automatic && (!offlineId || isVisit)) throw app.httpErrors.badRequest('La checada automática requiere un identificador válido');
 
     async function priorPunch(tx: Prisma.TransactionClient) {
-      if (mobile) return null;
       if (!offlineId) return null;
       let companyId: string;
       let deviceId: string | undefined;
@@ -730,6 +756,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         const { device } = await locateDevice(tx, req);
         companyId = device.companyId;
         deviceId = device.id;
+      } else if (mobile) {
+        const company = await tx.company.findUnique({ where: { instanceSlot: 1 }, select: { id: true } });
+        if (!company) throw app.httpErrors.notFound('Empresa no disponible');
+        companyId = company.id;
       } else {
         const { employee } = await locateEmployee(tx, req);
         companyId = employee.companyId;
@@ -737,7 +767,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       }
       const row = await tx.punch.findUnique({ where: { companyId_offlineId: { companyId, offlineId } } });
       if (!row) return null;
-      if ((deviceId && row.deviceId !== deviceId) || (employeeId && (row.employeeId !== employeeId || row.deviceId !== null)) ||
+      if ((deviceId && row.deviceId !== deviceId) || (mobile && row.deviceId !== null) || (employeeId && (row.employeeId !== employeeId || row.deviceId !== null)) ||
           row.lat?.toNumber() !== lat || row.lng?.toNumber() !== lng || row.accuracy !== accuracy ||
           row.clientSiteId !== (clientSiteId ?? null) || row.note !== (note ?? null) ||
           (!automatic && row.type !== requestedType) ||

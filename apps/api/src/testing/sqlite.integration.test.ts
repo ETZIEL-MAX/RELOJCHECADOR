@@ -265,9 +265,15 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       await db.punch.update({ where: { id: inside.json<{ id: string }>().id }, data: { at: new Date(Date.now() - 180_000) } });
       const outOfRange = await auto({ ...autoPayload, lat: 20 });
       expect(outOfRange.statusCode, outOfRange.body).toBe(403);
-      const autoResult = await auto(autoPayload);
+      const attemptId = randomUUID();
+      const autoResult = await auto({ ...autoPayload, attemptId });
       expect(autoResult.statusCode, autoResult.body).toBe(201);
       expect(autoResult.json()).toMatchObject({ status: 'OK', employeeId: stationEmployee.id });
+      const autoRetry = await auto({ ...autoPayload, attemptId });
+      expect(autoRetry.statusCode, autoRetry.body).toBe(200);
+      expect(autoRetry.json().id).toBe(autoResult.json().id);
+      expect((await auto({ ...autoPayload, attemptId, lat: 20 })).statusCode).toBe(409);
+      expect((await auto({ ...autoPayload, attemptId }, headers)).statusCode).toBe(409);
       expect((await auto(autoPayload)).statusCode).toBe(409);
       const beforeHundred = await db.punch.count({ where: { companyId: company.id, employeeId: stationEmployee.id, status: 'OK' } });
       const historical = Array.from({ length: 99 - beforeHundred }, () => ({ companyId: company.id, employeeId: stationEmployee.id,
@@ -277,10 +283,14 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       const hundredth = await auto(autoPayload);
       expect(hundredth.statusCode, hundredth.body).toBe(428);
       const hundredChallenge = hundredth.json<{ challenge: { id: string; turn: string } }>().challenge;
-      const completedHundred = await mobileSend({ ...location, offlineId: randomUUID(),
-        faceProof: { challengeId: hundredChallenge.id, frames: framesFor(hundredChallenge.turn) } });
+      const hundredPayload = { ...location, offlineId: randomUUID(),
+        faceProof: { challengeId: hundredChallenge.id, frames: framesFor(hundredChallenge.turn) } };
+      const completedHundred = await mobileSend(hundredPayload);
       expect(completedHundred.statusCode, completedHundred.body).toBe(201);
       expect(completedHundred.json()).toMatchObject({ status: 'OK', employeeId: stationEmployee.id });
+      const hundredRetry = await mobileSend(hundredPayload);
+      expect(hundredRetry.statusCode, hundredRetry.body).toBe(200);
+      expect(hundredRetry.json().id).toBe(completedHundred.json().id);
       await db.punch.delete({ where: { id: completedHundred.json<{ id: string }>().id } });
       await db.punch.deleteMany({ where: { note: 'test-contador-100' } });
       const weakMatch = await auto({ ...autoPayload, photo: frame(18) });
