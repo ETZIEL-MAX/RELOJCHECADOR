@@ -1,0 +1,76 @@
+# Estado y prioridades del reloj checador
+
+**Actualizado:** 14 de diciembre de 2026.
+
+**Rama de trabajo:** `codex/una-empresa-sqlite`.
+
+## Objetivo principal
+
+Tener un reloj checador sencillo y confiable: el empleado se identifica con la cámara, la empresa ve la asistencia por semana y puede descargarla en Excel. La meta posterior es usar dos aplicaciones Android: una de checador y otra de nómina que también sea el servidor de la empresa.
+
+**Importante:** este archivo describe avances y trabajo pendiente. No significa que todos los cambios estén instalados en el servidor de uso diario, ni que las aplicaciones Android ya estén terminadas. Antes de publicar cualquier cambio hay que confirmar qué versión está instalada y respaldar los datos.
+
+## En qué nos quedamos
+
+- El sistema web ya tiene `/checar`, una sección **Semana** y un **resumen de asistencia** dentro de Prenómina en el código de esta rama. La disponibilidad de esos cambios en el servidor actual debe verificarse.
+- Ya existe **Descargar Excel** en Checadas y otro archivo de prenómina con una hoja de asistencia. El Excel de checadas actual necesita mejoras: muestra UTC, códigos como `IN` y `OK`, y la hora de recepción en vez de la hora de captura cuando la checada llegó sin conexión.
+- Ya se prepararon componentes Android para guardar plantillas y checadas cifradas, sincronizar registros con identificadores únicos y mostrar la cámara. Algunas pruebas pasaron en un emulador, pero **la cámara aún no reconoce rostros en la app y el servidor de nómina aún no corre completo en Android**.
+- Una prueba aislada ejecutó Node 24 y SQLite en un emulador y conservó sus datos al reiniciar. Es una compilación de Node móvil de terceros en etapa experimental; no demuestra que la API, Prisma, los modelos faciales y el servidor de producción funcionen completos en Android.
+- La revisión técnica anterior documentó pruebas de navegador fallidas, posibles checadas sin conexión atascadas y problemas de límite de solicitudes. Son hallazgos que deben volver a comprobarse; consulta [el plan técnico anterior](docs/superpowers/plans/2026-12-14-lo-que-falta.md).
+
+## Orden de trabajo
+
+### Prioridad 1 — Proteger la información y que las checadas lleguen
+
+- [ ] Identificar la versión que usa el servidor actual y respaldar la base SQLite **y las claves necesarias para leer los rostros**. Restaurar una copia en un entorno aislado y comprobar empleados y checadas.
+- [ ] Revisar si existen checadas pendientes en teléfonos o estaciones y recuperar las que estén atoradas, sin borrar datos ni marcarlas dos veces.
+- [ ] Corregir la sincronización existente con biometría activa y probar que una respuesta perdida se reintente con el mismo identificador. También agregar identificador único al flujo automático `/checar`.
+- [ ] Comprobar que los límites de peticiones y la configuración del proxy permitan checar a varias personas en la entrada, sin confiar en direcciones falsificadas.
+- [ ] Corregir las pruebas de navegador que fallen y repetirlas con la versión actual.
+
+**Listo cuando:** una checada confirmada aparece una sola vez; una pendiente permanece guardada hasta obtener su comprobante; y una copia de seguridad se puede restaurar.
+
+### Prioridad 2 — Checador rápido y claro
+
+- [ ] Probar `/checar` con una persona registrada, una no registrada y condiciones normales de luz, en teléfono y computadora reales. Medir también intentos con foto y pantalla: no dar por garantizado el rechazo de todos los engaños sin pruebas.
+- [ ] Revisar permisos y precisión de ubicación en distintos teléfonos. Mostrar un mensaje claro si falta permiso, señal o la ubicación está fuera de la zona.
+- [ ] Mantener la cámara como acción principal y mensajes simples: **checó**, **guardada para enviar** o **revisar ubicación**. No generar revisión de rostro; la revisión se reserva para problemas de ubicación. Si no se identifica con suficiente certeza, pedir repetir sin registrar una identidad dudosa.
+- [ ] Resolver el flujo antiguo sin biometría que todavía puede generar `BIOMETRY_PENDING`. No aplicar la propuesta antigua de mandar rostros sin conexión a revisión: el usuario pidió quitar esa revisión.
+- [ ] Probar entradas y salidas, el comportamiento de checadas repetidas y la prueba de presencia ocasional solicitada. Definir cómo registrar comida sin complicar la pantalla.
+
+**Listo cuando:** las pruebas acordadas pasan en equipos reales, la ubicación es entendible y no aparecen checadas de personas equivocadas en los casos probados.
+
+### Prioridad 3 — Ver la asistencia fácil y exportarla a Excel
+
+- [ ] Revisar la vista **Semana** en celular y computadora: avanzar y retroceder, ver nombre, día, hora y estado, y distinguir «sin checadas» de una falta confirmada.
+- [ ] Agregar o ajustar filtros simples por semana, empleado y sucursal, si hacen falta para encontrar información sin complicar la pantalla.
+- [ ] Mejorar el Excel de checadas: fecha y hora de **captura**, zona horaria de la empresa, encabezados claros y tipos y estados en español. Ejemplo: «Entrada», «Salida», «Registrada» o «Revisar ubicación».
+- [ ] Preparar una hoja de asistencia semanal fácil de leer por persona y día, con una leyenda clara. No inventar faltas, horas trabajadas ni pagos cuando falten datos o no se hayan calculado.
+- [ ] Comprobar que lo mostrado en pantalla coincida con el Excel, incluyendo cruces de medianoche, horas de verano donde apliquen, rechazos y registros enviados después de estar sin conexión.
+- [ ] Abrir el `.xlsx` generado en Excel y, cuando se defina la necesidad, comprobar compatibilidad con el otro programa o forma de compartir que se vaya a usar.
+
+**Listo cuando:** RH puede elegir una semana, entender la asistencia en pantalla y abrir un Excel con los mismos datos y horas correctas.
+
+### Prioridad 4 — Publicar los cambios verificados
+
+- [ ] Verificar la copia de seguridad, las claves y que no existan identificadores repetidos antes de ejecutar migraciones.
+- [ ] Publicar los cambios ya comprobados en el servidor de una empresa y probar el panel, `/checar`, ubicación y descarga desde computadora y celular.
+- [ ] Documentar cómo agregar empleados, enrolar su rostro, revisar ubicación y descargar asistencia. Guardar un commit por cada función terminada.
+
+**Listo cuando:** la versión en uso contiene los cambios y una prueba completa confirma que se conservaron los datos.
+
+### Prioridad 5 — Dos aplicaciones Android
+
+- [ ] **Nómina y servidor:** integrar y probar la API completa, SQLite, migraciones, claves, panel y respaldos en la tablet. Validar el Node móvil y sus dependencias; la prueba experimental actual no basta para producción.
+- [ ] **Checador:** integrar cámara, modelo facial compatible, plantillas cifradas y cola local. No guardar fotos de revisión en disco; las nuevas solo se mantienen en memoria.
+- [ ] Sincronizar altas, bajas y checadas con la API; conservar los identificadores al reintentar. Las bajas y revocaciones solo llegan a un dispositivo desconectado cuando vuelve a conectarse.
+- [ ] Preparar acceso remoto por HTTPS y probar suspensión, reinicio, falta de internet, energía y restauración de copias. No asumir que Android mantendrá el servidor disponible todo el tiempo.
+- [ ] Probar en varios dispositivos físicos compatibles y preparar instaladores e instrucciones. No presentar los prototipos actuales como apps terminadas.
+
+**Listo cuando:** las dos apps pasan el recorrido completo con datos de prueba, sin perder ni duplicar checadas, y se ha ensayado la restauración antes de migrar información real.
+
+## Referencias
+
+- [Plan técnico anterior](docs/superpowers/plans/2026-12-14-lo-que-falta.md): hallazgos detallados; algunas propuestas antiguas, como revisar rostros sin conexión, quedan sustituidas por la decisión del usuario indicada arriba.
+- [Plan de las dos aplicaciones](PLAN-DOS-APLICACIONES.md): arquitectura y antecedentes; contiene apartados históricos que pueden estar desactualizados.
+- [Estado del proyecto Android](android/README.md) y [prueba de Node y SQLite](android/node-probe/README.md).
