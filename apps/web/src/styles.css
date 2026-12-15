@@ -273,3 +273,8 @@ input, select, textarea { font-size: max(1rem, 16px); } /* menos de 16 px hace q
   .station-wrap { width: min(38rem, calc(100vw - 4rem)); }
   .station-card .check-button { min-height: 5rem; font-size: 1.5rem; }
 }
+
+.back-bar { position: sticky; top: 0; z-index: 40; padding: max(.5rem, env(safe-area-inset-top)) max(.75rem, env(safe-area-inset-left)) .35rem; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); }
+.back-button { min-height: 48px; padding-inline: 1.1rem; font-size: 1.05rem; font-weight: 700; justify-self: start; width: fit-content; }
+.panel-page > .back-button { margin-bottom: .6rem; }
+.home-choices { gap: 1.1rem; } .home-choices p { font-size: .95rem; margin-top: -.35rem; }

@@ -81,9 +81,23 @@ export function Panel() {
   const { token, user, logout, logoutError, signingOut } = useAuth();
   const capabilities = useRows((signal) => api.punchCapabilities(signal));
   const [params] = useSearchParams();
-  const [section, setSection] = useState<Section>(() =>
+  const [section, setSectionNow] = useState<Section>(() =>
     params.get('seccion') === 'tablets' && user && hasRole(user.role, ['HR']) ? 'Tablets' : 'Resumen');
   const [showSettings, setShowSettings] = useState(false);
+  // Recorrido de secciones: la flecha «Atrás» regresa a la anterior, sin tener que buscarla en el menú.
+  const [trail, setTrail] = useState<Section[]>([]);
+  const setSection = (next: Section) => {
+    if (next === section) return;
+    setTrail((previous) => [...previous.slice(-19), section]);
+    setSectionNow(next);
+  };
+  const goBack = () => {
+    const previous = trail.at(-1);
+    if (!previous) return;
+    setTrail(trail.slice(0, -1));
+    setShowSettings(false);
+    setSectionNow(previous);
+  };
   const [range, setRange] = useState(() => ({ start: today(), end: today() }));
   const [dateError, setDateError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -131,6 +145,7 @@ export function Panel() {
         <div className="toolbar"><span className="muted">{user.name}</span><button className="btn" disabled={signingOut} onClick={logout}>Salir</button></div>
       </header>
       {logoutError && <p className="error feedback" role="alert">{logoutError}</p>}
+      {trail.length > 0 && <button type="button" className="btn back-button" onClick={goBack} aria-label={`Volver a ${trail.at(-1)}`}>← Atrás</button>}
       <div className="panel-title panel-heading"><h1>Panel de asistencia</h1>
         <Link className="btn" to={capabilities.value?.faceRequired === false ? '/checador' : '/checar'}>Abrir checador</Link>
       </div>

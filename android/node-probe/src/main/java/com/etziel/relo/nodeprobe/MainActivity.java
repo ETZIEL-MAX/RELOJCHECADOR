@@ -12,7 +12,10 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputType;
+import android.view.MenuItem;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
@@ -46,9 +49,15 @@ public final class MainActivity extends Activity {
         box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         Branding.card(this, box);
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = scroller = new ScrollView(this);
         Branding.background(this, scroll);
         scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        // Deja libre la barra de navegación (y el teclado) para que el último botón se pueda tocar.
+        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom() + Branding.dp(this, 72));
+            return insets;
+        });
         FrameLayout.LayoutParams cardParams = Branding.cardParams(this);
         cardParams.topMargin = Math.round(104 * getResources().getDisplayMetrics().density); // debajo de la barra superior
         cardParams.gravity = android.view.Gravity.TOP; // en una pantalla que se desplaza, arriba y no centrada
@@ -59,8 +68,24 @@ public final class MainActivity extends Activity {
         if (current != null && "servidor".equals(current.rol)) afterRegistration(); else showRegistration(null);
     }
 
-    /** El servidor de la empresa no se cierra: atrás solo la manda al fondo, sigue encendido. */
-    @Override public void onBackPressed() { moveTaskToBack(true); }
+    /** Qué hace «atrás» en la pantalla actual. Sin pantalla anterior, solo manda la app al fondo: el servidor sigue encendido. */
+    private Runnable backAction;
+    private ScrollView scroller;
+
+    private void setBack(Runnable action) {
+        backAction = action;
+        Branding.showBackArrow(this, action != null);
+        if (scroller != null) scroller.scrollTo(0, 0); // cada pantalla empieza desde arriba
+    }
+
+    @Override public void onBackPressed() {
+        if (backAction != null) backAction.run(); else moveTaskToBack(true);
+    }
+
+    @Override public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == android.R.id.home) { onBackPressed(); return true; }
+        return super.onOptionsItemSelected(item);
+    }
 
     private boolean hasRhAccount() {
         return new File(getFilesDir(), ServerService.RH_READY_FILE).isFile() || new File(getFilesDir(), ServerService.PENDING_ADMIN_FILE).isFile();
@@ -75,43 +100,25 @@ public final class MainActivity extends Activity {
     private void showRhAccountForm(String problem) {
         handler.removeCallbacksAndMessages(null);
         box.removeAllViews();
-        TextView title = new TextView(this);
-        title.setText("Crea la cuenta de RH");
-        title.setTextSize(24);
-        box.addView(title);
-        TextView help = new TextView(this);
-        help.setText("Con este correo y contraseña entra RH al panel de nóminas, desde esta tablet o desde un enlace en cualquier computadora. Guárdalos: son de RH y nadie más los puede recuperar.");
-        help.setTextSize(16);
-        help.setPadding(0, 16, 0, 24);
-        box.addView(help);
-        EditText email = new EditText(this);
-        email.setHint("Correo de RH");
-        email.setSingleLine(true);
-        email.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        box.addView(email);
-        EditText password = new EditText(this);
-        password.setHint("Contraseña (mínimo 12 caracteres)");
-        password.setSingleLine(true);
-        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(password);
-        EditText again = new EditText(this);
-        again.setHint("Repite la contraseña");
-        again.setSingleLine(true);
-        again.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(again);
-        TextView error = new TextView(this);
-        error.setTextColor(0xffb3261e);
-        error.setPadding(0, 12, 0, 12);
-        if (problem != null) error.setText(problem);
-        box.addView(error);
-        Button create = new Button(this);
-        create.setText("Crear cuenta y encender el servidor");
+        box.addView(Branding.header(this, "Crea la cuenta de RH", "Paso 2 de 2"));
+        box.addView(Branding.paragraph(this, "Con este correo y esta contraseña entrará RH al panel de nóminas: desde esta tablet o desde cualquier computadora."), Branding.gap(this, 14));
+        box.addView(Branding.note(this, "Guárdalos bien: son solo de RH y nadie más los puede recuperar.", 1), Branding.gap(this, 12));
+        EditText email = Branding.field(this, box, "Correo de RH", "rh@miempresa.mx", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText password = Branding.field(this, box, "Contraseña (mínimo 12 caracteres)", "Contraseña", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText again = Branding.field(this, box, "Repite la contraseña", "Otra vez", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        TextView error = Branding.note(this, "", 2);
+        error.setVisibility(View.GONE);
+        box.addView(error, Branding.gap(this, 12));
+        if (problem != null) { error.setText(problem); error.setVisibility(View.VISIBLE); }
+        Button create = Branding.primary(this, "Crear cuenta y encender el servidor");
         create.setOnClickListener(view -> {
             String mail = email.getText().toString().trim();
             String clave = password.getText().toString();
-            if (!mail.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) { error.setText("Escribe un correo válido."); return; }
-            if (clave.length() < 12) { error.setText("La contraseña necesita al menos 12 caracteres."); return; }
-            if (!clave.equals(again.getText().toString())) { error.setText("Las contraseñas no coinciden."); return; }
+            String message = null;
+            if (!mail.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) message = "Escribe un correo válido, por ejemplo rh@miempresa.mx.";
+            else if (clave.length() < 12) message = "La contraseña necesita al menos 12 caracteres.";
+            else if (!clave.equals(again.getText().toString())) message = "Las dos contraseñas no coinciden.";
+            if (message != null) { error.setText(message); error.setVisibility(View.VISIBLE); return; }
             try {
                 JSONObject account = new JSONObject().put("email", mail).put("password", clave);
                 try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), ServerService.PENDING_ADMIN_FILE))) {
@@ -119,48 +126,39 @@ public final class MainActivity extends Activity {
                 }
             } catch (Exception failure) {
                 error.setText("No se pudo guardar la cuenta. Intenta de nuevo.");
+                error.setVisibility(View.VISIBLE);
                 return;
             }
             startServer();
         });
-        box.addView(create);
+        box.addView(create, Branding.gap(this, 14));
+        setBack(() -> showRegistration(null));
     }
 
     // ---- Registro de la tablet como servidor de una empresa ----
 
     private void showRegistration(String problem) {
         handler.removeCallbacksAndMessages(null);
+        status = null;
         box.removeAllViews();
-        TextView title = new TextView(this);
-        title.setText("Nóminas RELO");
-        title.setTextSize(24);
-        box.addView(title);
-        TextView help = new TextView(this);
-        help.setText("Escribe el nombre de tu empresa y su contraseña (se dan de alta en la página de RELO) para que este equipo sea el servidor de nóminas.");
-        help.setTextSize(16);
-        help.setPadding(0, 16, 0, 24);
-        box.addView(help);
-        EditText company = new EditText(this);
-        company.setHint("Empresa");
-        company.setSingleLine(true);
-        box.addView(company);
-        EditText key = new EditText(this);
-        key.setHint("Contraseña de la empresa");
-        key.setSingleLine(true);
-        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(key);
-        TextView error = new TextView(this);
-        error.setTextColor(0xffb3261e);
-        error.setPadding(0, 12, 0, 12);
-        if (problem != null) error.setText(problem);
-        box.addView(error);
-        Button register = new Button(this);
-        register.setText("Registrar esta tablet");
+        box.addView(Branding.header(this, "Nóminas RELO", "El servidor y el panel de RH de tu empresa"));
+        box.addView(Branding.paragraph(this, "Esta tablet será el cerebro de tu empresa: guarda las checadas de todos y calcula las nóminas. Para empezar, paso 1 de 2:"), Branding.gap(this, 14));
+        box.addView(Branding.steps(this,
+            "Crea tu empresa en la web de RELO (botón de abajo), si aún no lo hiciste.",
+            "Escribe aquí el nombre de tu empresa y su contraseña: te los dio la web al crearla."), Branding.gap(this, 10));
+        EditText company = Branding.field(this, box, "Nombre de tu empresa", "Ejemplo: mi-empresa");
+        EditText key = Branding.field(this, box, "Contraseña de la empresa", "La que te dio la web", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        TextView error = Branding.note(this, "", 2);
+        error.setVisibility(View.GONE);
+        box.addView(error, Branding.gap(this, 12));
+        if (problem != null) { error.setText(problem); error.setVisibility(View.VISIBLE); }
+        Button register = Branding.primary(this, "Registrar esta tablet");
         register.setOnClickListener(view -> {
             String empresa = company.getText().toString().trim();
             String clave = key.getText().toString().trim();
-            if (empresa.isEmpty() || clave.isEmpty()) { error.setText("Escribe la empresa y su contraseña."); return; }
+            if (empresa.isEmpty() || clave.isEmpty()) { error.setText("Falta algo: escribe el nombre de tu empresa y su contraseña."); error.setVisibility(View.VISIBLE); return; }
             error.setText("Registrando…");
+            error.setVisibility(View.VISIBLE);
             register.setEnabled(false);
             new Thread(() -> {
                 try {
@@ -180,16 +178,35 @@ public final class MainActivity extends Activity {
                 }
             }, "relo-register").start();
         });
-        box.addView(register);
+        box.addView(register, Branding.gap(this, 14));
+        box.addView(Branding.note(this, "Deja esta tablet conectada a la corriente y al Wi-Fi: mientras esté encendida, tus empleados pueden checar.", 0), Branding.gap(this, 12));
         box.addView(Branding.webLink(this));
+        // Si ya había una empresa registrada, la flecha regresa a la pantalla del servidor encendido.
+        Enrollment existing = Enrollment.load(this);
+        setBack(existing != null && "servidor".equals(existing.rol) && hasRhAccount() ? this::startServer : null);
     }
 
     // ---- Servidor encendido ----
 
     private void startServer() {
         Intent consent = Vpn.permissionIntent(this);
-        if (consent != null) { startActivityForResult(consent, VPN_REQUEST); return; }
+        if (consent != null) { showVpnExplanation(consent); return; }
         showStatus();
+    }
+
+    /** Antes del diálogo de Android, explica qué es el permiso de VPN y por qué se pide. */
+    private void showVpnExplanation(Intent consent) {
+        handler.removeCallbacksAndMessages(null);
+        status = null;
+        box.removeAllViews();
+        box.addView(Branding.title(this, "Un permiso de Android"));
+        box.addView(Branding.paragraph(this, "Android te va a preguntar si permites una «conexión VPN»."), Branding.gap(this, 12));
+        box.addView(Branding.note(this, "Es normal y es seguro: es el túnel privado por el que los teléfonos y tablets de tu empresa llegan a este servidor. Sin él nadie podría checar.", 0), Branding.gap(this, 12));
+        box.addView(Branding.paragraph(this, "Cuando aparezca el aviso, toca «Aceptar» (o «OK»)."), Branding.gap(this, 12));
+        Button ok = Branding.primary(this, "Entendido, continuar");
+        ok.setOnClickListener(view -> startActivityForResult(consent, VPN_REQUEST));
+        box.addView(ok, Branding.gap(this, 18));
+        setBack(null);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -216,25 +233,43 @@ public final class MainActivity extends Activity {
 
     private void showStatus() {
         box.removeAllViews();
+        setBack(null);
+        box.addView(Branding.header(this, "Nóminas RELO", "El servidor de tu empresa"));
         status = new TextView(this);
-        status.setTextSize(18);
-        box.addView(status);
-        open = new Button(this);
-        open.setText("Abrir el panel en esta tablet");
+        status.setTextSize(20);
+        status.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        status.setTextColor(Branding.GREEN_DARK);
+        box.addView(status, Branding.gap(this, 14));
+        rhInfo = Branding.note(this, "", 0);
+        box.addView(rhInfo, Branding.gap(this, 10));
+        open = Branding.primary(this, "Abrir el panel en esta tablet");
         open.setEnabled(false);
         open.setOnClickListener(view -> startActivity(new Intent(this, PanelActivity.class)));
-        box.addView(open, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        battery = new TextView(this);
-        battery.setTextColor(0xffb3261e);
-        battery.setTextSize(16);
-        box.addView(battery);
-        batteryButton = new Button(this);
-        batteryButton.setText("Permitir que funcione sin restricciones de batería");
+        box.addView(open, Branding.gap(this, 12));
+        battery = Branding.note(this, "Falta un ajuste: permite que la app funcione sin restricciones de batería. Si no, Android puede apagar el servidor cuando la tablet se suspende.", 1);
+        box.addView(battery, Branding.gap(this, 12));
+        batteryButton = Branding.secondary(this, "Permitir sin restricciones de batería");
         batteryButton.setOnClickListener(view -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))));
-        box.addView(batteryButton);
+        box.addView(batteryButton, Branding.gap(this, 8));
+        box.addView(Branding.title(this, "¿Cómo se usa?"), Branding.gap(this, 22));
+        box.addView(Branding.paragraph(this, "Para RH, el panel:"), Branding.gap(this, 8));
+        companyUrl = Branding.paragraph(this, "");
+        box.addView(Branding.steps(this,
+            "En esta tablet: toca «Abrir el panel en esta tablet».",
+            "En una computadora: abre el enlace de tu empresa (abajo) e inicia sesión con el correo y la contraseña de RH."), Branding.gap(this, 6));
+        box.addView(companyUrl, Branding.gap(this, 8));
+        box.addView(Branding.paragraph(this, "Para que tus empleados chequen:"), Branding.gap(this, 16));
+        box.addView(Branding.steps(this,
+            "En el panel: Configuración, «Enlaces para checar».",
+            "Toca «Generar enlace» junto al empleado y mándaselo por WhatsApp. Dale aparte su PIN de 6 dígitos.",
+            "Él abre el enlace en su teléfono, escribe el PIN y listo: el teléfono queda guardado.",
+            "Las tablets de sucursal usan una clave aparte: Sucursales, «Clave de la tablet»."), Branding.gap(this, 6));
+        technical = new TextView(this);
+        technical.setTextSize(13);
+        technical.setTextColor(0xFF5B6B62);
+        box.addView(technical, Branding.gap(this, 22));
         box.addView(Branding.webLink(this));
-        Button other = new Button(this);
-        other.setText("Registrar otra empresa");
+        Button other = Branding.linkButton(this, "Registrar otra empresa");
         other.setOnClickListener(view -> confirmReset());
         box.addView(other);
         startForegroundService(new Intent(this, ServerService.class));
@@ -248,21 +283,26 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() { handler.removeCallbacksAndMessages(null); super.onPause(); }
 
+    private TextView rhInfo, companyUrl, technical;
+
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
+            if (status == null) return;
             Enrollment e = Enrollment.load(MainActivity.this);
             String fingerprint = read(new File(getFilesDir(), ServerService.FINGERPRINT_PATH));
             String rhEmail = read(new File(getFilesDir(), ServerService.RH_READY_FILE));
             boolean ready = !fingerprint.isEmpty();
-            status.setText((ready ? "Servidor encendido.\n" : "Encendiendo el servidor…\n")
-                + (e == null ? "" : "\nEmpresa: " + e.nombreEmpresa + " (" + e.empresa + ")\nDirección en la VPN: https://" + e.address + ":" + ServerService.PORT)
-                + "\n\nPanel de RH:\n  Correo: " + (rhEmail.isEmpty() ? "(se crea al encender)" : rhEmail) + "\n  Contraseña: la que escribiste al crear la cuenta"
-                + "\n\nHuella del certificado:\n  " + (ready ? fingerprint.substring(0, 16) + "…" : "(aún no se crea)")
-                + "\n\nLos empleados y las tablets de sucursal entran con las claves que genera RH en el panel (Empleados > Clave del teléfono, Sucursales > Clave de la tablet).");
+            status.setText(ready ? "✅ Servidor encendido" : "⏳ Encendiendo el servidor…");
+            rhInfo.setText((e == null ? "" : "Empresa: " + e.nombreEmpresa + "\n")
+                + "Correo de RH: " + (rhEmail.isEmpty() ? "(se crea al encender)" : rhEmail) + "\nContraseña: la que escribiste al crear la cuenta.");
+            String link = e == null ? null : Branding.companyLink(MainActivity.this, e.empresa);
+            companyUrl.setText(link == null ? "" : "Enlace de tu empresa: " + link);
+            technical.setText("Datos técnicos: " + (e == null ? "" : "dirección https://" + e.address + ":" + ServerService.PORT + " · ")
+                + "huella " + (ready ? fingerprint.substring(0, 16) + "…" : "(aún no se crea)"));
             open.setEnabled(ready);
             boolean exempt = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
-            battery.setText(exempt ? "" : "⚠ Falta permitir que funcione sin restricciones de batería; si no, Android puede apagar el servidor al suspender la tablet.");
-            batteryButton.setVisibility(exempt ? android.view.View.GONE : android.view.View.VISIBLE);
+            battery.setVisibility(exempt ? View.GONE : View.VISIBLE);
+            batteryButton.setVisibility(exempt ? View.GONE : View.VISIBLE);
             handler.postDelayed(this, 2000);
         }
     };

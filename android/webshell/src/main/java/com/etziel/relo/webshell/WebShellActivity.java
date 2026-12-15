@@ -88,7 +88,11 @@ public abstract class WebShellActivity extends Activity {
         root = new FrameLayout(this);
         Branding.background(this, root);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
-            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+            // La barra de arriba (título y flecha de volver) se dibuja encima: se deja su espacio para que no tape nada.
+            android.util.TypedValue bar = new android.util.TypedValue();
+            int barHeight = getTheme().resolveAttribute(android.R.attr.actionBarSize, bar, true)
+                ? android.util.TypedValue.complexToDimensionPixelSize(bar.data, getResources().getDisplayMetrics()) : 0;
+            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop() + barHeight,
                 insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets;
         });
@@ -116,41 +120,24 @@ public abstract class WebShellActivity extends Activity {
         web = null;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(48, 48, 48, 48);
-        box.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText(getApplicationInfo().loadLabel(getPackageManager()));
-        title.setTextSize(26);
-        box.addView(title);
-        TextView help = new TextView(this);
-        help.setText("Escribe la empresa y la clave que te dio RH. Solo se pide una vez en este equipo.");
-        help.setTextSize(16);
-        help.setPadding(0, 16, 0, 24);
-        box.addView(help);
-        EditText company = new EditText(this);
-        company.setHint("Empresa");
-        company.setSingleLine(true);
-        company.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_NORMAL);
+        box.addView(Branding.header(this, getApplicationInfo().loadLabel(getPackageManager()).toString(), "Registra tu entrada y salida"));
+        box.addView(Branding.paragraph(this, "Con esta app checas con tu cara y tu ubicación. Para empezar necesitas 2 datos que te da tu RH:"), Branding.gap(this, 16));
+        box.addView(Branding.steps(this, "El nombre de tu empresa.", "Tu clave personal. Se ve así: ABCD-EFGH-JKLM."), Branding.gap(this, 10));
+        EditText company = Branding.field(this, box, "1. Nombre de tu empresa", "Ejemplo: mi-empresa", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_NORMAL);
         company.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-        box.addView(company);
-        EditText key = new EditText(this);
-        key.setHint("Clave");
-        key.setSingleLine(true);
-        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        EditText key = Branding.field(this, box, "2. Tu clave", "ABCD-EFGH-JKLM", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         key.setImeOptions(EditorInfo.IME_ACTION_GO);
-        box.addView(key);
-        TextView error = new TextView(this);
-        error.setTextColor(0xffb3261e);
-        error.setPadding(0, 12, 0, 12);
-        if (problem != null) error.setText(problem);
-        box.addView(error);
-        Button connect = new Button(this);
-        connect.setText("Entrar");
+        TextView error = Branding.note(this, "", 2);
+        error.setVisibility(View.GONE);
+        box.addView(error, Branding.gap(this, 12));
+        if (problem != null) { error.setText(problem); error.setVisibility(View.VISIBLE); }
+        Button connect = Branding.primary(this, "Continuar");
         Runnable submit = () -> {
             String empresa = company.getText().toString().trim();
             String clave = key.getText().toString().trim();
-            if (empresa.isEmpty() || clave.isEmpty()) { error.setText("Escribe la empresa y la clave."); return; }
+            if (empresa.isEmpty() || clave.isEmpty()) { error.setText("Falta algo: escribe el nombre de tu empresa y tu clave."); error.setVisibility(View.VISIBLE); return; }
             error.setText("Registrando este equipo…");
+            error.setVisibility(View.VISIBLE);
             connect.setEnabled(false);
             new Thread(() -> {
                 try {
@@ -172,14 +159,39 @@ public abstract class WebShellActivity extends Activity {
         };
         connect.setOnClickListener(view -> submit.run());
         key.setOnEditorActionListener((view, action, event) -> { submit.run(); return true; });
-        box.addView(connect);
-        Button manual = new Button(this);
-        manual.setText("Usar una dirección");
+        box.addView(connect, Branding.gap(this, 14));
+        box.addView(Branding.paragraph(this, "Solo se pide una vez: después este teléfono se acuerda de todo y abre directo."), Branding.gap(this, 10));
+        Button help = Branding.linkButton(this, "No tengo mi clave: ¿cómo la consigo?");
+        help.setOnClickListener(view -> showKeyHelp());
+        box.addView(help);
+        Button manual = Branding.linkButton(this, "Opciones avanzadas: usar una dirección");
         manual.setOnClickListener(view -> showAddressSetup(null));
         box.addView(manual);
         box.addView(Branding.webLink(this));
         Branding.card(this, box);
-        root.addView(box, Branding.cardParams(this));
+        root.addView(Branding.scroll(this, box), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setBack(null);
+    }
+
+    /** Explica cómo conseguir la clave, para quien abre la app sin saber qué escribir. */
+    private void showKeyHelp() {
+        root.removeAllViews();
+        web = null;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(Branding.title(this, "¿Cómo consigo mi clave?"));
+        box.addView(Branding.steps(this,
+            "Pídesela a tu RH (la persona que lleva las nóminas).",
+            "RH la genera en su panel: Configuración, luego «Enlaces para checar» y «Generar enlace».",
+            "Te la manda junto con el nombre de tu empresa, por mensaje o en persona."), Branding.gap(this, 16));
+        box.addView(Branding.note(this, "Si tu RH te mandó un enlace, no escribas nada aquí: ábrelo en este teléfono y escribe el PIN de 6 dígitos que te dio.", 0), Branding.gap(this, 16));
+        box.addView(Branding.note(this, "Cada clave sirve para un solo teléfono. Si cambias de teléfono, pide una clave nueva.", 1), Branding.gap(this, 10));
+        Button done = Branding.primary(this, "Entendido");
+        done.setOnClickListener(view -> showSetup(null));
+        box.addView(done, Branding.gap(this, 18));
+        Branding.card(this, box);
+        root.addView(Branding.scroll(this, box), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setBack(() -> showSetup(null));
     }
 
     // ---- Conexión segura con la empresa (VPN) ----
@@ -200,8 +212,7 @@ public abstract class WebShellActivity extends Activity {
                 }
                 Intent consent = Vpn.permissionIntent(this);
                 if (consent != null) {
-                    pendingState = state;
-                    startActivityForResult(consent, VPN_REQUEST);
+                    showVpnExplanation(consent, state);
                     return;
                 }
                 startTunnel(state);
@@ -258,32 +269,50 @@ public abstract class WebShellActivity extends Activity {
         }, "relo-vpn").start();
     }
 
-    /** Pantalla de aviso: mensaje y, si hay forma de reintentar, el botón. */
+    /** Pantalla de aviso: mientras trabaja muestra una rueda; si falló, dice qué hacer y ofrece reintentar. */
     private void showNotice(String text, Runnable retry) {
         root.removeAllViews();
         web = null;
         errorView = null;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(48, 48, 48, 48);
-        TextView message = new TextView(this);
-        message.setText(text);
-        message.setTextSize(18);
-        message.setGravity(Gravity.CENTER);
-        box.addView(message);
-        if (retry != null) {
-            Button again = new Button(this);
-            again.setText("Reintentar");
+        if (retry == null) {
+            box.addView(Branding.waiting(this, text));
+            box.addView(Branding.paragraph(this, "Se está creando una conexión segura con tu empresa. La primera vez puede tardar unos segundos."), Branding.gap(this, 12));
+        } else {
+            box.addView(Branding.title(this, "No se pudo conectar"));
+            box.addView(Branding.note(this, text, 1), Branding.gap(this, 12));
+            box.addView(Branding.paragraph(this, "Revisa que tengas internet y que la tablet de tu empresa esté encendida. Si sigue igual, avisa a RH."), Branding.gap(this, 12));
+            Button again = Branding.primary(this, "Reintentar");
             again.setOnClickListener(view -> retry.run());
-            box.addView(again);
-            Button change = new Button(this);
-            change.setText("Cambiar empresa");
-            change.setOnClickListener(view -> changeServer());
-            box.addView(change);
+            box.addView(again, Branding.gap(this, 16));
+            if (!preset) {
+                Button change = Branding.secondary(this, "Cambiar de empresa");
+                change.setOnClickListener(view -> changeServer());
+                box.addView(change, Branding.gap(this, 10));
+            }
         }
         Branding.card(this, box);
-        root.addView(box, Branding.cardParams(this));
+        root.addView(Branding.scroll(this, box), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setBack(null);
+    }
+
+    /** Antes del diálogo de Android, dice qué es el permiso de VPN y por qué se pide. */
+    private void showVpnExplanation(Intent consent, Bundle state) {
+        root.removeAllViews();
+        web = null;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(Branding.title(this, "Un permiso de Android"));
+        box.addView(Branding.paragraph(this, "Android te va a preguntar si permites una «conexión VPN»."), Branding.gap(this, 12));
+        box.addView(Branding.note(this, "Es normal y es seguro: es el túnel privado que conecta este equipo con tu empresa. Sin él no se puede checar.", 0), Branding.gap(this, 12));
+        box.addView(Branding.paragraph(this, "Cuando aparezca el aviso, toca «Aceptar» (o «OK»)."), Branding.gap(this, 12));
+        Button ok = Branding.primary(this, "Entendido, continuar");
+        ok.setOnClickListener(view -> { pendingState = state; startActivityForResult(consent, VPN_REQUEST); });
+        box.addView(ok, Branding.gap(this, 18));
+        Branding.card(this, box);
+        root.addView(Branding.scroll(this, box), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setBack(null);
     }
 
     /** Para un servidor con dirección pública y certificado normal (por ejemplo, una instalación en internet). */
@@ -292,34 +321,20 @@ public abstract class WebShellActivity extends Activity {
         web = null;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(48, 48, 48, 48);
-        box.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("Dirección del servidor");
-        title.setTextSize(26);
-        box.addView(title);
-        TextView help = new TextView(this);
-        help.setText("Escribe la dirección que te dio RH, por ejemplo checador.miempresa.mx");
-        help.setTextSize(16);
-        help.setPadding(0, 16, 0, 24);
-        box.addView(help);
-        EditText address = new EditText(this);
-        address.setHint("checador.miempresa.mx");
-        address.setSingleLine(true);
-        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(Branding.title(this, "Dirección del servidor"));
+        box.addView(Branding.paragraph(this, "Solo si tu RH te dio una dirección de internet en lugar de empresa y clave. Escríbela tal cual, por ejemplo: checador.miempresa.mx"), Branding.gap(this, 12));
+        EditText address = Branding.field(this, box, "Dirección", "checador.miempresa.mx", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
-        box.addView(address);
-        TextView error = new TextView(this);
-        error.setTextColor(0xffb3261e);
-        error.setPadding(0, 12, 0, 12);
-        if (problem != null) error.setText(problem);
-        box.addView(error);
-        Button connect = new Button(this);
-        connect.setText("Conectar");
+        TextView error = Branding.note(this, "", 2);
+        error.setVisibility(View.GONE);
+        box.addView(error, Branding.gap(this, 12));
+        if (problem != null) { error.setText(problem); error.setVisibility(View.VISIBLE); }
+        Button connect = Branding.primary(this, "Conectar");
         Runnable submit = () -> {
             String value = ServerAddress.normalize(address.getText().toString());
             if (value == null) {
                 error.setText("Esa dirección no es válida. Debe ser una dirección segura (https).");
+                error.setVisibility(View.VISIBLE);
                 return;
             }
             prefs.edit().putString(SERVER_KEY, value).remove(FINGERPRINT_KEY).apply();
@@ -329,13 +344,13 @@ public abstract class WebShellActivity extends Activity {
         };
         connect.setOnClickListener(view -> submit.run());
         address.setOnEditorActionListener((view, action, event) -> { submit.run(); return true; });
-        box.addView(connect);
-        Button back = new Button(this);
-        back.setText("Usar empresa y clave");
+        box.addView(connect, Branding.gap(this, 14));
+        Button back = Branding.secondary(this, "Mejor usar empresa y clave");
         back.setOnClickListener(view -> showSetup(null));
-        box.addView(back);
+        box.addView(back, Branding.gap(this, 10));
         Branding.card(this, box);
-        root.addView(box, Branding.cardParams(this));
+        root.addView(Branding.scroll(this, box), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setBack(() -> showSetup(null));
     }
 
     private void changeServer() {
@@ -372,6 +387,7 @@ public abstract class WebShellActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (state != null) web.restoreState(state);
         if (state == null || web.getUrl() == null) web.loadUrl(server + startPath());
+        setBack(null);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -384,7 +400,17 @@ public abstract class WebShellActivity extends Activity {
         super.onDestroy();
     }
 
+    /** Qué hace «atrás» en la pantalla de registro actual (null: nada que regresar). En la web, atrás es el historial. */
+    private Runnable backAction;
+
+    /** Pone o quita la flecha de volver de la barra de arriba según haya a dónde regresar. */
+    private void setBack(Runnable action) {
+        backAction = action;
+        Branding.showBackArrow(this, action != null || (web != null && web.canGoBack()));
+    }
+
     @Override public void onBackPressed() {
+        if (backAction != null) { backAction.run(); return; }
         if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
     }
 
@@ -395,6 +421,7 @@ public abstract class WebShellActivity extends Activity {
     }
 
     @Override public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == android.R.id.home) { onBackPressed(); return true; }
         if (item.getItemId() == 1) { reload(); return true; }
         if (item.getItemId() == 2) { changeServer(); return true; }
         return super.onOptionsItemSelected(item);
@@ -410,26 +437,19 @@ public abstract class WebShellActivity extends Activity {
         if (errorView != null) return;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setBackgroundColor(0xfff3f4ec);
-        box.setPadding(48, 48, 48, 48);
-        TextView message = new TextView(this);
-        message.setText("No se pudo conectar con el servidor.\n\nRevisa tu internet. Si el problema sigue, avisa a RH.");
-        message.setTextSize(18);
-        message.setGravity(Gravity.CENTER);
-        box.addView(message);
-        Button retry = new Button(this);
-        retry.setText("Reintentar");
+        box.addView(Branding.title(this, "No hay conexión con el servidor"));
+        box.addView(Branding.paragraph(this, "Revisa que tengas internet y toca Reintentar. Si el problema sigue, avisa a RH: puede que la tablet de la empresa esté apagada."), Branding.gap(this, 12));
+        Button retry = Branding.primary(this, "Reintentar");
         retry.setOnClickListener(view -> reload());
-        box.addView(retry);
-        Button change = new Button(this);
-        change.setText("Cambiar empresa");
-        change.setVisibility(preset ? View.GONE : View.VISIBLE);
-        change.setOnClickListener(view -> changeServer());
-        box.addView(change);
-        errorView = box;
+        box.addView(retry, Branding.gap(this, 16));
+        if (!preset) {
+            Button change = Branding.secondary(this, "Cambiar de empresa");
+            change.setOnClickListener(view -> changeServer());
+            box.addView(change, Branding.gap(this, 10));
+        }
         Branding.card(this, box);
-        root.addView(box, Branding.cardParams(this));
+        errorView = Branding.scroll(this, box);
+        root.addView(errorView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private final class Client extends WebViewClient {
@@ -444,6 +464,7 @@ public abstract class WebShellActivity extends Activity {
         }
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) { injectDownloads(view); }
         @Override public void onPageFinished(WebView view, String url) { injectDownloads(view); }
+        @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) { if (backAction == null) Branding.showBackArrow(WebShellActivity.this, view.canGoBack()); }
         /** El servidor de la tablet usa un certificado propio: solo se acepta si es exactamente el que se registró. */
         @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
             if (Pin.same(fingerprintOf(error.getCertificate()), fingerprint)) handler.proceed();
@@ -515,7 +536,7 @@ public abstract class WebShellActivity extends Activity {
             Bundle state = pendingState;
             pendingState = null;
             if (result == RESULT_OK) startTunnel(state);
-            else showNotice("Para conectarse a la empresa hace falta permitir la conexión VPN.", () -> connect(state));
+            else showNotice("Para conectarse a la empresa hace falta permitir la conexión VPN. Toca Reintentar y luego «Aceptar».", () -> connect(state));
             return;
         }
         if (code != CHOOSE_FILE || fileCallback == null) { super.onActivityResult(code, result, data); return; }

@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { hasRole, type LoginResponse, type MfaChallenge, type PublicUser, type Role } from '@relochecador/shared';
 import { useAuth } from './auth.js';
 import { HoursPage } from './Horas.js';
@@ -9,8 +9,19 @@ import { FaceStation } from './FaceStation.js';
 import { Panel } from './Panel.js';
 import { PasswordPage } from './PasswordPage.js';
 
+/** Flecha para regresar a la pantalla anterior; solo aparece si hay una a la que volver. */
+function BackArrow() {
+  const navigate = useNavigate();
+  useLocation(); // vuelve a evaluarse en cada cambio de pantalla
+  const index = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+  if (index < 1) return null;
+  return <div className="back-bar"><button type="button" className="btn back-button" onClick={() => navigate(-1)}>← Atrás</button></div>;
+}
+
 export function App() {
   return (
+    <>
+    <BackArrow />
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Login />} />
@@ -30,6 +41,7 @@ export function App() {
       />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }
 
@@ -38,9 +50,12 @@ function Home() {
     <main className="center entry-page">
       <section className="card stack entry-card">
         <h1>RELOchecador</h1>
-        <nav className="stack" aria-label="Elige qué quieres hacer">
-          <Link className="btn primary" to="/checar">Checar con cámara</Link>
-          <Link className="btn" to="/panel">Abrir el panel de RH</Link>
+        <p className="muted">Reloj checador con cámara y ubicación. Elige qué necesitas hacer:</p>
+        <nav className="stack home-choices" aria-label="Elige qué quieres hacer">
+          <div className="stack"><Link className="btn primary" to="/checar">Checar con cámara</Link>
+            <p className="muted">Para empleados: registra tu entrada, tu comida o tu salida con tu cara.</p></div>
+          <div className="stack"><Link className="btn" to="/panel">Abrir el panel de RH</Link>
+            <p className="muted">Solo para RH y supervisores: asistencia, empleados, enlaces para checar y nómina. Pide tu correo y contraseña.</p></div>
           <Link to="/privacidad">Información de privacidad</Link>
         </nav>
       </section>
