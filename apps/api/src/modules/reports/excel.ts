@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import type { AccountingLayout, EmployeePayrollSummary, IncidentDto, PayrollPeriodSnapshot, PayrollRuleSetDto, PunchDto } from '@relochecador/shared';
+import type { AccountingLayout, AttendanceReportDto, AttendanceStatus, EmployeePayrollSummary, IncidentDto, PayrollPeriodSnapshot, PayrollRuleSetDto, PunchDto } from '@relochecador/shared';
 import { payrollPostings } from './payroll-accounting.js';
 import { localClock } from '../../period-range.js';
 
@@ -233,5 +233,44 @@ export async function buildPrenominaWorkbook(input: {
   rules.getColumn(1).width = 38;
   rules.getColumn(2).width = 30;
   for (const [name, value] of Object.entries(input.rules)) rules.addRow([name, value]);
+  return Buffer.from(await book.xlsx.writeBuffer());
+}
+
+const attendanceMarks: Record<AttendanceStatus, [short: string, label: string]> = {
+  ON_TIME: ['A', 'A tiempo'], LATE: ['R', 'Retardo'], ABSENT: ['F', 'Falta'], INCOMPLETE: ['I', 'Falta una checada'],
+  NOT_CHECKED: ['S', 'Sin checar'], JUSTIFIED: ['J', 'Justificado'], REST: ['D', 'Descanso'], HOLIDAY: ['FEST', 'Festivo'],
+  UPCOMING: ['', 'Por venir'], NOT_HIRED: ['', 'Aún no ingresaba'],
+};
+
+export async function buildAttendanceWorkbook(input: AttendanceReportDto & { companyName: string; branchName: string }): Promise<Buffer> {
+  const book = new ExcelJS.Workbook();
+  book.title = `Asistencia · ${input.companyName} · ${input.start} a ${input.end}`;
+  const branches = new Map(input.branches.map((branch) => [branch.id, branch.name]));
+  const summary = book.addWorksheet('Resumen');
+  headers(summary, ['Clave', 'Empleado', 'Sucursal', ...input.dates, 'Asistencias', 'Retardos', 'Faltas']);
+  summary.getColumn(2).width = 30;
+  summary.getColumn(3).width = 22;
+  for (const employee of input.employees) {
+    const count = (...statuses: AttendanceStatus[]) => employee.days.filter((day) => statuses.includes(day.status)).length;
+    summary.addRow([employee.number, employee.name, branches.get(employee.branchId) ?? '',
+      ...employee.days.map((day) => attendanceMarks[day.status][0]),
+      count('ON_TIME', 'LATE', 'INCOMPLETE'), count('LATE'), count('ABSENT')]);
+  }
+  const detail = book.addWorksheet('Detalle');
+  headers(detail, ['Fecha', 'Sucursal', 'Clave', 'Empleado', 'Estado', 'Entrada', 'Salida', 'Minutos de retardo', 'Por revisar']);
+  detail.getColumn(4).width = 30;
+  for (const employee of input.employees) {
+    for (const day of employee.days) {
+      if (day.status === 'UPCOMING' || day.status === 'NOT_HIRED') continue;
+      detail.addRow([day.date, branches.get(employee.branchId) ?? '', employee.number, employee.name,
+        attendanceMarks[day.status][1], day.firstIn ?? '', day.lastOut ?? '', day.lateMin || '', day.review ? 'Sí' : '']);
+    }
+  }
+  const help = book.addWorksheet('Cómo leer');
+  headers(help, ['Marca', 'Significado']);
+  help.getColumn(2).width = 70;
+  help.addRow(['Sucursal', `${input.branchName}. Cada persona aparece en su sucursal asignada.`]);
+  help.addRow(['Periodo', `Del ${input.start} al ${input.end}`]);
+  for (const [short, label] of Object.values(attendanceMarks)) if (short) help.addRow([short, label]);
   return Buffer.from(await book.xlsx.writeBuffer());
 }

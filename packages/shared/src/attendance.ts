@@ -120,3 +120,23 @@ export const AcceptPrivacyConsentSchema = z.object({
   purposes: z.array(PrivacyConsentPurposeSchema).min(1),
 });
 export type AcceptPrivacyConsentInput = z.infer<typeof AcceptPrivacyConsentSchema>;
+
+export const AttendanceStatusSchema = z.enum([
+  'ON_TIME', 'LATE', 'ABSENT', 'INCOMPLETE', 'NOT_CHECKED', 'JUSTIFIED', 'REST', 'HOLIDAY', 'UPCOMING', 'NOT_HIRED',
+]);
+export type AttendanceStatus = z.infer<typeof AttendanceStatusSchema>;
+
+export const AttendanceDaySchema = z.object({
+  date: z.string(), status: AttendanceStatusSchema, firstIn: z.string().nullable(), lastOut: z.string().nullable(),
+  lateMin: z.number(), review: z.boolean(),
+});
+export type AttendanceDayDto = z.infer<typeof AttendanceDaySchema>;
+
+export const AttendanceReportSchema = z.object({
+  start: z.string(), end: z.string(), today: z.string(), weekStartsOn: z.number(), dates: z.array(z.string()),
+  branches: z.array(z.object({ id: z.string(), name: z.string() })),
+  employees: z.array(z.object({
+    id: z.string(), number: z.string(), name: z.string(), branchId: z.string(), days: z.array(AttendanceDaySchema),
+  })),
+});
+export type AttendanceReportDto = z.infer<typeof AttendanceReportSchema>;
