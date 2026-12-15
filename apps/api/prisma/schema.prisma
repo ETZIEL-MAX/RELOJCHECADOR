@@ -549,3 +549,29 @@ model AuditLog {
   @@index([companyId, createdAt])
   @@map("audit_log")
 }
+
+enum AccessKeyKind {
+  EMPLOYEE
+  BRANCH
+}
+
+/// Clave que genera RH para ligar un teléfono (empleado) o una tablet fija (sucursal). Solo se guarda su huella.
+model AccessKey {
+  id             String        @id @default(uuid())
+  companyId      String
+  kind           AccessKeyKind
+  employeeId     String?
+  branchId       String?
+  label          String
+  keyHash        String        @unique
+  /// Equipo al que quedó ligada (la primera vez que se usa).
+  boundDeviceId  String?
+  boundAt        DateTime?
+  /// Tablet fija creada al usar una clave de sucursal.
+  deviceRecordId String?
+  revokedAt      DateTime?
+  createdAt      DateTime      @default(now())
+
+  @@index([companyId])
+  @@map("auth_access_keys")
+}

@@ -9,6 +9,8 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { configureSqlite, createPrisma } from './db.js';
 import { ensureCompany } from './first-company.js';
+import { createDirectoryClient } from './directory-client.js';
+import { startDirectorySync } from './directory-sync.js';
 import { PrismaUserRepository } from './modules/auth/user.repository.prisma.js';
 import { sqlitePath } from './sqlite-file.js';
 import { migrate } from './sqlite-migrate.js';
@@ -31,9 +33,15 @@ await ensureCompany(prisma, {
 // Los teléfonos reconocen a la tablet por la huella de este certificado (la app la anuncia en la red).
 const tls = loadOrCreateTls(join(dirname(sqlitePath(config.DATABASE_URL)), 'tls'), ['localhost', '127.0.0.1']);
 
+// Si la app de la tablet ya registró este servidor en el directorio, las claves de RH se publican ahí.
+const directory = config.DIRECTORY_URL && config.DIRECTORY_FINGERPRINT && config.DIRECTORY_TOKEN
+  ? createDirectoryClient({ url: config.DIRECTORY_URL, fingerprint: config.DIRECTORY_FINGERPRINT, token: config.DIRECTORY_TOKEN })
+  : undefined;
+
 const app = await buildApp({
   config,
   https: tls,
+  ...(directory && { directory }),
   db: prisma,
   users: new PrismaUserRepository(prisma),
   readiness: async () => {
@@ -47,3 +55,6 @@ if (webDirectory && existsSync(join(webDirectory, 'index.html'))) registerStatic
 await app.listen({ port: config.PORT, host: config.HOST });
 app.log.info({ applied }, 'servidor listo');
 startMaintenance(prisma, app.log);
+if (directory) {
+  startDirectorySync({ client: directory, db: prisma, company: config.DIRECTORY_COMPANY, fingerprint: tls.fingerprint, port: config.PORT, log: app.log });
+}

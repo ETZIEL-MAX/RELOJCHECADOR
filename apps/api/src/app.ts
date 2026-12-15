@@ -19,12 +19,15 @@ import { AuthService } from './modules/auth/auth.service.js';
 import { MfaService } from './modules/auth/mfa.js';
 import type { UserRepository } from './modules/auth/user.repository.js';
 import type { Biometrics } from './modules/biometrics/face.routes.js';
+import type { DirectoryClient } from './directory-client.js';
 
 export interface AppDeps {
   config: AppConfig;
   users: UserRepository;
   db?: PrismaClient;
   biometrics?: Biometrics;
+  /** Directorio del VPS: aquí se publican las claves de acceso de la empresa. */
+  directory?: DirectoryClient;
   /** Comprobación de dependencias para /ready (BD, Redis). */
   readiness?: () => Promise<void>;
   /** Sirve por https con este certificado (servidor de la tablet). */
@@ -32,7 +35,7 @@ export interface AppDeps {
 }
 
 /** Construye la app sin escuchar puerto: los tests usan `inject`, el servidor llama a `listen`. */
-export async function buildApp({ config, users, db, readiness, biometrics, https }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, users, db, readiness, biometrics, https, directory }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     ...(https && { https }),
     logger: {
@@ -98,6 +101,7 @@ export async function buildApp({ config, users, db, readiness, biometrics, https
     const { mobileAccountRoutes } = await import('./modules/auth/mobile-account.routes.js');
     const { faceRoutes } = await import('./modules/biometrics/face.routes.js');
     const { attendanceRoutes } = await import('./modules/attendance/attendance.routes.js');
+    const { accessRoutes } = await import('./modules/auth/access.routes.js');
     await app.register(attendanceRoutes, { prefix: '/api/v1', db });
     await app.register(orgRoutes, { prefix: '/api/v1', db });
     await app.register(scheduleRoutes, { prefix: '/api/v1', db });
@@ -106,6 +110,10 @@ export async function buildApp({ config, users, db, readiness, biometrics, https
     await app.register(deviceRoutes, { prefix: '/api/v1', db });
     await app.register(payrollRoutes, { prefix: '/api/v1', db });
     await app.register(mobileAccountRoutes, { prefix: '/api/v1', db });
+    await app.register(accessRoutes, {
+      prefix: '/api/v1', db, service: new AuthService(users), production, allowedOrigins,
+      company: config.DIRECTORY_COMPANY, directory,
+    });
   }
 
   return app;

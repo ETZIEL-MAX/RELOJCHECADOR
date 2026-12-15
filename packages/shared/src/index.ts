@@ -10,3 +10,4 @@ export * from './fiscal.js';
 export * from './bank-export.js';
 export * from './payroll-accounting.js';
 export * from './events.js';
+export * from './access.js';
