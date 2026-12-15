@@ -8,13 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { createPortal, PortalError } from './core.mjs';
 import { createSmtpMailer } from './smtp.mjs';
 import { createGateway, slugFromHost } from './gateway.mjs';
+import { clientIp, listenWithProxy } from './proxy-listener.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const env = process.env;
 const PORT = Number(env.RELO_PORTAL_PORT ?? 8445);
 const DATA = env.RELO_PORTAL_DATA ?? '/var/lib/relo-portal';
 const CONF = env.RELO_PORTAL_CONF ?? '/etc/relo-portal';
-const BASE_URL = (env.RELO_PORTAL_BASE_URL ?? 'https://reloj.etziel.com:8445').replace(/\/$/, '');
+const BASE_URL = (env.RELO_PORTAL_BASE_URL ?? 'https://reloj.etziel.com').replace(/\/$/, '');
 const DOMAIN = (env.RELO_PORTAL_DOMAIN ?? 'reloj.etziel.com').toLowerCase();
 const DIR_PORT = Number(env.RELO_DIR_ADMIN_PORT ?? 8446);
 const PUBLIC = env.RELO_PORTAL_PUBLIC ?? join(HERE, 'public');
@@ -109,7 +110,7 @@ async function api(req, res, pathname, ip) {
 }
 
 async function route(req, res) {
-  const ip = req.socket.remoteAddress ?? 'x';
+  const ip = clientIp(req);
   const { pathname } = new URL(req.url ?? '/', 'http://x');
   if (pathname.startsWith('/api/')) return api(req, res, pathname, ip);
   const file = STATIC[pathname];
@@ -120,7 +121,7 @@ async function route(req, res) {
   throw new PortalError(404, 'No existe.');
 }
 
-// <empresa>.reloj.etziel.com:8445 reenvía al servidor de esa empresa (tablet o PC) por la VPN, fijando su certificado.
+// <empresa>.reloj.etziel.com reenvía al servidor de esa empresa (tablet o PC) por la VPN, fijando su certificado.
 const servers = new Map();
 const gateway = createGateway({
   lookup: async (slug) => {
@@ -136,7 +137,7 @@ const gateway = createGateway({
 const credentials = () => ({ key: readFileSync(join(CONF, 'key.pem')), cert: readFileSync(join(CONF, 'cert.pem')) });
 const server = https.createServer(credentials(), async (req, res) => {
   const slug = slugFromHost(req.headers.host, DOMAIN);
-  if (slug) return gateway.handle(req, res, slug, req.socket.remoteAddress ?? 'x');
+  if (slug) return gateway.handle(req, res, slug, clientIp(req));
   try { await route(req, res); } catch (error) {
     if (error instanceof PortalError) return send(res, error.status, { error: error.message });
     console.error(error); send(res, 500, { error: 'Error interno.' });
@@ -144,4 +145,4 @@ const server = https.createServer(credentials(), async (req, res) => {
 });
 // Cuando certbot renueva el certificado, el servicio lo recarga sin reiniciarse.
 setInterval(() => { try { server.setSecureContext(credentials()); } catch (error) { console.error('No se pudo recargar el certificado:', error.message); } }, 6 * 3600_000).unref();
-server.listen(PORT, '0.0.0.0', () => console.log(`Portal en ${BASE_URL} (correo: ${smtpConfigured ? 'SMTP' : 'solo registro'})`));
+listenWithProxy(server, PORT, '0.0.0.0').then(() => console.log(`Portal en ${BASE_URL} (correo: ${smtpConfigured ? 'SMTP' : 'solo registro'})`));

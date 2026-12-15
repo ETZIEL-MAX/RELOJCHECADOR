@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala el portal de RELOchecador en Ubuntu 24.04 (puerto 8445). Idempotente.
+# Instala el portal de RELOchecador en Ubuntu 24.04 (escucha en el 8445; Traefik lo publica en el 443, ver traefik-relo-portal.yml). Idempotente.
 # No toca Docker, Traefik, Dokploy, n8n ni el firewall: solo abre su propio puerto en el servicio.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Ejecuta con sudo"; exit 1; }
@@ -47,7 +47,7 @@ Wants=network-online.target
 [Service]
 User=relo-portal
 Group=relo-portal
-Environment=RELO_PORTAL_BASE_URL=https://${DOMAIN}:8445
+Environment=RELO_PORTAL_BASE_URL=https://${DOMAIN}
 EnvironmentFile=-/etc/relo-portal/smtp.env
 ExecStart=/usr/bin/node /opt/relo-portal/server.mjs
 AmbientCapabilities=
