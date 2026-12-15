@@ -31,7 +31,9 @@ La API del proyecto incorpora una ruta para entregar plantillas a dispositivos a
 
 ## La tablet como servidor (pruebas)
 
-- **Servidor RELO (tablet)** (`node-probe`): enciende el servidor en la tablet por **https** (puerto 8443, certificado propio generado en la tablet), sirve las pantallas del panel y de checar, y se anuncia en el Wi-Fi como `RELO-test` con la huella de su certificado.
-- **Checador / Nómina**: piden **Empresa y Clave** (pruebas: `test` / `1234`; el directorio en la nube las reemplazará). Buscan la tablet en la misma red Wi-Fi, guardan su huella y solo aceptan ese certificado. «Usar una dirección» sigue sirviendo para un servidor con certificado normal.
+- **Servidor RELO (tablet)** (`node-probe`): se registra con la **clave de RH** de la empresa (la genera el dueño en el directorio; pruebas: `test` / `1234`), enciende la VPN WireGuard (`10.77.n.1`) y el servidor por **https** (puerto 8443, certificado propio fijado por huella), y publica en el directorio las claves que RH genera.
+- **Checador / Nómina**: piden **Empresa y Clave**. Checador usa la clave de empleado (una por teléfono) o de sucursal (una por tablet fija) que RH genera en el panel; Nómina usa la de RH. Con ella se registran en el directorio, reciben su túnel WireGuard y abren el servidor por la VPN, fijando la huella del certificado. El equipo recuerda todo (clave, identidad y sesión de 90 días) y no vuelve a pedir nada. «Usar una dirección» sigue sirviendo para un servidor con certificado normal.
+- Android permite **una sola VPN activa** por equipo: Checador y Nómina no se pueden usar a la vez en el mismo teléfono.
+- El directorio vive en el VPS (`deploy/directorio`, puerto TCP 8444 y UDP 51820 abiertos en el firewall de Lightsail); su huella viene fijada en `webshell/src/main/res/values/relo_directory.xml`.
 - El servidor de la tablet no trae reconocimiento facial: `/checar` lleva a `/checador` (checar con ubicación, a revisión).
 - Para compilar el servidor: `RELO_NODE_MOBILE=<carpeta de Node móvil> ./gradlew :node-probe:assembleDebug` (antes `node android/node-probe/build-server.mjs`).
