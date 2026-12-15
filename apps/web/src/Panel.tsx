@@ -13,6 +13,7 @@ import { Branches, CompanyFrequency, Employees, Schedules } from './Organization
 import { PayrollExport, payrollOutputLabels } from './PayrollExport.js';
 import { Calendar } from './Calendar.js';
 import { RulesEditor } from './Reglamento.js';
+import { HoursPublisher } from './Horas.js';
 import { Dashboard } from './Dashboard.js';
 import { spanRange } from './attendance-ui.js';
 import { FiscalClosePanel, FiscalTables } from './FiscalPayroll.js';
@@ -26,7 +27,7 @@ const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
 const mainGroups = [
   { title: 'Inicio', sections: ['Resumen', 'Checadas'] },
   { title: 'Calendario', sections: ['Calendario'] },
-  { title: 'Nómina', sections: ['Incidencias', 'Prenómina'] },
+  { title: 'Nómina', sections: ['Incidencias', 'Prenómina', 'Confirmación de horas'] },
 ] as const;
 const settingsGroups = [
   { title: 'Empresa y lugares de trabajo', sections: ['Empresa', 'Sucursales', 'Horarios', 'Reglamento', 'Tablets'] },
@@ -104,7 +105,7 @@ export function Panel() {
   }
 
   const key = `${user.id}:${revision}`;
-  const dateSection = section === 'Checadas' || section === 'Incidencias' || section === 'Prenómina';
+  const dateSection = section === 'Checadas' || section === 'Incidencias' || section === 'Prenómina' || section === 'Confirmación de horas';
   const open = (next: Section) => {
     setShowSettings(false);
     setSection(next);
@@ -113,7 +114,7 @@ export function Panel() {
     <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => open(item)}>{item}</button>
   );
   const group = mainGroups.find((item) => (item.sections as readonly Section[]).includes(section));
-  const groupSections = (group?.sections ?? []).filter((item) => hr || item !== 'Prenómina');
+  const groupSections = (group?.sections ?? []).filter((item) => hr || (item !== 'Prenómina' && item !== 'Confirmación de horas'));
   const mainButton = ({ title, sections }: (typeof mainGroups)[number]) => (
     <button key={title} type="button" aria-current={group?.title === title ? 'page' : undefined} onClick={() => open(sections[0])}>{title}</button>
   );
@@ -179,6 +180,7 @@ export function Panel() {
       {section === 'Empleados' && hr && <Employees key={user.id} token={token} setup={setSection} />}
       {section === 'Empresa' && hr && <CompanyFrequency key={user.id} token={token} />}
       {section === 'Horarios' && hr && <Schedules key={user.id} token={token} />}
+      {section === 'Confirmación de horas' && hr && <HoursPublisher key={key} token={token} range={range} />}
       {section === 'Reglamento' && hr && <RulesEditor key={user.id} token={token} />}
       {section === 'Tablets' && hr && <Devices key={user.id} token={token} faceEnabled={capabilities.value?.faceRequired === true} />}
     </main>

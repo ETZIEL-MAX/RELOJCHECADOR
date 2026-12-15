@@ -33,6 +33,7 @@ describe('migrate', () => {
       '20261214160000_idempotencia_empresa',
       '20261215120000_claves_de_acceso',
       '20261215140000_reglamento_interno',
+      '20261215180000_confirmacion_horas',
     ]);
     expect(query(database, "SELECT name FROM sqlite_master WHERE name = 'att_punches'")).toHaveLength(1);
   });

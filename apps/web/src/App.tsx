@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router';
 import { hasRole, type LoginResponse, type MfaChallenge, type PublicUser, type Role } from '@relochecador/shared';
 import { useAuth } from './auth.js';
+import { HoursPage } from './Horas.js';
 import { Checador } from './Checador.js';
 import { FaceStation } from './FaceStation.js';
 import { Panel } from './Panel.js';
@@ -15,6 +16,7 @@ export function App() {
       <Route path="/contrasena" element={<PasswordPage />} />
       <Route path="/checador" element={<Checador />} />
       <Route path="/checar" element={<FaceStation />} />
+      <Route path="/horas" element={<HoursPage />} />
       <Route path="/privacidad" element={<PrivacyPage />} />
       <Route
         path="/panel"
@@ -77,7 +79,8 @@ function Login() {
   const [recovery, setRecovery] = useState<LoginResponse>();
 
   function continueTo(user: PublicUser) {
-    const destination = user.role === 'EMPLOYEE' || params.get('destino') === 'checador' ? '/checador' : '/panel';
+    const destination = user.role === 'EMPLOYEE' && params.get('destino') === 'horas' ? '/horas'
+      : user.role === 'EMPLOYEE' || params.get('destino') === 'checador' ? '/checador' : '/panel';
     navigate(user.passwordChangeRequired ? '/contrasena' : destination, { replace: true });
   }
 

@@ -601,3 +601,23 @@ model AccessKey {
   @@index([companyId])
   @@map("auth_access_keys")
 }
+
+/// Horas del periodo que RH publica para que cada empleado las revise y confirme con su rostro antes de pagar.
+model HoursStatement {
+  id              String    @id @default(uuid())
+  companyId       String
+  employeeId      String
+  start           String
+  end             String
+  snapshot        Json
+  snapshotHash    String
+  publishedAt     DateTime  @default(now())
+  publishedBy     String
+  agreedAt        DateTime?
+  agreedFaceScore Float?
+  agreedIp        String?
+
+  @@unique([companyId, employeeId, start, end])
+  @@index([companyId, start])
+  @@map("att_hours_statements")
+}

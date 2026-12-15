@@ -7,7 +7,7 @@ import type {
   FiscalCloseInput, FiscalConfig, FiscalTable, FiscalPreview, FiscalPreviewRequest,
   BankDestination, BankLayoutInput, BankLayout,
   AccountingLayout, AccountingLayoutInput,
-  FaceChallenge, FaceEnrollment, FaceEnrollmentStatus,
+  FaceChallenge, FaceEnrollment, FaceEnrollmentStatus, FaceProof,
   ClientSiteDto, CreateClientSiteInput, UpdateClientSiteInput, OptionalModulesDto, DeviceLocationMode,
   AcceptPrivacyConsentInput, PrivacyConsentDto, PunchEvidenceDto, TodayPunchesResponse,
   OfflineLocalPunch, OfflineLocalReceipt,
@@ -24,6 +24,18 @@ export interface Device {
 }
 export type PunchCredentials = { token: string } | { deviceToken: string } | { mobileStation: true };
 export const browserSession = 'cookie';
+
+export interface HoursDay { date: string; code: string | null; in: string | null; out: string | null; breakMinutes: number; workedMinutes: number | null }
+export interface HoursSnapshot {
+  days: HoursDay[]; workedMinutes: number; paidDays: number; absences: number; lates: number; effectiveAbsences: number;
+  earlyLeaveMinutes: number; breakExceededMinutes: number; overtimeDoubleHours: number; overtimeTripleHours: number; holidayWorkedDays: number;
+  penalties: { label: string; amount: number }[]; additions: { label: string; amount: number }[];
+}
+export interface HoursStatementDto { id: string; start: string; end: string; status: 'PENDING' | 'AGREED'; publishedAt: string; agreedAt: string | null; snapshot: HoursSnapshot }
+export interface HoursStatusRow {
+  id: string; employeeId: string; employeeName: string; employeeNumber: string; start: string; end: string;
+  status: 'PENDING' | 'AGREED'; publishedAt: string; agreedAt: string | null; agreedFaceScore: number | null;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -87,6 +99,18 @@ export const api = {
     request<PrivacyConsentDto[]>('/punches/consent', { token, signal, cache: 'no-store' }),
   acceptPrivacyConsent: (token: string, input: AcceptPrivacyConsentInput) =>
     request<PrivacyConsentDto[]>('/punches/consent', json('POST', input, token)),
+  hoursChallenge: (token: string) => request<FaceChallenge>('/hours/challenge', { method: 'POST', token }),
+  hoursEnter: (token: string, faceProof: FaceProof) =>
+    request<{ token: string; expiresAt: string; employeeName: string }>('/hours/enter', json('POST', { faceProof }, token)),
+  hoursMine: (token: string, hoursToken: string, signal?: AbortSignal) =>
+    request<HoursStatementDto[]>('/hours/mine', { token, headers: { 'x-hours-token': hoursToken }, signal, cache: 'no-store' }),
+  hoursAgree: (token: string, hoursToken: string, id: string, faceProof: FaceProof) =>
+    request<{ id: string; status: 'AGREED'; agreedAt: string }>(`/hours/${encodeURIComponent(id)}/agree`,
+      { ...json('POST', { faceProof }, token), headers: { 'x-hours-token': hoursToken } }),
+  hoursPublish: (token: string, range: PeriodRangeQuery) =>
+    request<{ published: number; unchanged: number; skipped: number }>('/hours/publish', json('POST', range, token)),
+  hoursStatements: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
+    request<HoursStatusRow[]>(`/hours/statements?${query(range)}`, { token, signal, cache: 'no-store' }),
   companyRules: (token: string, signal?: AbortSignal) => request<RulesDto | null>('/rules', { token, signal, cache: 'no-store' }),
   saveCompanyRules: (token: string, input: UpdateRulesInput) => request<RulesDto>('/rules', json('PUT', input, token)),
   acceptCompanyRules: (token: string) => request<RulesDto>('/rules/accept', { method: 'POST', token }),

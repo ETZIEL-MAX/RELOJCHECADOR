@@ -14,5 +14,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // Las pruebas de integración crean una base SQLite y abren sesiones (scrypt); en paralelo pueden pasar de 5 s.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
 });
