@@ -4,7 +4,7 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Ejecuta con sudo"; exit 1; }
 DOMAIN="${RELO_PORTAL_DOMAIN:-reloj.etziel.com}"
-EMAIL="${1:?Uso: certificado.sh <correo-para-avisos-de-vencimiento>}"
+EMAIL="${1:-}"   # opcional: sin correo no llegan avisos de vencimiento (la renovación sigue siendo automática)
 [ -f /etc/relo-portal/cloudflare.ini ] || { echo "Falta /etc/relo-portal/cloudflare.ini"; exit 1; }
 chmod 600 /etc/relo-portal/cloudflare.ini
 apt-get install -y -qq certbot python3-certbot-dns-cloudflare >/dev/null
@@ -16,5 +16,5 @@ install -m 640 -o root -g relo-portal /etc/letsencrypt/live/${DOMAIN}/privkey.pe
 HOOK
 chmod 755 /etc/letsencrypt/renewal-hooks/deploy/relo-portal.sh
 certbot certonly --dns-cloudflare --dns-cloudflare-credentials /etc/relo-portal/cloudflare.ini \
-  -d "$DOMAIN" -m "$EMAIL" --agree-tos --no-eff-email --non-interactive --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/relo-portal.sh
+  -d "$DOMAIN" ${EMAIL:+-m "$EMAIL"} ${EMAIL:---register-unsafely-without-email} --agree-tos --no-eff-email --non-interactive --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/relo-portal.sh
 echo "Listo. El portal recarga el certificado solo en unas horas; para verlo ya: sudo systemctl restart relo-portal"

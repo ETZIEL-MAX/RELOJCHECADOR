@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPortal, PortalError } from './core.mjs';
 import { createSmtpMailer } from './smtp.mjs';
+import { createGateway, slugFromHost } from './gateway.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const env = process.env;
@@ -14,6 +15,7 @@ const PORT = Number(env.RELO_PORTAL_PORT ?? 8445);
 const DATA = env.RELO_PORTAL_DATA ?? '/var/lib/relo-portal';
 const CONF = env.RELO_PORTAL_CONF ?? '/etc/relo-portal';
 const BASE_URL = (env.RELO_PORTAL_BASE_URL ?? 'https://reloj.etziel.com:8445').replace(/\/$/, '');
+const DOMAIN = (env.RELO_PORTAL_DOMAIN ?? 'reloj.etziel.com').toLowerCase();
 const DIR_PORT = Number(env.RELO_DIR_ADMIN_PORT ?? 8446);
 const PUBLIC = env.RELO_PORTAL_PUBLIC ?? join(HERE, 'public');
 
@@ -118,8 +120,23 @@ async function route(req, res) {
   throw new PortalError(404, 'No existe.');
 }
 
+// <empresa>.reloj.etziel.com:8445 reenvía al servidor de esa empresa (tablet o PC) por la VPN, fijando su certificado.
+const servers = new Map();
+const gateway = createGateway({
+  lookup: async (slug) => {
+    const cached = servers.get(slug);
+    if (cached && Date.now() - cached.at < 30_000) return cached.target;
+    const info = await dir.empresa(slug);
+    const target = info.servidor ? { address: info.servidor.address, port: info.servidor.port, fingerprint: info.servidor.fingerprint } : null;
+    servers.set(slug, { at: Date.now(), target });
+    return target;
+  },
+});
+
 const credentials = () => ({ key: readFileSync(join(CONF, 'key.pem')), cert: readFileSync(join(CONF, 'cert.pem')) });
 const server = https.createServer(credentials(), async (req, res) => {
+  const slug = slugFromHost(req.headers.host, DOMAIN);
+  if (slug) return gateway.handle(req, res, slug, req.socket.remoteAddress ?? 'x');
   try { await route(req, res); } catch (error) {
     if (error instanceof PortalError) return send(res, error.status, { error: error.message });
     console.error(error); send(res, 500, { error: 'Error interno.' });
