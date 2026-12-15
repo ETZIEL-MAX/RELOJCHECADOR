@@ -16,9 +16,11 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.etziel.relo.webshell.Branding;
 import com.etziel.relo.webshell.DirectoryApi;
 import com.etziel.relo.webshell.Enrollment;
 import com.etziel.relo.webshell.Vpn;
@@ -43,9 +45,14 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(48, 96, 48, 48);
+        Branding.card(this, box);
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(box);
+        Branding.background(this, scroll);
+        scroll.setFillViewport(true);
+        FrameLayout.LayoutParams cardParams = Branding.cardParams(this);
+        cardParams.topMargin = Math.round(104 * getResources().getDisplayMetrics().density); // debajo de la barra superior
+        cardParams.gravity = android.view.Gravity.TOP; // en una pantalla que se desplaza, arriba y no centrada
+        scroll.addView(box, cardParams);
         setContentView(scroll);
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
         Enrollment current = Enrollment.load(this);
@@ -174,6 +181,7 @@ public final class MainActivity extends Activity {
             }, "relo-register").start();
         });
         box.addView(register);
+        box.addView(Branding.webLink(this));
     }
 
     // ---- Servidor encendido ----
@@ -224,6 +232,7 @@ public final class MainActivity extends Activity {
         batteryButton.setText("Permitir que funcione sin restricciones de batería");
         batteryButton.setOnClickListener(view -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))));
         box.addView(batteryButton);
+        box.addView(Branding.webLink(this));
         Button other = new Button(this);
         other.setText("Registrar otra empresa");
         other.setOnClickListener(view -> confirmReset());

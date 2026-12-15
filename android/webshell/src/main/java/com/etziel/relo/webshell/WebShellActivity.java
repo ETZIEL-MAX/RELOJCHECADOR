@@ -86,6 +86,7 @@ public abstract class WebShellActivity extends Activity {
         super.onCreate(state);
         prefs = getSharedPreferences("relo", MODE_PRIVATE);
         root = new FrameLayout(this);
+        Branding.background(this, root);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
@@ -176,7 +177,9 @@ public abstract class WebShellActivity extends Activity {
         manual.setText("Usar una dirección");
         manual.setOnClickListener(view -> showAddressSetup(null));
         box.addView(manual);
-        root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        box.addView(Branding.webLink(this));
+        Branding.card(this, box);
+        root.addView(box, Branding.cardParams(this));
     }
 
     // ---- Conexión segura con la empresa (VPN) ----
@@ -279,7 +282,8 @@ public abstract class WebShellActivity extends Activity {
             change.setOnClickListener(view -> changeServer());
             box.addView(change);
         }
-        root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Branding.card(this, box);
+        root.addView(box, Branding.cardParams(this));
     }
 
     /** Para un servidor con dirección pública y certificado normal (por ejemplo, una instalación en internet). */
@@ -330,7 +334,8 @@ public abstract class WebShellActivity extends Activity {
         back.setText("Usar empresa y clave");
         back.setOnClickListener(view -> showSetup(null));
         box.addView(back);
-        root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Branding.card(this, box);
+        root.addView(box, Branding.cardParams(this));
     }
 
     private void changeServer() {
@@ -423,7 +428,8 @@ public abstract class WebShellActivity extends Activity {
         change.setOnClickListener(view -> changeServer());
         box.addView(change);
         errorView = box;
-        root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Branding.card(this, box);
+        root.addView(box, Branding.cardParams(this));
     }
 
     private final class Client extends WebViewClient {
