@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { FaceChallengeSchema, type PunchDto } from '@relochecador/shared';
 import { api, ApiError, temporaryPunchError } from './api.js';
 import { punchLabels, punchReason } from './Checador.js';
@@ -29,6 +29,7 @@ function Clock() {
 }
 
 export function FaceStation() {
+  const navigate = useNavigate();
   const [token, setToken] = useState(() => localStorage.getItem(deviceKey) ?? sessionStorage.getItem(deviceKey) ?? '');
   // «Es mi teléfono» se recuerda: la próxima vez se abre directo en el botón de checar.
   const [mobile, setMobileState] = useState(() => localStorage.getItem(ownPhoneKey) === '1');
@@ -36,6 +37,14 @@ export function FaceStation() {
     setMobileState(value);
     if (value) localStorage.setItem(ownPhoneKey, '1'); else localStorage.removeItem(ownPhoneKey);
   };
+  // Si este servidor no tiene reconocimiento facial (por ejemplo, el de la tablet), se checa con ubicación.
+  useEffect(() => {
+    const abort = new AbortController();
+    api.punchCapabilities(abort.signal).then((capabilities) => {
+      if (!capabilities.faceRequired) navigate('/checador', { replace: true });
+    }).catch(() => undefined);
+    return () => abort.abort();
+  }, [navigate]);
   const [pending, setPending] = useState(0);
   const [busy, setBusy] = useState(false);
   const [capture, setCapture] = useState<GeolocationCoordinates>();
