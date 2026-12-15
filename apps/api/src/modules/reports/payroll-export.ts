@@ -64,7 +64,7 @@ export async function validateExportSample(config: ExportTemplateInput, sample: 
   if (extra) throw new Error('La fila de encabezados tiene más columnas que la plantilla');
 }
 
-interface Movement {
+export interface Movement {
   employee: string;
   concept: ExportConcept;
   date: string;
@@ -75,7 +75,7 @@ interface Movement {
 
 function money(amount: number) { return Math.round(amount * 100) / 100; }
 
-function movements(snapshot: PayrollPeriodSnapshot): Movement[] {
+export function payrollMovements(snapshot: PayrollPeriodSnapshot): Movement[] {
   const { preview, incidents } = snapshot;
   const absences = new Map<string, string[]>();
   for (const incident of incidents) {
@@ -105,7 +105,7 @@ function movements(snapshot: PayrollPeriodSnapshot): Movement[] {
 export function validateExportMovements(snapshot: PayrollPeriodSnapshot) {
   const config = snapshot.exportTemplate?.config;
   if (!config) throw new Error('Configura una plantilla de exportación antes de cerrar');
-  const missing = [...new Set(movements(snapshot).filter((move) => !config.concepts[move.concept]).map(({ concept }) => concept))];
+  const missing = [...new Set(payrollMovements(snapshot).filter((move) => !config.concepts[move.concept]).map(({ concept }) => concept))];
   if (missing.length) throw new Error(`Faltan claves de concepto en la plantilla: ${missing.join(', ')}`);
 }
 
@@ -117,7 +117,7 @@ export async function buildExternalPayrollWorkbook(snapshot: PayrollPeriodSnapsh
   sheet.getRow(config.headerRow).values = config.columns.map(({ header }) => header);
   sheet.getRow(config.headerRow).font = { bold: true };
   const date = (value: string) => new Date(`${value}T00:00:00.000Z`);
-  for (const move of movements(snapshot)) {
+  for (const move of payrollMovements(snapshot)) {
     const cells = {
       EMPLOYEE: move.employee, CONCEPT: config.concepts[move.concept]!,
       DATE: date(move.date), START: date(snapshot.preview.start), END: date(snapshot.preview.end),
