@@ -1,0 +1,5 @@
+E     000000001  
+M Falta injustificada                       1.00 16/01/2026         2026                     Semanal                  22  
+M Retardo                                  30.00 17/01/2026         2026                     Semanal                  22  
+E     000000002  
+M Retardo                                  15.00 18/01/2026         2026                     Semanal                  22  
