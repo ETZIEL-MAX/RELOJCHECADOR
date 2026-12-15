@@ -183,13 +183,27 @@ public abstract class WebShellActivity extends Activity {
 
     private void connect(Bundle state) {
         showNotice("Conectando con la empresa…", null);
-        Intent consent = Vpn.permissionIntent(this);
-        if (consent != null) {
-            pendingState = state;
-            startActivityForResult(consent, VPN_REQUEST);
-            return;
-        }
-        startTunnel(state);
+        final Enrollment known = enrollment;
+        new Thread(() -> {
+            // Si otra app de RELO ya tiene la VPN de la empresa, se usa esa y no se pide ni se enciende otra.
+            boolean shared = known != null && known.serverUrl() != null
+                && Vpn.reachable(known.serverAddress, known.serverPort, 2500);
+            runOnUiThread(() -> {
+                if (shared) {
+                    server = known.serverUrl();
+                    fingerprint = known.serverFingerprint;
+                    showWeb(state);
+                    return;
+                }
+                Intent consent = Vpn.permissionIntent(this);
+                if (consent != null) {
+                    pendingState = state;
+                    startActivityForResult(consent, VPN_REQUEST);
+                    return;
+                }
+                startTunnel(state);
+            });
+        }, "relo-compartida").start();
     }
 
     private void startTunnel(Bundle state) {

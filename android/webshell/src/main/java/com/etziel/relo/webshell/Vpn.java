@@ -42,6 +42,20 @@ public final class Vpn {
         backend(context).setState(TUNNEL, Tunnel.State.UP, new Config.Builder().setInterface(local).addPeer(hub).build());
     }
 
+    /**
+     * Android solo deja una VPN activa por equipo. Si otra app de RELO (Checador o Nómina) ya tiene encendido el
+     * túnel de la empresa, la red de la empresa ya se alcanza: basta con usarla y no tumbar la otra.
+     */
+    public static boolean reachable(String host, int port, int timeoutMillis) {
+        if (host == null) return false;
+        try (java.net.Socket socket = new java.net.Socket()) {
+            socket.connect(new java.net.InetSocketAddress(host, port), timeoutMillis);
+            return true;
+        } catch (java.io.IOException unreachable) {
+            return false;
+        }
+    }
+
     public static void down(Context context) {
         try { backend(context).setState(TUNNEL, Tunnel.State.DOWN, null); } catch (Exception ignored) { /* ya estaba apagado */ }
     }

@@ -1,6 +1,6 @@
 /**
  * Arranque del servidor en un equipo Android (prueba de viabilidad).
- * No carga el reconocimiento facial: en el diseño nuevo ocurre en el aparato que checa.
+ * Con BIOMETRIC_KEY reconoce el rostro en la propia tablet (Human sobre WASM); sin ella las checadas van a revisión.
  */
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -11,6 +11,8 @@ import { configureSqlite, createPrisma } from './db.js';
 import { ensureCompany } from './first-company.js';
 import { createDirectoryClient } from './directory-client.js';
 import { startDirectorySync } from './directory-sync.js';
+import { HumanFaceAnalyzer } from './modules/biometrics/human-analyzer.js';
+import { FaceVault } from './modules/biometrics/face-vault.js';
 import { PrismaUserRepository } from './modules/auth/user.repository.prisma.js';
 import { sqlitePath } from './sqlite-file.js';
 import { migrate } from './sqlite-migrate.js';
@@ -44,6 +46,9 @@ const app = await buildApp({
   ...(directory && { directory }),
   db: prisma,
   users: new PrismaUserRepository(prisma),
+  ...(config.BIOMETRIC_KEY && { biometrics: {
+    analyzer: new HumanFaceAnalyzer(), vault: new FaceVault(Buffer.from(config.BIOMETRIC_KEY, 'base64url')),
+  } }),
   readiness: async () => {
     await prisma.$queryRaw`SELECT 1`;
   },

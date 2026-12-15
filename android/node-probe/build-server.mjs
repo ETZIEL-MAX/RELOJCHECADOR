@@ -28,8 +28,9 @@ cpSync(join(root, 'apps/api/prisma/migrations'), join(out, 'prisma/migrations'),
 cpSync(join(root, 'apps/web/dist'), join(out, 'web'), { recursive: true });
 for (const file of ['register-sqlite-shim.mjs', 'better-sqlite-shim.mjs']) cpSync(join(here, file), join(out, file));
 
-// Solo dependencias de ejecución: sin pares (herramienta de Prisma, TypeScript) ni reconocimiento facial.
-const skip = /^@(vladmandic|tensorflow)\//;
+// Solo dependencias de ejecución: sin pares (herramienta de Prisma, TypeScript). El reconocimiento facial local
+// (Human + su motor WASM) sí viaja: la tablet servidor reconoce el rostro de cada checada.
+const skip = /^@tensorflow\/(?!tfjs-(core|converter|backend-wasm|backend-cpu)$)/;
 const manifest = (directory) => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
 const locate = (from, name) => {
   for (let directory = from; directory.startsWith(staging); directory = dirname(directory)) {
@@ -40,6 +41,12 @@ const locate = (from, name) => {
 };
 const seen = new Set();
 const queue = [staging];
+for (const name of ['@vladmandic/human', '@tensorflow/tfjs-core', '@tensorflow/tfjs-converter', '@tensorflow/tfjs-backend-wasm', '@tensorflow/tfjs-backend-cpu']) {
+  const found = locate(staging, name);
+  if (!found) throw new Error(`Falta ${name} para el reconocimiento facial`);
+  seen.add(found);
+  queue.push(found);
+}
 while (queue.length) {
   const directory = queue.pop();
   const { dependencies = {}, optionalDependencies = {} } = manifest(directory);
@@ -63,6 +70,11 @@ for (const directory of seen) {
     filter: (source) => !relative(directory, source).split(/[\\/]/).includes('node_modules'),
   });
 }
+// Human trae variantes de navegador y muchos modelos que no se usan: solo queda lo que el analizador carga.
+const humanDir = join(out, 'node_modules/@vladmandic/human');
+for (const entry of readdirSync(join(humanDir, 'dist'))) if (!['human.node.js', 'human.node-wasm.js'].includes(entry)) rmSync(join(humanDir, 'dist', entry));
+const keepModels = /^(blazeface|facemesh|faceres|antispoof|liveness)\.(json|bin)$/;
+for (const entry of readdirSync(join(humanDir, 'models'))) if (!keepModels.test(entry)) rmSync(join(humanDir, 'models', entry), { recursive: true });
 let bytes = 0;
 let files = 0;
 (function prune(directory) {

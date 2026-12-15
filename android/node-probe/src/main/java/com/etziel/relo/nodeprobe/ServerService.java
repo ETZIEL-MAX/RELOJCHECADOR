@@ -46,6 +46,12 @@ public final class ServerService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        Enrollment registered = Enrollment.load(this);
+        if (registered == null || !"servidor".equals(registered.rol)) {
+            // Sin registro no hay servidor que levantar: sin esto Android lo reinicia en bucle y mata la pantalla de registro.
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         showNotification();
         if (!started) {
             started = true;
