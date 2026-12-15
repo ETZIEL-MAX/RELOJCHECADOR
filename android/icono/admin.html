@@ -1,0 +1,60 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#0a0f2a}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const N = 1024;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(N, N); renderer.setPixelRatio(1); renderer.autoClear = false;
+document.body.appendChild(renderer.domElement);
+
+// ---- Escudo extruido con bisel ----
+const s = new THREE.Shape();
+s.moveTo(0, 1.22);
+s.bezierCurveTo(0.42, 1.08, 0.82, 1.04, 0.98, 1.0);
+s.lineTo(0.98, 0.18);
+s.bezierCurveTo(0.98, -0.52, 0.52, -1.02, 0, -1.3);
+s.bezierCurveTo(-0.52, -1.02, -0.98, -0.52, -0.98, 0.18);
+s.lineTo(-0.98, 1.0);
+s.bezierCurveTo(-0.82, 1.04, -0.42, 1.08, 0, 1.22);
+const shieldGeo = new THREE.ExtrudeGeometry(s, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.07, bevelSegments: 6, curveSegments: 40 });
+shieldGeo.translate(0, 0, -0.11);
+const group = new THREE.Group();
+// borde dorado y cara índigo (un poco más pequeña, delante)
+group.add(new THREE.Mesh(shieldGeo, new THREE.MeshStandardMaterial({ color: 0xf2b441, roughness: 0.28, metalness: 0.85 })));
+const inner = new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 4, curveSegments: 40 });
+const face = new THREE.Mesh(inner, new THREE.MeshStandardMaterial({ color: 0x2c3f9e, roughness: 0.4, metalness: 0.25 }));
+face.scale.set(0.86, 0.87, 1); face.position.set(0, -0.02, 0.17);
+group.add(face);
+
+// ---- Busto de administrador ----
+const gold = new THREE.MeshStandardMaterial({ color: 0xffd36e, roughness: 0.3, metalness: 0.6 });
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 48, 32), gold); head.position.set(0, 0.34, 0.36); group.add(head);
+const body = new THREE.Mesh(new THREE.SphereGeometry(0.52, 48, 32, 0, Math.PI * 2, 0, Math.PI / 2), gold);
+body.scale.set(1, 0.9, 0.4); body.position.set(0, -0.36, 0.3); group.add(body);
+// destello tipo "llave": pequeña estrella de cuatro puntas junto a la cabeza
+const star = new THREE.Shape(); const R = 0.16, r = 0.035;
+for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rad = i % 2 ? r : R; const px = Math.cos(a) * rad, py = Math.sin(a) * rad; i ? star.lineTo(px, py) : star.moveTo(px, py); }
+const sp = new THREE.Mesh(new THREE.ShapeGeometry(star), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+sp.position.set(0.5, 0.78, 0.46); group.add(sp);
+
+group.rotation.set(-0.08, -0.38, 0.0); group.position.set(-0.06, 0.04, 0);
+const scene = new THREE.Scene(); scene.add(group);
+scene.add(new THREE.AmbientLight(0x8fa0ff, 0.9));
+const key = new THREE.DirectionalLight(0xffffff, 3.4); key.position.set(-3, 3, 4); scene.add(key);
+const rim = new THREE.DirectionalLight(0xffb454, 2.2); rim.position.set(4, -2, 2); scene.add(rim);
+const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 50); camera.position.set(0, 0.02, 9.0); camera.lookAt(0, 0, 0);
+
+// ---- Fondo ----
+const bg = new THREE.Scene(); const bgCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+bg.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  depthTest: false,
+  vertexShader: 'varying vec2 u; void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: `varying vec2 u; float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+    void main(){ vec2 c=u-vec2(.5,.56); float d=length(c);
+      vec3 col=mix(vec3(.13,.18,.50),vec3(.025,.04,.15),smoothstep(0.,.8,d));
+      col+=vec3(.95,.62,.15)*.14*smoothstep(.7,0.,length(u-vec2(.95,.05)));
+      col+=(h(gl_FragCoord.xy)-.5)*.02; gl_FragColor=vec4(col,1.);}`,
+})));
+renderer.clear(); renderer.render(bg, bgCam); renderer.clearDepth(); renderer.render(scene, camera);
+window.done = true;
+</script>

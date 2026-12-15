@@ -2,13 +2,13 @@ import {
   AccessKeySchema, IssueAccessKeySchema, IssuedAccessKeySchema, RedeemAccessKeySchema, RedeemedAccessSchema,
 } from '@relochecador/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { PrismaClient } from '../../db.js';
 import type { DirectoryClient, DirectoryKey } from '../../directory-client.js';
 import type { OriginPolicy } from '../../origin-policy.js';
 import { sessionCookie } from '../../plugins/auth.js';
-import { accessKeyHash, generateAccessKey } from './access-key.js';
+import { accessKeyHash, generateAccessKey, generatePin, pinHash } from './access-key.js';
 import type { AuthService } from './auth.service.js';
 import { generateDeviceToken } from './device-token.js';
 import { hashPassword } from './password.js';
@@ -27,6 +27,11 @@ export interface AccessRoutesOptions {
 }
 
 /** Lista completa de claves vigentes tal como las necesita el directorio (solo huellas, nunca la clave). */
+/** Horas que dura un enlace de acceso sin usarse. */
+const LINK_HOURS = 48;
+/** PIN equivocados que se permiten antes de anular el enlace. */
+const MAX_PIN_FAILURES = 5;
+
 export async function currentDirectoryKeys(db: PrismaClient, company: string): Promise<DirectoryKey[]> {
   void company;
   const rows = await db.accessKey.findMany({ where: { revokedAt: null }, orderBy: { createdAt: 'asc' } });
@@ -45,9 +50,10 @@ export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (a
       app.log.warn({ err: error }, 'No se pudieron publicar las claves en el directorio; se reintentará');
     }
   }
-  const dto = (row: { id: string; kind: 'EMPLOYEE' | 'BRANCH'; label: string; employeeId: string | null; branchId: string | null; boundAt: Date | null; createdAt: Date }) => ({
+  const dto = (row: { id: string; kind: 'EMPLOYEE' | 'BRANCH'; label: string; employeeId: string | null; branchId: string | null; boundAt: Date | null; expiresAt: Date | null; createdAt: Date }) => ({
     id: row.id, kind: row.kind, label: row.label, employeeId: row.employeeId, branchId: row.branchId,
-    linked: row.boundAt !== null, linkedAt: row.boundAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString(),
+    linked: row.boundAt !== null, linkedAt: row.boundAt?.toISOString() ?? null,
+    expiresAt: row.boundAt ? null : row.expiresAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString(),
   });
 
   /** Cierra lo que dependía de una clave: sesión del empleado o tablet de la sucursal. */
@@ -72,6 +78,7 @@ export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (a
     const { companyId, sub: actorId } = req.user;
     const body = req.body;
     const key = generateAccessKey();
+    const pin = body.kind === 'EMPLOYEE' && body.withPin ? generatePin() : null;
     const row = await db.$transaction(async (tx) => {
       let label: string; let employeeId: string | null = null; let branchId: string | null = null;
       if (body.kind === 'EMPLOYEE') {
@@ -90,12 +97,12 @@ export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (a
         await tx.accessKey.update({ where: { id: old.id }, data: { revokedAt: new Date() } });
         await closeKey(tx, old);
       }
-      const created = await tx.accessKey.create({ data: { companyId, kind: body.kind, employeeId, branchId, label, keyHash: accessKeyHash(company, key) } });
+      const created = await tx.accessKey.create({ data: { companyId, kind: body.kind, employeeId, branchId, label, keyHash: accessKeyHash(company, key), expiresAt: new Date(Date.now() + LINK_HOURS * 3_600_000), pinHash: pin ? pinHash(company, key, pin) : null } });
       await tx.auditLog.create({ data: { companyId, actorId, action: 'access_key.issued', entity: 'AccessKey', entityId: created.id } });
       return created;
     });
     await publish();
-    return reply.code(201).header('Cache-Control', 'no-store').send({ ...dto(row), key });
+    return reply.code(201).header('Cache-Control', 'no-store').send({ ...dto(row), key, pin });
   });
 
   app.delete('/access-keys/:id', { preHandler: hr, schema: { params } }, async (req, reply) => {
@@ -117,11 +124,26 @@ export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (a
   }, async (req, reply) => {
     // Pone una sesión en el navegador: solo la página del propio servidor puede pedirlo.
     if (!allowedOrigins(req)) throw app.httpErrors.forbidden('Origen de sesión inválido');
-    const { key: typed, deviceId } = req.body;
+    const { key: typed, deviceId, pin } = req.body;
     const key = await db.accessKey.findUnique({ where: { keyHash: accessKeyHash(company, typed) } });
-    if (!key || key.revokedAt) throw app.httpErrors.unauthorized('Clave incorrecta o ya no vigente');
+    if (!key || key.revokedAt) throw app.httpErrors.unauthorized('Clave incorrecta, o el enlace ya no sirve. Pide a RH uno nuevo.');
+    if (!key.boundDeviceId && key.expiresAt && key.expiresAt.getTime() < Date.now()) {
+      throw app.httpErrors.unauthorized('Este enlace venció sin usarse. Pide a RH uno nuevo.');
+    }
     if (key.boundDeviceId && key.boundDeviceId !== deviceId) {
       throw app.httpErrors.conflict('Esa clave ya se usó en otro equipo. Pide a RH una clave nueva.');
+    }
+    if (key.pinHash && !key.boundDeviceId) {
+      // El PIN se pide una sola vez, al ligar el teléfono; con 5 fallos el enlace se anula.
+      if (!pin) throw app.httpErrors.preconditionRequired('Escribe el PIN de 6 dígitos que te dio RH.');
+      const ok = timingSafeEqual(Buffer.from(pinHash(company, typed, pin)), Buffer.from(key.pinHash));
+      if (!ok) {
+        const failures = key.pinFailures + 1;
+        await db.accessKey.update({ where: { id: key.id }, data: failures >= MAX_PIN_FAILURES ? { pinFailures: failures, revokedAt: new Date() } : { pinFailures: failures } });
+        throw app.httpErrors.unauthorized(failures >= MAX_PIN_FAILURES
+          ? 'Demasiados intentos con PIN equivocado: el enlace se anuló. Pide a RH uno nuevo.'
+          : `PIN incorrecto. Te quedan ${MAX_PIN_FAILURES - failures} intentos.`);
+      }
     }
     if (!key.boundDeviceId) await db.accessKey.update({ where: { id: key.id }, data: { boundDeviceId: deviceId, boundAt: new Date() } });
     reply.header('Cache-Control', 'no-store');

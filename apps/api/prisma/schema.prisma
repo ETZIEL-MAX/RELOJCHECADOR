@@ -596,6 +596,11 @@ model AccessKey {
   /// Tablet fija creada al usar una clave de sucursal.
   deviceRecordId String?
   revokedAt      DateTime?
+  /// Enlace de un solo uso: si nadie lo usa antes de esta fecha ya no sirve. Al ligarse a un equipo deja de vencer.
+  expiresAt      DateTime?
+  /// PIN de 6 dígitos (huella) que se pide una sola vez al abrir el enlace; null si RH no lo pidió.
+  pinHash        String?
+  pinFailures    Int           @default(0)
   createdAt      DateTime      @default(now())
 
   @@index([companyId])

@@ -201,11 +201,11 @@ export const api = {
   employees: (token: string, signal?: AbortSignal) => request<EmployeeDto[]>('/employees', { token, signal }),
   accessInfo: (token: string, signal?: AbortSignal) => request<{ empresa: string }>('/access-info', { token, signal }),
   accessKeys: (token: string, signal?: AbortSignal) => request<AccessKey[]>('/access-keys', { token, signal }),
-  issueAccessKey: (token: string, target: { kind: 'EMPLOYEE'; employeeId: string } | { kind: 'BRANCH'; branchId: string }) =>
+  issueAccessKey: (token: string, target: { kind: 'EMPLOYEE'; employeeId: string; withPin?: boolean } | { kind: 'BRANCH'; branchId: string }) =>
     request<IssuedAccessKey>('/access-keys', json('POST', target, token)),
   revokeAccessKey: (token: string, id: string) => send(`/access-keys/${encodeURIComponent(id)}`, { token, method: 'DELETE' }),
-  redeemAccessKey: (key: string, deviceId: string) =>
-    request<RedeemedAccess>('/access/redeem', json('POST', { key, deviceId }, browserSession)),
+  redeemAccessKey: (key: string, deviceId: string, pin?: string) =>
+    request<RedeemedAccess>('/access/redeem', json('POST', { key, deviceId, ...(pin ? { pin } : {}) }, browserSession)),
   mobileAccount: (token: string, id: string, signal?: AbortSignal) =>
     request<MobileAccount | null>(`/employees/${encodeURIComponent(id)}/mobile-account`, { token, signal }),
   issueMobileAccount: (token: string, id: string, email: string, reissue: boolean) =>

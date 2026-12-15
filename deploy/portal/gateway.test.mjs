@@ -92,6 +92,23 @@ test('tablet apagada: 503 con un mensaje claro', async () => {
   } finally { f.server.close(); }
 });
 
+test('una tablet que despierta tarde no da 503: la puerta reintenta', async () => {
+  const spare = http.createServer(); await new Promise((r) => spare.listen(0, '127.0.0.1', r));
+  const port = spare.address().port; await new Promise((r) => spare.close(r));
+  const seen = []; let t;
+  const wake = setTimeout(async () => {
+    const server = https.createServer({ key, cert }, (req, res) => { seen.push(req.url); res.writeHead(200); res.end('listo'); });
+    await new Promise((r) => server.listen(port, '127.0.0.1', r)); t = server;
+  }, 900);
+  const gateway = createGateway({ lookup: async () => ({ address: '127.0.0.1', port, fingerprint }) });
+  const f = await front(gateway);
+  try {
+    const res = await call(f.port);
+    assert.equal(res.status, 200);
+    assert.equal(res.body, 'listo');
+  } finally { clearTimeout(wake); f.server.close(); t?.close(); }
+});
+
 test('limita las peticiones por IP', async () => {
   const seen = []; const t = await tablet(seen);
   const gateway = createGateway({ lookup: async () => ({ address: '127.0.0.1', port: t.port, fingerprint }), maxPerMinute: 3 });

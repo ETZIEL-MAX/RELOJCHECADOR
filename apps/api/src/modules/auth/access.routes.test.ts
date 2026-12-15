@@ -50,8 +50,8 @@ afterAll(async () => {
 const issue = (payload: object) => app.inject({ method: 'POST', url: '/api/v1/access-keys', headers: hr, payload });
 let caller = 0;
 // Cada llamada sale de una IP distinta para no chocar con el límite de intentos por minuto.
-const redeem = (key: string, deviceId = 'telefono-de-ana-1') => app.inject({
-  method: 'POST', url: '/api/v1/access/redeem', headers: origin, payload: { key, deviceId }, remoteAddress: `10.9.0.${(caller += 1)}`,
+const redeem = (key: string, deviceId = 'telefono-de-ana-1', pin?: string) => app.inject({
+  method: 'POST', url: '/api/v1/access/redeem', headers: origin, payload: { key, deviceId, ...(pin ? { pin } : {}) }, remoteAddress: `10.9.0.${(caller += 1)}`,
 });
 
 describe('claves de acceso de empleados y sucursales', () => {
@@ -96,6 +96,57 @@ describe('claves de acceso de empleados y sucursales', () => {
     expect((await redeem(key, 'equipo-uno-123')).statusCode).toBe(200);
     const list = (await app.inject({ url: '/api/v1/access-keys', headers: hr })).json();
     expect(list.find((k: { linked: boolean }) => k.linked)).toBeTruthy();
+  });
+
+  it('el enlace de un solo uso vence a las 48 horas si nadie lo usa', async () => {
+    const issued = (await issue({ kind: 'EMPLOYEE', employeeId })).json();
+    const hours = (new Date(issued.expiresAt).getTime() - Date.now()) / 3_600_000;
+    expect(hours).toBeGreaterThan(47.9);
+    expect(hours).toBeLessThanOrEqual(48);
+    await db.accessKey.update({ where: { id: issued.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const late = await redeem(issued.key);
+    expect(late.statusCode).toBe(401);
+    expect(late.json().message).toMatch(/venci/i);
+  });
+
+  it('una vez que un teléfono la usó, queda guardado y ya no vence', async () => {
+    const issued = (await issue({ kind: 'EMPLOYEE', employeeId })).json();
+    expect((await redeem(issued.key, 'telefono-guardado-1')).statusCode).toBe(200);
+    await db.accessKey.update({ where: { id: issued.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await redeem(issued.key, 'telefono-guardado-1')).statusCode).toBe(200);
+    expect((await redeem(issued.key, 'otro-telefono-22')).statusCode).toBe(409);
+    const row = (await app.inject({ url: '/api/v1/access-keys', headers: hr })).json().find((k: { id: string }) => k.id === issued.id);
+    expect(row.expiresAt).toBeNull();
+  });
+
+  it('con PIN: el enlace solo entra con el PIN de 6 dígitos que RH da aparte, y se pide una sola vez', async () => {
+    const issued = (await issue({ kind: 'EMPLOYEE', employeeId, withPin: true })).json();
+    expect(issued.pin).toMatch(/^\d{6}$/);
+    expect(JSON.stringify((await app.inject({ url: '/api/v1/access-keys', headers: hr })).json())).not.toContain(issued.pin);
+    const missing = await redeem(issued.key, 'iphone-con-pin-1');
+    expect(missing.statusCode).toBe(428);
+    const wrong = await redeem(issued.key, 'iphone-con-pin-1', issued.pin === '000000' ? '111111' : '000000');
+    expect(wrong.statusCode).toBe(401);
+    expect(wrong.json().message).toMatch(/4 intentos/);
+    expect((await redeem(issued.key, 'iphone-con-pin-1', issued.pin)).statusCode).toBe(200);
+    // ya guardado: el mismo teléfono vuelve a entrar sin PIN, otro no
+    expect((await redeem(issued.key, 'iphone-con-pin-1')).statusCode).toBe(200);
+    expect((await redeem(issued.key, 'otro-iphone-222', issued.pin)).statusCode).toBe(409);
+  });
+
+  it('sin pedir PIN el enlace sigue funcionando solo con la clave', async () => {
+    const issued = (await issue({ kind: 'EMPLOYEE', employeeId })).json();
+    expect(issued.pin).toBeNull();
+    expect((await redeem(issued.key, 'iphone-sin-pin-1')).statusCode).toBe(200);
+  });
+
+  it('5 PIN equivocados anulan el enlace aunque después se acierte', async () => {
+    const issued = (await issue({ kind: 'EMPLOYEE', employeeId, withPin: true })).json();
+    const wrong = issued.pin === '123456' ? '654321' : '123456';
+    for (let i = 0; i < 5; i += 1) expect((await redeem(issued.key, 'atacante-iphone-1', wrong)).statusCode).toBe(401);
+    const after = await redeem(issued.key, 'iphone-con-pin-1', issued.pin);
+    expect(after.statusCode).toBe(401);
+    expect(after.json().message).toMatch(/anul|nuevo/i);
   });
 
   it('una clave inventada no entra', async () => {

@@ -14,6 +14,7 @@ import { PayrollExport, payrollOutputLabels } from './PayrollExport.js';
 import { Calendar } from './Calendar.js';
 import { RulesEditor } from './Reglamento.js';
 import { HoursPublisher } from './Horas.js';
+import { CheckLinks } from './CheckLinks.js';
 import { Dashboard } from './Dashboard.js';
 import { spanRange } from './attendance-ui.js';
 import { FiscalClosePanel, FiscalTables } from './FiscalPayroll.js';
@@ -30,7 +31,7 @@ const mainGroups = [
   { title: 'Nómina', sections: ['Incidencias', 'Prenómina', 'Confirmación de horas'] },
 ] as const;
 const settingsGroups = [
-  { title: 'Empresa y lugares de trabajo', sections: ['Empresa', 'Sucursales', 'Horarios', 'Reglamento', 'Tablets'] },
+  { title: 'Empresa y lugares de trabajo', sections: ['Empresa', 'Sucursales', 'Horarios', 'Reglamento', 'Tablets', 'Enlaces para checar'] },
   { title: 'Ajustes de nómina', sections: ['Reglas', 'Exportación', 'Tablas fiscales'] },
 ] as const;
 type Section = 'Empleados' | (typeof mainGroups)[number]['sections'][number] | (typeof settingsGroups)[number]['sections'][number];
@@ -182,6 +183,7 @@ export function Panel() {
       {section === 'Horarios' && hr && <Schedules key={user.id} token={token} />}
       {section === 'Confirmación de horas' && hr && <HoursPublisher key={key} token={token} range={range} />}
       {section === 'Reglamento' && hr && <RulesEditor key={user.id} token={token} />}
+      {section === 'Enlaces para checar' && hr && <CheckLinks key={user.id} token={token} />}
       {section === 'Tablets' && hr && <Devices key={user.id} token={token} faceEnabled={capabilities.value?.faceRequired === true} />}
     </main>
   );

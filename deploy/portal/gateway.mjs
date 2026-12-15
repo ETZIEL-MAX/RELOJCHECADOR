@@ -17,6 +17,11 @@ export function slugFromHost(host, baseDomain) {
 
 const page = (status, text) => ({ status, html: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RELO checador</title><body style="font:18px system-ui;max-width:32rem;margin:15vh auto;padding:0 1.2rem"><h1>RELO checador</h1><p>${text}</p></body>` });
 
+/** Cada intento de conexión a la tablet, cuántos se hacen y la pausa entre ellos. */
+const CONNECT_TIMEOUT_MS = 6_000;
+const CONNECT_ATTEMPTS = 3;
+const CONNECT_PAUSE_MS = 700;
+
 /** @param {{lookup:(slug:string)=>Promise<{address:string,port:number,fingerprint:string}|null>, maxPerMinute?:number, timeoutMs?:number}} deps */
 export function createGateway({ lookup, maxPerMinute = 600, timeoutMs = 30_000 }) {
   const hits = new Map();
@@ -29,11 +34,24 @@ export function createGateway({ lookup, maxPerMinute = 600, timeoutMs = 30_000 }
     return recent.length > maxPerMinute;
   }
 
+  /** Una tablet dormida tarda en despertar: se reintenta unas veces antes de rendirse (la huella distinta no se reintenta). */
+  async function connectPatiently(target) {
+    let failure;
+    for (let attempt = 1; attempt <= CONNECT_ATTEMPTS; attempt += 1) {
+      try { return await connect(target); } catch (error) {
+        if (error.code === 'PIN') throw error;
+        failure = error;
+        if (attempt < CONNECT_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, CONNECT_PAUSE_MS));
+      }
+    }
+    throw failure;
+  }
+
   /** Abre la conexión a la tablet y confirma que su certificado es el registrado antes de mandar nada. */
   function connect(target) {
     return new Promise((resolve, reject) => {
       const socket = tls.connect({ host: target.address, port: target.port, rejectUnauthorized: false, servername: '' });
-      socket.setTimeout(10_000, () => socket.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
+      socket.setTimeout(CONNECT_TIMEOUT_MS, () => socket.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
       socket.once('error', reject);
       socket.once('secureConnect', () => {
         const seen = socket.getPeerCertificate()?.fingerprint256?.replaceAll(':', '').toLowerCase();
@@ -54,7 +72,7 @@ export function createGateway({ lookup, maxPerMinute = 600, timeoutMs = 30_000 }
     const target = await lookup(slug).catch(() => null);
     if (!target) return reply(page(404, 'No encontramos esa empresa, o su servidor todavía no está registrado.'));
     let socket;
-    try { socket = await connect(target); } catch (error) {
+    try { socket = await connectPatiently(target); } catch (error) {
       if (error.code === 'PIN') return reply(page(502, 'El certificado del servidor de esta empresa no coincide con el registrado. Por seguridad no se conectó.'));
       return reply(page(503, 'El servidor de esta empresa no está disponible. Puede estar apagado o sin conexión; intenta más tarde.'));
     }

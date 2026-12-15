@@ -15,3 +15,11 @@ export const normalizeAccessKey = (key: string) => key.toUpperCase().replace(/[^
 export function accessKeyHash(company: string, key: string): string {
   return createHash('sha256').update(`relo:${company.trim().toLowerCase()}:${normalizeAccessKey(key)}`).digest('hex');
 }
+
+/** PIN de 6 dígitos que RH da aparte del enlace. */
+export const generatePin = (): string => String(randomInt(1_000_000)).padStart(6, '0');
+
+/** Huella del PIN, atada a la clave y a la empresa (el PIN solo sirve con su propio enlace). */
+export function pinHash(company: string, key: string, pin: string): string {
+  return createHash('sha256').update(`relo-pin:${company.trim().toLowerCase()}:${normalizeAccessKey(key)}:${pin}`).digest('hex');
+}

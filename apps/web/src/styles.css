@@ -241,3 +241,35 @@ td .btn { padding: .55rem .7rem; white-space: nowrap; }
 .hours-statement { border-top: 1px solid var(--line); padding-top: 1rem; }
 
 .notice.warning { background: #fff6e0; border: 1px solid #e6c36a; border-radius: 10px; padding: .8rem 1rem; color: #5b4300; }
+
+.pin-input { font-size: 2rem; letter-spacing: .5em; text-align: center; font-variant-numeric: tabular-nums; padding-inline-start: 1.1rem; }
+
+/* ---- Adaptación a iPhone, tablets y pantallas táctiles ---- */
+.entry-page, .station { padding-top: max(1.25rem, env(safe-area-inset-top)); padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+.page { padding-inline: max(clamp(1rem, 3vw, 2.5rem), env(safe-area-inset-left), env(safe-area-inset-right)); }
+input, select, textarea { font-size: max(1rem, 16px); } /* menos de 16 px hace que el iPhone haga zoom al escribir */
+@media (hover: none) and (pointer: coarse) {
+  .btn, .punch-choice, .panel-nav button, .sub-nav button, .segmented button { min-height: 48px; }
+}
+@media (max-width: 900px) {
+  .panel-settings:not([hidden]) { grid-template-columns: 1fr; }
+  .bar { flex-wrap: wrap; }
+  .period { flex-wrap: wrap; }
+  .period label { flex: 1 1 11rem; }
+  .employee-fields { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  /* Menú del panel en una sola fila que se desliza, en vez de ocupar media pantalla. */
+  .panel-nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; margin-inline: -1rem; padding-inline: 1rem; }
+  .panel-nav::-webkit-scrollbar { display: none; }
+  .panel-nav button { flex: none; scroll-snap-align: start; }
+  .toolbar > .btn, .inline-form .toolbar > .btn { flex: 1 1 100%; }
+  .access-key { font-size: 1.25rem; }
+  .pin-input { font-size: 1.7rem; }
+  .date-nav { width: 100%; }
+}
+@media (min-width: 900px) and (max-width: 1280px) and (orientation: landscape) {
+  /* Tablet fija en sucursal: botones y reloj más grandes para tocar desde lejos. */
+  .station-wrap { width: min(38rem, calc(100vw - 4rem)); }
+  .station-card .check-button { min-height: 5rem; font-size: 1.5rem; }
+}

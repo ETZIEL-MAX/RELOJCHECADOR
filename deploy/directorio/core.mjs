@@ -42,7 +42,7 @@ export function createDirectory({ state, net, save, endpoint, now = () => new Da
       hubPublicKey: net.hubPublicKey(),
       endpoint,
       allowedIps: [`${subnet(c)}.0/24`, "10.77.0.1/32"],
-      keepalive: 25,
+      keepalive: 10,
     };
   }
 
