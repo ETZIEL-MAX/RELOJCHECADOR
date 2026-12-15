@@ -102,12 +102,14 @@ export async function buildApp({ config, users, db, readiness, biometrics, https
     const { faceRoutes } = await import('./modules/biometrics/face.routes.js');
     const { attendanceRoutes } = await import('./modules/attendance/attendance.routes.js');
     const { accessRoutes } = await import('./modules/auth/access.routes.js');
+    const { rulesRoutes } = await import('./modules/rules/rules.routes.js');
     await app.register(attendanceRoutes, { prefix: '/api/v1', db });
     await app.register(orgRoutes, { prefix: '/api/v1', db });
     await app.register(scheduleRoutes, { prefix: '/api/v1', db });
     await app.register(punchRoutes, { prefix: '/api/v1', db, biometrics });
     await app.register(faceRoutes, { prefix: '/api/v1', db, biometrics });
     await app.register(deviceRoutes, { prefix: '/api/v1', db });
+    await app.register(rulesRoutes, { prefix: '/api/v1', db });
     await app.register(payrollRoutes, { prefix: '/api/v1', db });
     await app.register(mobileAccountRoutes, { prefix: '/api/v1', db });
     await app.register(accessRoutes, {

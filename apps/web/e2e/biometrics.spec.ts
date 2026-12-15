@@ -76,7 +76,6 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   const ana = page.getByRole('row').filter({ hasText: 'Ana' });
   await ana.getByRole('button', { name: 'Registro facial' }).click();
   await expect(page.getByText('Sin registro facial.')).toBeVisible();
-  await page.getByLabel('Versión del aviso de privacidad').fill('EO-2026');
   await page.getByRole('checkbox', { name: /autorizó el registro/ }).check();
   await page.getByRole('button', { name: 'Iniciar captura facial' }).click();
   await pose(page, front);
@@ -138,7 +137,7 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
 
   // Consentimiento expreso LFPDPPP desde el checador móvil
   await page.getByText('Aviso de privacidad y protección de datos', { exact: true }).click();
-  await page.getByRole('button', { name: 'Aceptar aviso de privacidad (LFPDPPP)' }).click();
+  await page.getByRole('button', { name: 'Ya leí el aviso de privacidad' }).click();
   await expect(page.getByText(/Consentimiento expreso registrado/)).toBeVisible();
 
   // Checada con GPS sospechoso (accuracy = 0) cae en REVIEW y retiene temporalmente 1 foto cifrada para RH
@@ -225,7 +224,6 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   const luis = page.getByRole('row').filter({ hasText: 'Luis' });
   await luis.getByRole('button', { name: 'Registro facial' }).click();
   await page.getByRole('button', { name: 'Subir una foto' }).click();
-  await page.getByLabel('Versión del aviso de privacidad').fill('EO-2026');
   await page.getByRole('checkbox', { name: /autorizó el registro/ }).check();
   async function uploadPortrait(red: number) {
     const png = await page.evaluate((value) => {

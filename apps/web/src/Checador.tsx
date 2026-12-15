@@ -8,10 +8,12 @@ import {
   type PrivacyConsentDto,
   type PunchDto,
   type PunchType,
+  type RulesDto,
 } from '@relochecador/shared';
 import { api, ApiError, temporaryPunchError, type PunchCredentials } from './api.js';
 import { useAuth } from './auth.js';
 import { FaceCapture } from './FaceCapture.js';
+import { RulesReader } from './Reglamento.js';
 import { useRows } from './PanelUi.js';
 import { listOfflinePunches, removeOfflinePunch, saveOfflinePunch, schedulePunchSync } from './offline-punches.js';
 import { currentLocation } from './location.js';
@@ -64,6 +66,7 @@ export function Checador() {
   const [todayRows, setTodayRows] = useState<PunchDto[]>([]);
   const [consents, setConsents] = useState<PrivacyConsentDto[]>([]);
   const [consentBusy, setConsentBusy] = useState(false);
+  const [rules, setRules] = useState<RulesDto | null>(null);
   const userPickedType = useRef(false);
   const [queuedCount, setQueuedCount] = useState(0);
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -88,6 +91,7 @@ export function Checador() {
     setSites([]);
     setTodayRows([]);
     setConsents([]);
+    setRules(null);
     setQueuedCount(0);
     const activeCredentials: PunchCredentials | null = tablet && deviceToken
       ? { deviceToken }
@@ -118,6 +122,9 @@ export function Checador() {
       }).catch(() => undefined);
       void api.privacyConsent(token, ctrl.signal).then((rows) => {
         if (!ctrl.signal.aborted) setConsents(rows);
+      }).catch(() => undefined);
+      void api.companyRules(token, ctrl.signal).then((next) => {
+        if (!ctrl.signal.aborted) setRules(next);
       }).catch(() => undefined);
       void listOfflinePunches(owner).then((rows) => {
         if (!ctrl.signal.aborted) setQueuedCount(rows.length);
@@ -334,6 +341,8 @@ export function Checador() {
             <h1>Registrar checada</h1>
             {!tablet && user?.role === 'EMPLOYEE' && <p className="muted">{user.name}</p>}
           </header>
+          {owner && token && rules && rules.accepted === false && <RulesReader token={token} rules={rules} accepted={setRules} />}
+          {!(owner && rules && rules.accepted === false) && <>
           {result && (
             <div ref={resultPanel} role="status" className={`feedback status-${result.status.toLowerCase()}`}>
               <strong>{punchStatuses[result.status]}</strong>
@@ -426,16 +435,15 @@ export function Checador() {
                     </p>
                     {!tablet && token && (
                       consents.length >= 2 ? (
-                        <p className="muted">Consentimiento expreso registrado ({consents[0]?.noticeVersion}).</p>
+                        <p className="muted">Ya confirmaste que leíste el aviso de privacidad ({new Date(consents[0]?.acceptedAt ?? Date.now()).toLocaleDateString('es-MX')}).</p>
                       ) : (
                         <button type="button" className="btn" disabled={consentBusy || busy} onClick={() => {
                           setConsentBusy(true);
                           void api.acceptPrivacyConsent(token, {
-                            noticeVersion: 'LFPDPPP-2026.1',
                             purposes: ['GEOLOCATION', 'BIOMETRY'],
                           }).then((saved) => setConsents(saved)).catch(() => undefined).finally(() => setConsentBusy(false));
                         }}>
-                          {consentBusy ? 'Guardando consentimiento…' : 'Aceptar aviso de privacidad (LFPDPPP)'}
+                          {consentBusy ? 'Guardando…' : 'Ya leí el aviso de privacidad'}
                         </button>
                       )
                     )}
@@ -456,6 +464,7 @@ export function Checador() {
             <button type="button" className="text-button" disabled={locked}
               onClick={() => changeMode(!tablet)}>{tablet ? 'Celular' : 'Tablet de sucursal'}</button>
           </footer>}
+          </>}
         </section>
       </div>
     </main>

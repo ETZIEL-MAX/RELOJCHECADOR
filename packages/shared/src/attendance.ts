@@ -110,13 +110,11 @@ export type PrivacyConsentPurpose = z.infer<typeof PrivacyConsentPurposeSchema>;
 
 export const PrivacyConsentSchema = z.object({
   purpose: PrivacyConsentPurposeSchema,
-  noticeVersion: z.string(),
   acceptedAt: z.iso.datetime(),
 });
 export type PrivacyConsentDto = z.infer<typeof PrivacyConsentSchema>;
 
 export const AcceptPrivacyConsentSchema = z.object({
-  noticeVersion: z.string().trim().min(1).max(80).default('LFPDPPP-2026.1'),
   purposes: z.array(PrivacyConsentPurposeSchema).min(1),
 });
 export type AcceptPrivacyConsentInput = z.infer<typeof AcceptPrivacyConsentSchema>;

@@ -7,14 +7,16 @@ import { assessEnrollment, defaultFacePolicy, faceModel, normalizeEmbedding } fr
 import type { FaceVault } from './face-vault.js';
 import type { FaceAnalyzer } from './human-analyzer.js';
 
+import { CONSENT_CONFIRMED } from '../consent.js';
+
 export interface Biometrics {
   analyzer: FaceAnalyzer;
   vault: FaceVault;
 }
 
 const employeeParams = z.object({ id: z.uuid() });
-const status = (row: { enrolledAt: Date; noticeVersion: string }) => ({
-  enrolledAt: row.enrolledAt.toISOString(), noticeVersion: row.noticeVersion,
+const status = (row: { enrolledAt: Date }) => ({
+  enrolledAt: row.enrolledAt.toISOString(),
 });
 
 export const faceRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: Biometrics | undefined }> = async (app, { db, biometrics }) => {
@@ -24,7 +26,7 @@ export const faceRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: 
   }, async (req, reply) => {
     const row = await db.faceProfile.findUnique({
       where: { employeeId: req.params.id, companyId: req.user.companyId },
-      select: { enrolledAt: true, noticeVersion: true },
+      select: { enrolledAt: true },
     });
     return reply.header('Cache-Control', 'no-store').send(row ? status(row) : null);
   });
@@ -88,11 +90,11 @@ export const faceRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: 
         await tx.faceChallenge.deleteMany({ where: { companyId, employeeId } });
         await tx.faceProfile.deleteMany({ where: { companyId, employeeId } });
         const row = await tx.faceProfile.create({
-          data: { ...identity, sealed, referencePhoto, noticeVersion: req.body.noticeVersion, enrolledBy: actorId },
+          data: { ...identity, sealed, referencePhoto, noticeVersion: CONSENT_CONFIRMED, enrolledBy: actorId },
         });
         await tx.auditLog.create({
           data: { companyId, actorId, action: 'employee.face_enrolled', entity: 'Employee', entityId: employeeId,
-            data: { noticeVersion: req.body.noticeVersion, source: uploaded ? 'UPLOAD' : 'CAMERA' } },
+            data: { source: uploaded ? 'UPLOAD' : 'CAMERA' } },
         });
         await tx.outboxEvent.create({
           data: { companyId, type: 'face.enrolled', payload: { employeeId } },

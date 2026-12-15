@@ -313,6 +313,32 @@ enum PrivacyConsentPurpose {
   BIOMETRY
 }
 
+/// Reglamento interno de la empresa (uno por empresa). `version` sube cada vez que RH lo cambia.
+model CompanyRules {
+  id        String   @id @default(uuid())
+  companyId String   @unique
+  version   Int      @default(1)
+  text      String
+  pdf       Bytes?
+  updatedAt DateTime @updatedAt
+
+  @@map("att_company_rules")
+}
+
+/// Quién aceptó el reglamento y en qué versión.
+model RulesAcceptance {
+  id         String   @id @default(uuid())
+  companyId  String
+  employeeId String
+  version    Int
+  acceptedAt DateTime @default(now())
+  ip         String?
+
+  @@unique([companyId, employeeId])
+  @@index([companyId])
+  @@map("att_rules_acceptances")
+}
+
 model PrivacyConsent {
   id            String                @id @default(uuid())
   companyId     String

@@ -36,7 +36,6 @@ async function preparePortrait(file: File) {
 export function FaceEnrollmentForm({ token, employee, close }: { token: string; employee: EmployeeDto; close: () => void }) {
   const data = useRows((signal) => api.faceEnrollment(token, employee.id, signal));
   const action = useAction();
-  const [noticeVersion, setNoticeVersion] = useState('');
   const [capturing, setCapturing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [revoking, setRevoking] = useState(false);
@@ -48,7 +47,7 @@ export function FaceEnrollmentForm({ token, employee, close }: { token: string; 
 
   function enroll(photos: [string, string, string]) {
     setCapturing(false);
-    void action.run(() => save({ photo: photos[0], consentConfirmed: true, noticeVersion }));
+    void action.run(() => save({ photo: photos[0], consentConfirmed: true }));
   }
 
   return <section className="stack inline-form" aria-label="Registro facial">
@@ -56,13 +55,11 @@ export function FaceEnrollmentForm({ token, employee, close }: { token: string; 
     <Feedback error={action.error || data.error} message={action.message} />
     {data.value === undefined && !data.error && <p role="status">Consultando registro facial…</p>}
     {data.value === null && <p>Sin registro facial.</p>}
-    {data.value && <p>Registro activo desde {new Date(data.value.enrolledAt).toLocaleDateString('es-MX')}. Aviso {data.value.noticeVersion}.</p>}
+    {data.value && <p>Registro activo desde {new Date(data.value.enrolledAt).toLocaleDateString('es-MX')}..</p>}
     {capturing ? <FaceCapture onComplete={enroll} onCancel={() => setCapturing(false)} /> :
       data.value !== undefined && employee.active && !revoking && <form className="stack" onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
-        const version = String(fields.get('noticeVersion')).trim();
-        setNoticeVersion(version);
         if (!uploading) {
           setCapturing(true);
           return;
@@ -70,13 +67,12 @@ export function FaceEnrollmentForm({ token, employee, close }: { token: string; 
         void action.run(async () => {
           const file = fields.get('photo');
           if (!(file instanceof File)) throw new Error('Selecciona la foto del empleado.');
-          await save({ photo: await preparePortrait(file), consentConfirmed: true, noticeVersion: version });
+          await save({ photo: await preparePortrait(file), consentConfirmed: true });
           setUploading(false);
         });
       }}>
-        <p><Link to="/privacidad" target="_blank" rel="noreferrer">Leer información de privacidad</Link>. Solicita a la empresa el aviso completo y escribe abajo su versión.</p>
-        <label>Versión del aviso de privacidad<input name="noticeVersion" defaultValue={noticeVersion} required maxLength={80} /></label>
-        <label className="check-label"><input type="checkbox" required />Confirmo que el empleado aceptó el aviso y autorizó el registro biométrico.</label>
+        <p><Link to="/privacidad" target="_blank" rel="noreferrer">Leer información de privacidad</Link>. </p>
+        <label className="check-label"><input type="checkbox" required />Confirmo que el empleado ya leyó el aviso de privacidad y autorizó el registro biométrico.</label>
         {uploading && <label>Foto del empleado
           <input name="photo" type="file" accept={imageTypes.join(',')} required disabled={action.pending} />
           <small className="muted">Elige una foto de frente, con buena luz y donde aparezca solo el empleado.</small>

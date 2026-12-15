@@ -20,7 +20,6 @@ export const OfflineFaceProofSchema = FaceProofSchema.pick({ frames: true }).ext
 export type FaceProof = z.infer<typeof FaceProofSchema>;
 
 const faceEnrollmentConsent = z.object({
-  noticeVersion: z.string().trim().min(1).max(80),
   consentConfirmed: z.literal(true),
 });
 export const FaceEnrollmentSchema = z.union([
@@ -30,6 +29,5 @@ export const FaceEnrollmentSchema = z.union([
 export type FaceEnrollment = z.infer<typeof FaceEnrollmentSchema>;
 export const FaceEnrollmentStatusSchema = z.object({
   enrolledAt: z.iso.datetime(),
-  noticeVersion: z.string(),
 });
 export type FaceEnrollmentStatus = z.infer<typeof FaceEnrollmentStatusSchema>;

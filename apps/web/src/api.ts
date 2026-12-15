@@ -11,6 +11,7 @@ import type {
   ClientSiteDto, CreateClientSiteInput, UpdateClientSiteInput, OptionalModulesDto, DeviceLocationMode,
   AcceptPrivacyConsentInput, PrivacyConsentDto, PunchEvidenceDto, TodayPunchesResponse,
   OfflineLocalPunch, OfflineLocalReceipt,
+  RulesAcceptancesDto, RulesDto, UpdateRulesInput,
 } from '@relochecador/shared';
 
 export interface Device {
@@ -86,6 +87,12 @@ export const api = {
     request<PrivacyConsentDto[]>('/punches/consent', { token, signal, cache: 'no-store' }),
   acceptPrivacyConsent: (token: string, input: AcceptPrivacyConsentInput) =>
     request<PrivacyConsentDto[]>('/punches/consent', json('POST', input, token)),
+  companyRules: (token: string, signal?: AbortSignal) => request<RulesDto | null>('/rules', { token, signal, cache: 'no-store' }),
+  saveCompanyRules: (token: string, input: UpdateRulesInput) => request<RulesDto>('/rules', json('PUT', input, token)),
+  acceptCompanyRules: (token: string) => request<RulesDto>('/rules/accept', { method: 'POST', token }),
+  rulesAcceptances: (token: string, signal?: AbortSignal) =>
+    request<RulesAcceptancesDto | null>('/rules/acceptances', { token, signal, cache: 'no-store' }),
+  rulesPdf: async (token: string) => (await send('/rules/pdf', { token })).blob(),
   punchEvidence: (token: string, id: string, signal?: AbortSignal) =>
     request<PunchEvidenceDto>(`/punches/${encodeURIComponent(id)}/evidence`, { token, signal, cache: 'no-store' }),
   punchChallenge: (credentials: PunchCredentials, employeeNumber?: string, signal?: AbortSignal) =>

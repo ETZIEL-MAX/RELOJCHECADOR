@@ -193,9 +193,9 @@ describe('suggestNextPunchType y AcceptPrivacyConsentSchema', () => {
     expect(suggestNextPunchType([{ type: 'OUT', status: 'OK' }])).toBe('IN');
   });
 
-  it('valida consentimiento expreso LFPDPPP con versión por defecto', () => {
+  it('valida consentimiento expreso LFPDPPP: solo confirma que leyó el aviso, sin versión', () => {
     const c = AcceptPrivacyConsentSchema.parse({ purposes: ['GEOLOCATION', 'BIOMETRY'] });
-    expect(c.noticeVersion).toBe('LFPDPPP-2026.1');
+    expect(c).toEqual({ purposes: ['GEOLOCATION', 'BIOMETRY'] });
     expect(AcceptPrivacyConsentSchema.safeParse({ purposes: [] }).success).toBe(false);
   });
 });

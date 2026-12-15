@@ -27,6 +27,7 @@ import { faceModel, guideFace, identifyFace1toN, quickPresencePolicy, stationPre
 import type { Biometrics } from '../biometrics/face.routes.js';
 import { buildPunchesWorkbook } from '../reports/excel.js';
 import { evaluatePunchGeofence } from './geofence.js';
+import { CONSENT_CONFIRMED } from '../consent.js';
 import { employeeBranchIds } from '../org/employee-branches.js';
 
 // Solo puntajes y pose (nunca fotos ni plantillas), para diagnosticar por qué no pasa un rostro.
@@ -226,7 +227,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       orderBy: { acceptedAt: 'asc' },
     }) ?? [];
     return reply.header('Cache-Control', 'no-store').send(
-      rows.map((r) => ({ purpose: r.purpose, noticeVersion: r.noticeVersion, acceptedAt: r.acceptedAt.toISOString() })),
+      rows.map((r) => ({ purpose: r.purpose, acceptedAt: r.acceptedAt.toISOString() })),
     );
   });
 
@@ -245,10 +246,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
             companyId: employee.companyId,
             employeeId: employee.id,
             purpose,
-            noticeVersion: req.body.noticeVersion,
+            noticeVersion: CONSENT_CONFIRMED,
             ip: req.ip,
           },
-          update: { noticeVersion: req.body.noticeVersion, acceptedAt: new Date(), ip: req.ip },
+          update: { acceptedAt: new Date(), ip: req.ip },
         });
         items.push(row);
       }
@@ -260,13 +261,13 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           action: 'employee.privacy_consent_accepted',
           entity: 'Employee',
           entityId: employee.id,
-          data: { noticeVersion: req.body.noticeVersion, purposes: uniquePurposes },
+          data: { purposes: uniquePurposes },
         },
       });
       return items;
     });
     return reply.header('Cache-Control', 'no-store').send(
-      saved.map((r) => ({ purpose: r.purpose, noticeVersion: r.noticeVersion, acceptedAt: r.acceptedAt.toISOString() })),
+      saved.map((r) => ({ purpose: r.purpose, acceptedAt: r.acceptedAt.toISOString() })),
     );
   });
 
@@ -304,6 +305,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       return reply.header('Cache-Control', 'no-store').send({ id: row.id, turn, expiresAt: expiresAt.toISOString() });
     }
     const { employee, subject } = await locateEmployee(db, req, req.body.employeeNumber);
+    await requireRulesAccepted(req, employee);
     const owner = { companyId: employee.companyId, employeeId: employee.id };
     const profile = await db.faceProfile.findUnique({ where: owner, select: { id: true, model: true } });
     if (!profile || profile.model !== faceModel) throw app.httpErrors.conflict('Pide a RH que registre tu rostro antes de checar');
@@ -313,6 +315,17 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     });
     return reply.header('Cache-Control', 'no-store').send({ id: row.id, turn, expiresAt: expiresAt.toISOString() });
   });
+
+  /** En el celular de cada persona, si la empresa publicó su reglamento hay que aceptarlo antes de checar. */
+  async function requireRulesAccepted(req: FastifyRequest, employee: { companyId: string; id: string }) {
+    if (req.headers['x-device-token'] !== undefined || req.headers['x-mobile-station'] === '1') return;
+    const rules = await db.companyRules.findUnique({ where: { companyId: employee.companyId }, select: { version: true } });
+    if (!rules) return;
+    const accepted = await db.rulesAcceptance.findUnique({
+      where: { companyId_employeeId: { companyId: employee.companyId, employeeId: employee.id } }, select: { version: true },
+    });
+    if (accepted?.version !== rules.version) throw app.httpErrors.conflict('Lee y acepta el reglamento interno de la empresa antes de checar');
+  }
 
   function formatPunch<T extends {
     id: string;
