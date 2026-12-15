@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Directorio de RELOchecador en el VPS. La huella es la del certificado que instaló el servicio. -->
+    <string name="relo_directory_url" translatable="false">https://3.18.181.56:8444</string>
+    <string name="relo_directory_fingerprint" translatable="false">375a1dd8c6f81d4e8f2ed377d6cd9928b62013eb56337b5796ef8fa3078e20e4</string>
+</resources>

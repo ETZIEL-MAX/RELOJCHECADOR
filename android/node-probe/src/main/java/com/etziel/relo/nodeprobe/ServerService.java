@@ -7,12 +7,12 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
-import android.net.nsd.NsdManager;
-import android.net.nsd.NsdServiceInfo;
 import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
-import com.etziel.relo.webshell.CompanyAccess;
+import com.etziel.relo.webshell.DirectoryApi;
+import com.etziel.relo.webshell.Enrollment;
+import com.etziel.relo.webshell.Vpn;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -36,13 +36,10 @@ public final class ServerService extends Service {
     static final String ADMIN_EMAIL = "admin@prueba.mx";
     static final String PASSWORD_FILE = "admin-password.txt";
     static final int PORT = 8443;
-    /** Empresa de PRUEBAS. El directorio en la nube la reemplazará. */
-    static final String COMPANY = "test";
     static final String FINGERPRINT_PATH = "data/tls/fingerprint.txt";
     private static boolean started;
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
-    private NsdManager.RegistrationListener announcement;
 
     private native int startNode(String[] args);
 
@@ -54,15 +51,12 @@ public final class ServerService extends Service {
             started = true;
             holdLocks();
             new Thread(this::runServer, "relo-server").start();
-            new Thread(this::announce, "relo-announce").start();
+            new Thread(this::tunnel, "relo-vpn").start();
         }
         return START_STICKY;
     }
 
     @Override public void onDestroy() {
-        if (announcement != null) {
-            try { getSystemService(NsdManager.class).unregisterService(announcement); } catch (RuntimeException ignored) { }
-        }
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
         super.onDestroy();
@@ -105,31 +99,15 @@ public final class ServerService extends Service {
         android.os.Process.killProcess(android.os.Process.myPid());
     }
 
-    /** Anuncia el servidor en la red con la huella de su certificado, para que los teléfonos lo encuentren por empresa. */
-    private void announce() {
-        try {
-            File file = new File(getFilesDir(), FINGERPRINT_PATH);
-            for (int i = 0; i < 120 && !file.isFile(); i++) Thread.sleep(500);
-            if (!file.isFile()) { Log.e("relo", "No apareció la huella del certificado"); return; }
-            String fingerprint = read(file).trim();
-            new Handler(Looper.getMainLooper()).post(() -> {
-                NsdServiceInfo info = new NsdServiceInfo();
-                info.setServiceName(CompanyAccess.serviceName(COMPANY));
-                info.setServiceType("_relochecador._tcp");
-                info.setPort(PORT);
-                info.setAttribute("fp", fingerprint);
-                info.setAttribute("empresa", COMPANY);
-                announcement = new NsdManager.RegistrationListener() {
-                    @Override public void onServiceRegistered(NsdServiceInfo registered) { Log.i("relo", "Anunciado como " + registered.getServiceName()); }
-                    @Override public void onRegistrationFailed(NsdServiceInfo failed, int code) { Log.e("relo", "No se pudo anunciar: " + code); }
-                    @Override public void onServiceUnregistered(NsdServiceInfo gone) { }
-                    @Override public void onUnregistrationFailed(NsdServiceInfo failed, int code) { }
-                };
-                getSystemService(NsdManager.class).registerService(info, NsdManager.PROTOCOL_DNS_SD, announcement);
-            });
-        } catch (Exception failure) {
-            Log.e("relo", "No se pudo anunciar el servidor", failure);
+    /** Enciende el túnel hacia la VPN de la empresa para que los equipos alcancen a este servidor. */
+    private void tunnel() {
+        Enrollment e = Enrollment.load(this);
+        if (e == null || !"servidor".equals(e.rol)) return;
+        if (Vpn.permissionIntent(this) != null) {
+            Log.w("relo", "Falta autorizar la VPN: abre la app una vez para permitirla");
+            return;
         }
+        try { Vpn.up(this, e); Log.i("relo", "VPN encendida en " + e.address); } catch (Exception failure) { Log.e("relo", "No se pudo encender la VPN", failure); }
     }
 
     /** Extrae el servidor al instalar o actualizar. La base vive en files/data y no se toca. */
@@ -162,13 +140,18 @@ public final class ServerService extends Service {
         String jwt = secret(secrets, "jwt", 48);
         String biometric = secret(secrets, "biometric", 32);
         String password = secret(secrets, "admin", 18);
+        Enrollment company = Enrollment.load(this);
+        if (company == null) throw new IOException("Esta tablet aún no está registrada como servidor de una empresa");
+        DirectoryApi directory = new DirectoryApi(this);
         write(new File(getFilesDir(), PASSWORD_FILE), password);
         String[][] environment = {
             {"NODE_ENV", "production"}, {"HOST", "0.0.0.0"}, {"PORT", Integer.toString(PORT)}, {"LOG_LEVEL", "info"},
             {"DATABASE_URL", "file:" + new File(data, "relo.sqlite").getAbsolutePath()},
             {"JWT_SECRET", jwt}, {"BIOMETRIC_KEY", biometric},
-            {"SEED_COMPANY_NAME", "Empresa de prueba"}, {"SEED_ADMIN_EMAIL", ADMIN_EMAIL}, {"SEED_ADMIN_PASSWORD", password},
+            {"SEED_COMPANY_NAME", company.nombreEmpresa}, {"SEED_ADMIN_EMAIL", ADMIN_EMAIL}, {"SEED_ADMIN_PASSWORD", password},
             {"TMPDIR", getCacheDir().getAbsolutePath()}, {"HOME", getFilesDir().getAbsolutePath()},
+            {"DIRECTORY_COMPANY", company.empresa}, {"DIRECTORY_URL", directory.url()},
+            {"DIRECTORY_FINGERPRINT", directory.fingerprint()}, {"DIRECTORY_TOKEN", company.deviceToken},
             {"WEB_DIR", new File(app, "web").getAbsolutePath()}, {"ALLOW_SAME_HOST_ORIGIN", "true"},
             {"RELO_LOG", new File(getFilesDir(), "server.log").getAbsolutePath()},
         };

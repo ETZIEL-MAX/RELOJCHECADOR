@@ -41,7 +41,7 @@ import android.widget.Toast;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
-import java.security.MessageDigest;
+import org.json.JSONObject;
 
 /**
  * Envoltorio de la web de RELOchecador. Cada aplicación solo dice qué página abre.
@@ -50,11 +50,15 @@ import java.security.MessageDigest;
 public abstract class WebShellActivity extends Activity {
     private static final int PERMISSIONS = 61;
     private static final int CHOOSE_FILE = 62;
+    private static final int VPN_REQUEST = 63;
     private static final String SERVER_KEY = "server";
     private static final String FINGERPRINT_KEY = "fingerprint";
 
     /** Ruta que abre esta aplicación, por ejemplo «/checar». */
     protected abstract String startPath();
+
+    /** Tipo de equipo que pide ser esta app al directorio: «telefono» (Checador) o «rh» (Nómina). */
+    protected String enrollRole() { return "telefono"; }
 
     /** Conexión fija (la tablet abre su propio servidor). Si devuelve algo, no se pide empresa ni se puede cambiar. */
     protected static final class Connection {
@@ -71,7 +75,8 @@ public abstract class WebShellActivity extends Activity {
     private String server;
     private String fingerprint;
     private boolean preset;
-    private LanDirectory directory;
+    private Enrollment enrollment;
+    private Bundle pendingState;
     private PermissionRequest pendingCamera;
     private String pendingGeoOrigin;
     private GeolocationPermissions.Callback pendingGeo;
@@ -89,8 +94,17 @@ public abstract class WebShellActivity extends Activity {
         setContentView(root);
         Connection fixed = presetConnection();
         preset = fixed != null;
-        server = ServerAddress.normalize(preset ? fixed.server : prefs.getString(SERVER_KEY, ""));
-        fingerprint = preset ? fixed.fingerprint : prefs.getString(FINGERPRINT_KEY, null);
+        if (preset) {
+            server = ServerAddress.normalize(fixed.server);
+            fingerprint = fixed.fingerprint;
+            showWeb(state);
+            return;
+        }
+        enrollment = Enrollment.load(this);
+        if (enrollment != null) { connect(state); return; }
+        // Dirección escrita a mano (servidor con certificado normal): solo para casos especiales.
+        server = ServerAddress.normalize(prefs.getString(SERVER_KEY, ""));
+        fingerprint = prefs.getString(FINGERPRINT_KEY, null);
         if (server == null) showSetup(null); else showWeb(state);
     }
 
@@ -108,7 +122,7 @@ public abstract class WebShellActivity extends Activity {
         title.setTextSize(26);
         box.addView(title);
         TextView help = new TextView(this);
-        help.setText("Escribe la empresa y la clave que te dio RH. Solo se pide una vez en este teléfono.");
+        help.setText("Escribe la empresa y la clave que te dio RH. Solo se pide una vez en este equipo.");
         help.setTextSize(16);
         help.setPadding(0, 16, 0, 24);
         box.addView(help);
@@ -121,7 +135,7 @@ public abstract class WebShellActivity extends Activity {
         EditText key = new EditText(this);
         key.setHint("Clave");
         key.setSingleLine(true);
-        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         key.setImeOptions(EditorInfo.IME_ACTION_GO);
         box.addView(key);
         TextView error = new TextView(this);
@@ -132,25 +146,28 @@ public abstract class WebShellActivity extends Activity {
         Button connect = new Button(this);
         connect.setText("Entrar");
         Runnable submit = () -> {
-            if (!CompanyAccess.testCredentialsValid(company.getText().toString(), key.getText().toString())) {
-                error.setText("Empresa o clave incorrectas.");
-                return;
-            }
-            error.setText("Buscando el servidor de la empresa en esta red…");
+            String empresa = company.getText().toString().trim();
+            String clave = key.getText().toString().trim();
+            if (empresa.isEmpty() || clave.isEmpty()) { error.setText("Escribe la empresa y la clave."); return; }
+            error.setText("Registrando este equipo…");
             connect.setEnabled(false);
-            directory = new LanDirectory(this);
-            directory.find(company.getText().toString(), new LanDirectory.Callback() {
-                @Override public void found(String found, String print) {
-                    prefs.edit().putString(SERVER_KEY, found).putString(FINGERPRINT_KEY, print).apply();
-                    server = found;
-                    fingerprint = print;
-                    showWeb(null);
+            new Thread(() -> {
+                try {
+                    String[] identity = Enrollment.identity(this);
+                    JSONObject answer = new DirectoryApi(this).enroll(empresa, clave, identity[2], Build.MODEL, enrollRole());
+                    Enrollment fresh = Enrollment.fromAnswer(answer, new Enrollment());
+                    fresh.deviceId = identity[0];
+                    fresh.privateKey = identity[1];
+                    fresh.publicKey = identity[2];
+                    fresh.accessKey = "telefono".equals(fresh.rol) || "tablet".equals(fresh.rol) ? clave : null;
+                    fresh.save(this);
+                    runOnUiThread(() -> { enrollment = fresh; connect(null); });
+                } catch (DirectoryApi.Failure failure) {
+                    runOnUiThread(() -> { error.setText(failure.getMessage()); connect.setEnabled(true); });
+                } catch (org.json.JSONException unexpected) {
+                    runOnUiThread(() -> { error.setText("El servicio respondió algo inesperado. Inténtalo de nuevo."); connect.setEnabled(true); });
                 }
-                @Override public void failed(String reason) {
-                    error.setText(reason);
-                    connect.setEnabled(true);
-                }
-            });
+            }, "relo-enroll").start();
         };
         connect.setOnClickListener(view -> submit.run());
         key.setOnEditorActionListener((view, action, event) -> { submit.run(); return true; });
@@ -159,6 +176,95 @@ public abstract class WebShellActivity extends Activity {
         manual.setText("Usar una dirección");
         manual.setOnClickListener(view -> showAddressSetup(null));
         box.addView(manual);
+        root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    // ---- Conexión segura con la empresa (VPN) ----
+
+    private void connect(Bundle state) {
+        showNotice("Conectando con la empresa…", null);
+        Intent consent = Vpn.permissionIntent(this);
+        if (consent != null) {
+            pendingState = state;
+            startActivityForResult(consent, VPN_REQUEST);
+            return;
+        }
+        startTunnel(state);
+    }
+
+    private void startTunnel(Bundle state) {
+        final Enrollment current = enrollment;
+        new Thread(() -> {
+            Enrollment latest = current;
+            try {
+                // Dirección y huella del servidor al día; sin internet se usan las últimas guardadas.
+                latest = Enrollment.fromAnswer(new DirectoryApi(this).config(current.deviceToken), current);
+                latest.save(this);
+            } catch (DirectoryApi.Failure failure) {
+                if (failure.status == 401) {
+                    Enrollment.clear(this);
+                    Vpn.down(this);
+                    runOnUiThread(() -> { enrollment = null; showSetup("Este equipo ya no tiene acceso. Escribe de nuevo la empresa y la clave."); });
+                    return;
+                }
+            } catch (org.json.JSONException ignored) {
+                // Respuesta rara: se siguen usando los datos guardados.
+            }
+            final Enrollment ready = latest;
+            Exception lastFailure = null;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                try {
+                    Vpn.up(this, ready);
+                    lastFailure = null;
+                    break;
+                } catch (Exception failure) {
+                    // Justo después de dar el permiso, Android a veces tarda en dejar crear el túnel.
+                    lastFailure = failure;
+                    android.util.Log.e("relo", "No se pudo encender la VPN (intento " + (attempt + 1) + ")", failure);
+                    try { Thread.sleep(2000); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); break; }
+                }
+            }
+            if (lastFailure != null) {
+                runOnUiThread(() -> showNotice("No se pudo encender la conexión segura con la empresa.", () -> connect(state)));
+                return;
+            }
+            runOnUiThread(() -> {
+                enrollment = ready;
+                if (ready.serverUrl() == null) {
+                    showNotice("La tablet de la empresa todavía no está en línea.", () -> connect(state));
+                    return;
+                }
+                server = ready.serverUrl();
+                fingerprint = ready.serverFingerprint;
+                showWeb(state);
+            });
+        }, "relo-vpn").start();
+    }
+
+    /** Pantalla de aviso: mensaje y, si hay forma de reintentar, el botón. */
+    private void showNotice(String text, Runnable retry) {
+        root.removeAllViews();
+        web = null;
+        errorView = null;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(48, 48, 48, 48);
+        TextView message = new TextView(this);
+        message.setText(text);
+        message.setTextSize(18);
+        message.setGravity(Gravity.CENTER);
+        box.addView(message);
+        if (retry != null) {
+            Button again = new Button(this);
+            again.setText("Reintentar");
+            again.setOnClickListener(view -> retry.run());
+            box.addView(again);
+            Button change = new Button(this);
+            change.setText("Cambiar empresa");
+            change.setOnClickListener(view -> changeServer());
+            box.addView(change);
+        }
         root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
@@ -215,7 +321,9 @@ public abstract class WebShellActivity extends Activity {
 
     private void changeServer() {
         if (preset) return;
-        if (directory != null) directory.cancel();
+        Enrollment.clear(this);
+        Vpn.down(this);
+        enrollment = null;
         prefs.edit().remove(SERVER_KEY).remove(FINGERPRINT_KEY).apply();
         server = null;
         fingerprint = null;
@@ -318,7 +426,7 @@ public abstract class WebShellActivity extends Activity {
         @Override public void onPageFinished(WebView view, String url) { injectDownloads(view); }
         /** El servidor de la tablet usa un certificado propio: solo se acepta si es exactamente el que se registró. */
         @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-            if (CompanyAccess.sameFingerprint(fingerprintOf(error.getCertificate()), fingerprint)) handler.proceed();
+            if (Pin.same(fingerprintOf(error.getCertificate()), fingerprint)) handler.proceed();
             else handler.cancel();
         }
         @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -327,15 +435,8 @@ public abstract class WebShellActivity extends Activity {
     }
 
     private static String fingerprintOf(SslCertificate certificate) {
-        try {
-            byte[] der = SslCertificate.saveState(certificate).getByteArray("x509-certificate");
-            if (der == null) return "";
-            StringBuilder hex = new StringBuilder();
-            for (byte b : MessageDigest.getInstance("SHA-256").digest(der)) hex.append(String.format("%02x", b));
-            return hex.toString();
-        } catch (Exception failure) {
-            return "";
-        }
+        byte[] der = SslCertificate.saveState(certificate).getByteArray("x509-certificate");
+        return der == null ? "" : Pin.sha256Hex(der);
     }
 
     // ---- Cámara, ubicación y archivos: solo para el servidor configurado ----
@@ -390,6 +491,13 @@ public abstract class WebShellActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == VPN_REQUEST) {
+            Bundle state = pendingState;
+            pendingState = null;
+            if (result == RESULT_OK) startTunnel(state);
+            else showNotice("Para conectarse a la empresa hace falta permitir la conexión VPN.", () -> connect(state));
+            return;
+        }
         if (code != CHOOSE_FILE || fileCallback == null) { super.onActivityResult(code, result, data); return; }
         fileCallback.onReceiveValue(result == RESULT_OK ? WebChromeClient.FileChooserParams.parseResult(result, data) : null);
         fileCallback = null;
@@ -418,6 +526,11 @@ public abstract class WebShellActivity extends Activity {
     }
 
     private final class Downloads {
+        /** Clave y tipo de este equipo para que la página vuelva a entrar sola (vacío si no aplica). */
+        @JavascriptInterface public String access() {
+            Enrollment current = enrollment;
+            return current == null ? "" : current.accessJson();
+        }
         @JavascriptInterface public void save(String base64, String name, String mime) {
             String clean = name == null ? "" : name.replaceAll("[^A-Za-z0-9._-]", "_");
             if (clean.isEmpty() || clean.startsWith(".")) clean = "descarga" + (mime != null && mime.contains("pdf") ? ".pdf" : ".xlsx");
