@@ -1,8 +1,10 @@
 package com.etziel.relo.nodeprobe;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -49,6 +51,7 @@ public final class ServerService extends Service {
         Enrollment registered = Enrollment.load(this);
         if (registered == null || !"servidor".equals(registered.rol)) {
             // Sin registro no hay servidor que levantar: sin esto Android lo reinicia en bucle y mata la pantalla de registro.
+            cancelHeartbeat();
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -58,8 +61,63 @@ public final class ServerService extends Service {
             holdLocks();
             new Thread(this::runServer, "relo-server").start();
             new Thread(this::tunnel, "relo-vpn").start();
+            new Thread(this::watchdog, "relo-watchdog").start();
         }
+        armHeartbeat(HEARTBEAT_MILLIS);
         return START_STICKY;
+    }
+
+    // ---- Siempre encendido ----
+    // El servicio en primer plano, los bloqueos de CPU/Wi-Fi, el arranque con el equipo y START_STICKY lo mantienen vivo.
+    // Además hay un latido: una alarma que sobrevive a que Android mate el proceso y lo vuelve a levantar sin esperar
+    // el retraso creciente con el que Android reinicia los servicios que se caen.
+
+    static final long HEARTBEAT_MILLIS = 5 * 60_000L;
+
+    private PendingIntent heartbeatIntent() {
+        return PendingIntent.getForegroundService(this, 7, new Intent(this, ServerService.class),
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private void armHeartbeat(long delayMillis) {
+        getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
+            System.currentTimeMillis() + delayMillis, heartbeatIntent());
+    }
+
+    private void cancelHeartbeat() {
+        getSystemService(AlarmManager.class).cancel(heartbeatIntent());
+    }
+
+    /** Si la persona quita la app de recientes, el latido la vuelve a encender en segundos. */
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        armHeartbeat(3_000);
+        super.onTaskRemoved(rootIntent);
+    }
+
+    /** Vigila que el servidor conteste en su puerto; si se queda colgado, reinicia el proceso entero (servidor y VPN). */
+    private void watchdog() {
+        int failures = 0;
+        try {
+            Thread.sleep(120_000);
+            while (true) {
+                boolean alive = Vpn.reachable("127.0.0.1", PORT, 3_000);
+                failures = alive ? 0 : failures + 1;
+                if (failures >= 3) {
+                    Log.e("relo", "El servidor no contesta: se reinicia");
+                    restartProcess();
+                    return;
+                }
+                Thread.sleep(60_000);
+            }
+        } catch (InterruptedException stop) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void restartProcess() {
+        armHeartbeat(3_000);
+        // Node no se puede iniciar dos veces en el mismo proceso: se cierra y la alarma lo levanta de nuevo.
+        android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     @Override public void onDestroy() {
@@ -101,8 +159,7 @@ public final class ServerService extends Service {
         } catch (Exception error) {
             Log.e("relo", "El servidor no arrancó", error);
         }
-        // Node no se puede iniciar dos veces en el mismo proceso: se cierra y START_STICKY lo levanta de nuevo.
-        android.os.Process.killProcess(android.os.Process.myPid());
+        restartProcess();
     }
 
     /** Enciende el túnel hacia la VPN de la empresa para que los equipos alcancen a este servidor. */
