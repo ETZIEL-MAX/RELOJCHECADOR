@@ -1,6 +1,6 @@
 # Diseño: servidor en el equipo de cada empresa, con un VPS de conexión
 
-**Fecha:** 14 de diciembre de 2026. **Estado:** pendiente de aprobación. No hay nada programado.
+**Fecha:** 14 de diciembre de 2026. **Estado:** aprobado el 14 de diciembre de 2026; Windows también puede ser servidor. Falta confirmar qué ve el iPhone.
 
 ## Para qué
 
