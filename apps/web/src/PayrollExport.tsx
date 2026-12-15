@@ -38,7 +38,7 @@ export function PayrollExport({ token }: { token: string }) {
   return <div className="workspace">
     <section className="card workspace">
       <h2>Salida de nómina</h2>
-      <p className="muted">Aplica al próximo cierre. Los periodos cerrados conservan su configuración.</p>
+      <p className="muted">Elige a dónde llevarás la nómina. Por ejemplo, selecciona CONTPAQi Nóminas si tu contador usa ese programa. El cambio aplica al próximo cierre.</p>
       <Feedback error={action.error || settings.error} message={action.message} />
       {settings.value && <form className="toolbar inline-form" key={settings.value.payrollOutputMode} onSubmit={(event) => {
         event.preventDefault();
@@ -116,18 +116,28 @@ function TemplateForm({ token, target, saved, onSave }: {
       action.setMessage(`Encabezados validados. Plantilla guardada como versión ${template.version}.`);
     });
   }}>
-    <p className="muted">{saved ? `Versión validada: ${saved.version}` : 'Ajusta el modelo inicial con los encabezados de tu archivo de importación.'}</p>
+    <p className="muted">{saved ? `Versión validada: ${saved.version}` : 'Usa un archivo de ejemplo de tu CONTPAQi para indicar qué información va en cada columna.'}</p>
+    <details className="settings-help"><summary><span className="settings-help-icon" aria-hidden="true">i</span> Cómo preparar este archivo</summary>
+      <div><p>Primero consigue un archivo de importación de tu instalación de CONTPAQi. Puedes quitar los datos de los empleados y conservar los encabezados.</p>
+      <p>Escribe el nombre de la pestaña, el número de fila de los encabezados y cada columna en el mismo orden del archivo. Ejemplo: si la primera columna dice «Código», escribe «Código» y elige el dato de empleado.</p>
+      <p>Las claves de conceptos deben ser las que usa tu empresa en CONTPAQi; por ejemplo, la clave de falta indicada por tu contador. No inventes las claves.</p>
+      <p>Guardar valida los encabezados del ejemplo. La compatibilidad completa se confirma importando un archivo de prueba en tu versión de CONTPAQi.</p></div>
+    </details>
     <div className="form-grid">
-      <label>Nombre de la hoja<input name="sheet" maxLength={31} defaultValue={config.sheetName} required /></label>
-      <label>Fila de encabezados<input name="headerRow" type="number" min={1} max={50} defaultValue={config.headerRow} required /></label>
+      <label>Nombre de la hoja<input name="sheet" maxLength={31} defaultValue={config.sheetName} required />
+        <small className="muted">Pestaña del Excel; por ejemplo, Movimientos.</small></label>
+      <label>Fila de encabezados<input name="headerRow" type="number" min={1} max={50} defaultValue={config.headerRow} required />
+        <small className="muted">Número de la fila donde aparecen los títulos; por ejemplo, 1.</small></label>
     </div>
     <fieldset className="schedule-day stack"><legend>Columnas en el orden del archivo</legend>
       {columns.map((column, index) => <div className="toolbar inline-form" key={ids[index]}>
-        <label>Encabezado {index + 1}<input value={column.header} maxLength={100} required onChange={(e) => update(index, { header: e.target.value })} /></label>
+        <label>Encabezado {index + 1}<input value={column.header} maxLength={100} required onChange={(e) => update(index, { header: e.target.value })} />
+          <small className="muted">Título exacto del Excel; por ejemplo, Código.</small></label>
         <label>Dato<select value={column.field} onChange={(e) => update(index, { field: ExportFieldSchema.parse(e.target.value) })}>
           {EXPORT_FIELDS.map((field) => <option key={field} value={field}>{fieldLabels[field]}</option>)}
-        </select></label>
-        {column.field === 'CONSTANT' && <label>Valor fijo<input value={column.value ?? ''} maxLength={120} onChange={(e) => update(index, { value: e.target.value })} /></label>}
+        </select><small className="muted">Información que se escribirá en esta columna.</small></label>
+        {column.field === 'CONSTANT' && <label>Valor fijo<input value={column.value ?? ''} maxLength={120} onChange={(e) => update(index, { value: e.target.value })} />
+          <small className="muted">El mismo texto para todas las filas; por ejemplo, una clave requerida por tu plantilla.</small></label>}
         <button className="btn" type="button" disabled={index === 0} onClick={() => move(index, index - 1)} aria-label={`Subir columna ${index + 1}`}>↑</button>
         <button className="btn" type="button" disabled={index === columns.length - 1} onClick={() => move(index, index + 1)} aria-label={`Bajar columna ${index + 1}`}>↓</button>
         <button className="btn" type="button" disabled={columns.length <= 3} onClick={() => {
@@ -142,11 +152,13 @@ function TemplateForm({ token, target, saved, onSave }: {
       }}>Agregar columna</button></div>
     </fieldset>
     <fieldset className="schedule-day"><legend>Claves del catálogo de nómina</legend>
+      <p className="muted">Para cada concepto escribe la clave exacta que tiene en CONTPAQi. Ejemplo: la clave que tu contador usa para «Falta».</p>
       <div className="form-grid">{EXPORT_CONCEPTS.map((concept) => <label key={concept}>{conceptLabels[concept]}
         <input name={concept} defaultValue={config.concepts[concept]} maxLength={60} />
       </label>)}</div>
     </fieldset>
-    <label>Archivo XLSX de ejemplo<input name="sample" type="file" accept=".xlsx" required /></label>
+    <label>Archivo XLSX de ejemplo<input name="sample" type="file" accept=".xlsx" required />
+      <small className="muted">Archivo con la pestaña y títulos que usa tu instalación de CONTPAQi.</small></label>
     <p className="muted">Usa una copia con los encabezados de la instalación. Puedes quitar las filas de empleados.</p>
     <Feedback error={action.error} message={action.message} />
     <div><button className="btn primary" disabled={action.pending}>{action.pending ? 'Validando…' : 'Validar y guardar plantilla'}</button></div>
