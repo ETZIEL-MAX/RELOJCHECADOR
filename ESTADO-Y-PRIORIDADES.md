@@ -83,3 +83,5 @@ La programación local y el manejo de la llave se explican en [la guía de respa
 **Prueba pendiente:** el flujo antiguo de sincronización sin conexión con biometría activa todavía devuelve 409 en una prueba de navegador. No se ha cambiado para aceptar identidades sin verificación facial.
 
 La documentación de CONTPAQi describe la importación desde **Interfaz → Reloj checador** con archivo de texto y configuración: [manual de CONTPAQi Nóminas](https://sistema.contpaqi.com/contpaqi/cms/filesup/pdf/capacitacion/nominas/configuracionmantenimiento_nominas/files/assets/basic-html/page62.html). Hay que confirmar el formato y las claves de la versión que se usará.
+
+**Avance CONTPAQi:** se implementó y probó un generador de borrador con las posiciones del ejemplo del manual. No está integrado al panel ni validado para importar nómina; faltan datos del CFG y pruebas en CONTPAQi. Consulta [la guía técnica](docs/CONTPAQI-RELOJ.md).
