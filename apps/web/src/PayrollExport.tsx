@@ -60,6 +60,7 @@ export function PayrollExport({ token }: { token: string }) {
           <option value="CONTPAQI">CONTPAQi Nóminas</option><option value="NOI">Aspel NOI</option>
         </select></label>
       </div>
+      {target === 'CONTPAQI' && <p className="muted">Esta sección configura una plantilla Excel. La interfaz «Reloj checador» de CONTPAQi puede requerir un TXT y un archivo de configuración; esa importación aún debe prepararse y probarse con tu versión.</p>}
       <TemplateLoader key={target} token={token} target={target} />
     </section>
     <BankLayoutPanel token={token} />
@@ -118,7 +119,7 @@ function TemplateForm({ token, target, saved, onSave }: {
   }}>
     <p className="muted">{saved ? `Versión validada: ${saved.version}` : 'Usa un archivo de ejemplo de tu CONTPAQi para indicar qué información va en cada columna.'}</p>
     <details className="settings-help"><summary><span className="settings-help-icon" aria-hidden="true">i</span> Cómo preparar este archivo</summary>
-      <div><p>Primero consigue un archivo de importación de tu instalación de CONTPAQi. Puedes quitar los datos de los empleados y conservar los encabezados.</p>
+      <div><p>Si tu proceso usa una plantilla Excel, consigue un ejemplo de tu instalación. Puedes quitar los datos de los empleados y conservar los encabezados.</p>
       <p>Escribe el nombre de la pestaña, el número de fila de los encabezados y cada columna en el mismo orden del archivo. Ejemplo: si la primera columna dice «Código», escribe «Código» y elige el dato de empleado.</p>
       <p>Las claves de conceptos deben ser las que usa tu empresa en CONTPAQi; por ejemplo, la clave de falta indicada por tu contador. No inventes las claves.</p>
       <p>Guardar valida los encabezados del ejemplo. La compatibilidad completa se confirma importando un archivo de prueba en tu versión de CONTPAQi.</p></div>
@@ -158,7 +159,7 @@ function TemplateForm({ token, target, saved, onSave }: {
       </label>)}</div>
     </fieldset>
     <label>Archivo XLSX de ejemplo<input name="sample" type="file" accept=".xlsx" required />
-      <small className="muted">Archivo con la pestaña y títulos que usa tu instalación de CONTPAQi.</small></label>
+      <small className="muted">Ejemplo Excel con la pestaña y títulos que usa tu proceso de importación.</small></label>
     <p className="muted">Usa una copia con los encabezados de la instalación. Puedes quitar las filas de empleados.</p>
     <Feedback error={action.error} message={action.message} />
     <div><button className="btn primary" disabled={action.pending}>{action.pending ? 'Validando…' : 'Validar y guardar plantilla'}</button></div>
