@@ -6,7 +6,7 @@
 
 ## Objetivo principal
 
-Tener un reloj checador sencillo y confiable: el empleado se identifica con la cámara, la empresa ve la asistencia por semana y puede descargarla en Excel. La meta posterior es usar dos aplicaciones Android: una de checador y otra de nómina que también sea el servidor de la empresa.
+Tener un reloj checador sencillo y confiable: el empleado se identifica con la cámara, la empresa ve la asistencia por semana y puede descargarla en Excel y preparar una salida compatible con CONTPAQi Nóminas. La meta posterior es usar dos aplicaciones Android: una de checador y otra de nómina que también sea el servidor de la empresa.
 
 **Importante:** este archivo describe avances y trabajo pendiente. No significa que todos los cambios estén instalados en el servidor de uso diario, ni que las aplicaciones Android ya estén terminadas. Antes de publicar cualquier cambio hay que confirmar qué versión está instalada y respaldar los datos.
 
@@ -43,13 +43,15 @@ Tener un reloj checador sencillo y confiable: el empleado se identifica con la c
 ### Prioridad 3 — Ver la asistencia fácil y exportarla a Excel
 
 - [ ] Revisar la vista **Semana** en celular y computadora: avanzar y retroceder, ver nombre, día, hora y estado, y distinguir «sin checadas» de una falta confirmada.
-- [ ] Agregar o ajustar filtros simples por semana, empleado y sucursal, si hacen falta para encontrar información sin complicar la pantalla.
+- [ ] Simplificar el panel y los filtros de semana, empleado y sucursal; añadir una explicación breve y un ejemplo junto a cada campo y opción que requiera configuración.
 - [ ] Mejorar el Excel de checadas: fecha y hora de **captura**, zona horaria de la empresa, encabezados claros y tipos y estados en español. Ejemplo: «Entrada», «Salida», «Registrada» o «Revisar ubicación».
 - [ ] Preparar una hoja de asistencia semanal fácil de leer por persona y día, con una leyenda clara. No inventar faltas, horas trabajadas ni pagos cuando falten datos o no se hayan calculado.
 - [ ] Comprobar que lo mostrado en pantalla coincida con el Excel, incluyendo cruces de medianoche, horas de verano donde apliquen, rechazos y registros enviados después de estar sin conexión.
-- [ ] Abrir el `.xlsx` generado en Excel y, cuando se defina la necesidad, comprobar compatibilidad con el otro programa o forma de compartir que se vaya a usar.
+- [ ] Preparar una salida para **CONTPAQi Nóminas** usando el mecanismo real de importación de la instalación del usuario. Confirmar producto, versión y plantilla o archivo de ejemplo; no suponer que cualquier Excel de asistencia se puede importar.
+- [ ] Explicar cada campo de la configuración para CONTPAQi con un ejemplo: empleado y su clave en CONTPAQi, periodo, concepto, tipo de movimiento y cantidad o importe según la plantilla real. Mostrar qué datos faltan antes de exportar.
+- [ ] Validar claves y periodos, generar un archivo de prueba sin datos reales y comprobar su importación en una empresa de prueba de CONTPAQi. Mantener separado el Excel legible para personas del archivo específico de importación si el formato de CONTPAQi lo requiere.
 
-**Listo cuando:** RH puede elegir una semana, entender la asistencia en pantalla y abrir un Excel con los mismos datos y horas correctas.
+**Listo cuando:** RH puede elegir una semana, entender la asistencia y abrir un Excel con los mismos datos y horas correctas; la salida para CONTPAQi se confirma importándola en la versión y plantilla reales del usuario.
 
 ### Prioridad 4 — Publicar los cambios verificados
 
