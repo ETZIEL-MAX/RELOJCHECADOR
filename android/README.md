@@ -28,3 +28,10 @@ Las dos aplicaciones nuevas son solo clientes de la web (arriba). El paquete de 
 El servidor actual declara Node.js 22 o posterior y usa Prisma 7, SQLite con módulo nativo y Argon2. La última versión estable publicada por el proyecto original Node.js Mobile es Node 18. Una compilación no oficial de Node 24 ejecutó SQLite en un emulador Android y conservó una base de prueba tras reiniciar; un adaptador experimental pasó las pruebas de la API en escritorio. Aún falta integrar y comprobar el servidor completo, sus dependencias, las migraciones y su operación continua en Android antes de usar datos reales. Véase `node-probe/README.md`.
 
 La API del proyecto incorpora una ruta para entregar plantillas a dispositivos autorizados y la aplicación incluye código para recibirlas. Ninguno de estos cambios está desplegado en producción. La revocación no llega a un dispositivo desconectado hasta que vuelva a comunicarse con el servidor.
+
+## La tablet como servidor (pruebas)
+
+- **Servidor RELO (tablet)** (`node-probe`): enciende el servidor en la tablet por **https** (puerto 8443, certificado propio generado en la tablet), sirve las pantallas del panel y de checar, y se anuncia en el Wi-Fi como `RELO-test` con la huella de su certificado.
+- **Checador / Nómina**: piden **Empresa y Clave** (pruebas: `test` / `1234`; el directorio en la nube las reemplazará). Buscan la tablet en la misma red Wi-Fi, guardan su huella y solo aceptan ese certificado. «Usar una dirección» sigue sirviendo para un servidor con certificado normal.
+- El servidor de la tablet no trae reconocimiento facial: `/checar` lleva a `/checador` (checar con ubicación, a revisión).
+- Para compilar el servidor: `RELO_NODE_MOBILE=<carpeta de Node móvil> ./gradlew :node-probe:assembleDebug` (antes `node android/node-probe/build-server.mjs`).

@@ -30,3 +30,5 @@ def packServer = tasks.register('packServer', Zip) {
     destinationDirectory = layout.buildDirectory.dir('server-assets')
 }
 tasks.named('preBuild') { dependsOn packServer }
+
+dependencies { implementation project(':webshell') }

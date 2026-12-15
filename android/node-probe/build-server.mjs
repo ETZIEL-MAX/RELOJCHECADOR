@@ -24,6 +24,8 @@ for (const [from, to] of [
   ['package.json', 'package.json'],
 ]) cpSync(join(staging, from), join(out, to), { recursive: true, dereference: true });
 cpSync(join(root, 'apps/api/prisma/migrations'), join(out, 'prisma/migrations'), { recursive: true });
+// Las pantallas web (panel y checar) las entrega el propio servidor de la tablet.
+cpSync(join(root, 'apps/web/dist'), join(out, 'web'), { recursive: true });
 for (const file of ['register-sqlite-shim.mjs', 'better-sqlite-shim.mjs']) cpSync(join(here, file), join(out, file));
 
 // Solo dependencias de ejecución: sin pares (herramienta de Prisma, TypeScript) ni reconocimiento facial.
