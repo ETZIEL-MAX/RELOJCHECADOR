@@ -25,6 +25,10 @@ El ejercicio indica dejar los demás datos como estén en el CFG. Por eso, la ta
 
 `buildContpaqiClockDraft` en `apps/api/src/modules/reports/contpaqi-clock-draft.ts` construye **un borrador técnico**, sin integrarlo al cierre ni al panel. Coloca los campos documentados, no recorta datos que no caben y rechaza caracteres fuera de ASCII. Exige que el llamador indique los marcadores y los textos de fecha y cantidad: no decide por su cuenta las claves o importes de nómina. La implementación considera 17 y 122 caracteres **sin contar CRLF**, una interpretación que debe confirmarse con el CFG y una importación real. Las pruebas automáticas comprueban posiciones, longitudes y validaciones, pero no ejecutan CONTPAQi.
 
+Se generó un [ejemplo con dos empleados y tres movimientos ficticios](ejemplos/CONTPAQI-FICTICIO-NO-IMPORTAR.txt). Los marcadores `E` y `M` son inventados únicamente para comprobar posiciones; **no se validaron con CONTPAQi**. Una comprobación independiente verificó que sus cinco líneas tienen longitudes 17, 122, 122, 17 y 122, separadas por CRLF, y que los campos están en las posiciones del ejemplo. Para regenerarlo sin sobrescribir otro archivo: `pnpm --filter @relochecador/api exec tsx src/testing/contpaqi-example.ts RUTA-NUEVA.txt`.
+
+El [portal oficial de CONTPAQi](https://conocimiento.blob.core.windows.net/conocimiento/Manuales/Instalacion_Sistemas_CONTPAQi/obten_el_instalador_1.html) indica que el instalador se descarga iniciando sesión. Se comprobó que esta computadora no tiene una instalación identificable y el usuario indicó que aún no cuenta con acceso; por eso no se pudo abrir CONTPAQi ni obtener su CFG en esta prueba.
+
 No usar este borrador para importar o pagar nómina. Para terminar la integración hay que:
 
 1. Identificar la versión de CONTPAQi Nóminas y comprobar el CFG que realmente usa su opción de reloj checador. Si no existe un archivo de ejemplo, crear una empresa de prueba y obtener un TXT de ejemplo mediante su asistente, sin datos de empleados reales.
