@@ -6,6 +6,7 @@ import { hasRole, type Role } from '@relochecador/shared';
 import type { UserRepository } from '../modules/auth/user.repository.js';
 import { credentialIsUsable } from '../modules/auth/auth.service.js';
 import type { PrismaClient } from '../db.js';
+import type { OriginPolicy } from '../origin-policy.js';
 import { privilegedRole } from '../modules/auth/mfa.js';
 
 export const sessionCookie = (production: boolean) => ({
@@ -53,7 +54,7 @@ export interface AuthPluginOptions {
   users: UserRepository;
   db?: PrismaClient | undefined;
   production: boolean;
-  allowedOrigins: string[];
+  allowedOrigins: OriginPolicy;
   mfaRequired: boolean;
 }
 
@@ -84,7 +85,7 @@ export default fp<AuthPluginOptions>(
       const token = fromCookie ? req.cookies[name] : req.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
       if (!token) return unauthorized();
       if (fromCookie && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)
-        && !opts.allowedOrigins.includes(req.headers.origin ?? '')) {
+        && !opts.allowedOrigins(req)) {
         return reply.code(403).send({ statusCode: 403, error: 'Forbidden', message: 'Origen de sesión inválido' });
       }
       try { await req.jwtVerify({ onlyCookie: fromCookie }); } catch { return unauthorized(); }

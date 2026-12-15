@@ -14,6 +14,7 @@ const ConfigSchema = z.object({
   BIOMETRIC_KEY: z.base64url().length(43).optional(),
   MFA_REQUIRED: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   MFA_KEY: z.base64url().length(43).optional(),
+  ALLOW_SAME_HOST_ORIGIN: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   CORS_ORIGIN: z
     .string()
     .default('http://localhost:5173')

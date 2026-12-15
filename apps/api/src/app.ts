@@ -4,6 +4,7 @@ import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import sensible from '@fastify/sensible';
+import { originPolicy } from './origin-policy.js';
 import {
   serializerCompiler,
   validatorCompiler,
@@ -26,11 +27,14 @@ export interface AppDeps {
   biometrics?: Biometrics;
   /** Comprobación de dependencias para /ready (BD, Redis). */
   readiness?: () => Promise<void>;
+  /** Sirve por https con este certificado (servidor de la tablet). */
+  https?: { key: string; cert: string };
 }
 
 /** Construye la app sin escuchar puerto: los tests usan `inject`, el servidor llama a `listen`. */
-export async function buildApp({ config, users, db, readiness, biometrics }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, users, db, readiness, biometrics, https }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
+    ...(https && { https }),
     logger: {
       level: config.LOG_LEVEL,
       redact: [
@@ -42,7 +46,7 @@ export async function buildApp({ config, users, db, readiness, biometrics }: App
       ...(config.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
     },
     trustProxy: true,
-  }).withTypeProvider<ZodTypeProvider>();
+  }).withTypeProvider<ZodTypeProvider>() as unknown as FastifyInstance;
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -66,7 +70,7 @@ export async function buildApp({ config, users, db, readiness, biometrics }: App
   await app.register(cookie);
   await app.register(rateLimit, { global: true, max: 300, timeWindow: '1 minute' });
   const production = config.NODE_ENV === 'production';
-  const allowedOrigins = config.CORS_ORIGIN;
+  const allowedOrigins = originPolicy(config.CORS_ORIGIN, config.ALLOW_SAME_HOST_ORIGIN);
   const mfaRequired = config.MFA_REQUIRED;
   if (mfaRequired && !db) throw new Error('La verificación en dos pasos requiere base de datos');
   const master = config.MFA_KEY ?? config.BIOMETRIC_KEY;

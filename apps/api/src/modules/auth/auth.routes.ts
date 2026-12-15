@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { toPublic, type AuthService } from './auth.service.js';
 import type { AuthUser } from './user.repository.js';
 import { randomUUID } from 'node:crypto';
+import type { OriginPolicy } from '../../origin-policy.js';
 import { sessionCookie, type JwtUser } from '../../plugins/auth.js';
 import { privilegedRole, type MfaService } from './mfa.js';
 
@@ -13,7 +14,7 @@ const ErrorSchema = z.object({ statusCode: z.number(), error: z.string(), messag
 export interface AuthRoutesOptions {
   service: AuthService;
   production: boolean;
-  allowedOrigins: string[];
+  allowedOrigins: OriginPolicy;
   mfa?: MfaService | undefined;
 }
 
@@ -23,7 +24,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (app, 
   function isBrowserSession(req: FastifyRequest) {
     const browser = req.headers['x-session-transport'] === 'cookie' ||
       (req.headers.authorization === undefined && Boolean(req.cookies[name]));
-    if (browser && !allowedOrigins.includes(req.headers.origin ?? '')) {
+    if (browser && !allowedOrigins(req)) {
       throw app.httpErrors.forbidden('Origen de sesión inválido');
     }
     return browser;
