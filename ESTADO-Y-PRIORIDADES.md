@@ -84,4 +84,4 @@ La programación local y el manejo de la llave se explican en [la guía de respa
 
 La documentación de CONTPAQi describe la importación desde **Interfaz → Reloj checador** con archivo de texto y configuración: [manual de CONTPAQi Nóminas](https://sistema.contpaqi.com/contpaqi/cms/filesup/pdf/capacitacion/nominas/configuracionmantenimiento_nominas/files/assets/basic-html/page62.html). Hay que confirmar el formato y las claves de la versión que se usará.
 
-**Avance CONTPAQi:** se implementó y probó un generador de borrador con las posiciones del ejemplo del manual. No está integrado al panel ni validado para importar nómina; faltan datos del CFG y pruebas en CONTPAQi. Consulta [la guía técnica](docs/CONTPAQI-RELOJ.md).
+**Avance CONTPAQi:** se implementó y probó un generador de borrador con las posiciones del ejemplo del manual y la conversión desde una nómina ficticia con conceptos configurados explícitamente. No está integrado al panel ni validado para importar nómina; faltan datos del CFG y pruebas en CONTPAQi. Consulta [la guía técnica](docs/CONTPAQI-RELOJ.md).
