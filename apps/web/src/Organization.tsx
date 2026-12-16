@@ -42,6 +42,7 @@ export function Branches({ token }: { token: string }) {
   const data = useRows((signal) => api.branches(token, signal));
   const [editing, edit] = useState<BranchDto | null>();
   const [keyOf, selectKey] = useState<BranchDto>();
+  const standalone = useRows((signal) => api.punchCapabilities(signal)).value?.standalone === true;
   return <div className="workspace"><section className="card workspace">
     <Heading title="Sucursales" action={<button className="btn primary" disabled={editing !== undefined} onClick={() => edit(null)}>Nueva sucursal</button>} />
     <Feedback error={data.error} />
@@ -56,7 +57,7 @@ export function Branches({ token }: { token: string }) {
         <td>{row.radiusMeters} m</td><td>{row.maxAccuracyMeters} m</td><td>{row.active ? 'Activa' : 'Inactiva'}</td>
         <td><div className="employee-actions">
           <button className="btn" disabled={editing !== undefined || Boolean(keyOf)} onClick={() => edit(row)}>Editar sucursal</button>
-          {row.active && <button className="btn" disabled={editing !== undefined || Boolean(keyOf)} onClick={() => selectKey(row)}>Clave de la tablet</button>}
+          {row.active && !standalone && <button className="btn" disabled={editing !== undefined || Boolean(keyOf)} onClick={() => selectKey(row)}>Clave de la tablet</button>}
         </div></td>
       </tr>)}
     </Table>}
@@ -240,8 +241,8 @@ export function Employees({ token, setup }: { token: string; setup: (section: 'S
             <summary>Más acciones</summary>
             <div className="stack">
               <button className="btn" disabled={formOpen} onClick={() => edit(row)}>Editar empleado</button>
-              {row.active && <button className="btn" disabled={formOpen} onClick={() => selectKey(row)}>Clave del teléfono</button>}
-              {row.active && <button className="btn" disabled={formOpen} onClick={() => selectAccount(row)}>Acceso móvil</button>}
+              {row.active && !capabilities.value?.standalone && <button className="btn" disabled={formOpen} onClick={() => selectKey(row)}>Clave del teléfono</button>}
+              {row.active && !capabilities.value?.standalone && <button className="btn" disabled={formOpen} onClick={() => selectAccount(row)}>Acceso móvil</button>}
             </div>
           </details>
         </div></td>

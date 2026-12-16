@@ -132,7 +132,11 @@ export function Panel() {
     <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => open(item)}>{sectionNames[item] ?? item}</button>
   );
   const group = mainGroups.find((item) => (item.sections as readonly Section[]).includes(section));
-  const groupSections = (group?.sections ?? []).filter((item) => hr || (item !== 'Prenómina' && item !== 'Confirmación de horas' && item !== 'Horas por empleado'));
+  // En modo independiente (solo la tablet) no hay teléfonos de empleados que enlazar.
+  const standalone = capabilities.value?.standalone === true;
+  const groupSections = (group?.sections ?? [])
+    .filter((item) => hr || (item !== 'Prenómina' && item !== 'Confirmación de horas' && item !== 'Horas por empleado'))
+    .filter((item) => !(standalone && item === 'Enlaces para checar'));
   const mainButton = ({ title, sections }: (typeof mainGroups)[number]) => (
     <button key={title} type="button" aria-current={group?.title === title ? 'page' : undefined} onClick={() => open(sections[0])}>{title}</button>
   );
@@ -209,7 +213,7 @@ export function Panel() {
       {section === 'Horarios' && hr && <Schedules key={user.id} token={token} />}
       {section === 'Confirmación de horas' && hr && <HoursPublisher key={key} token={token} range={range} />}
       {section === 'Reglamento' && hr && <RulesEditor key={user.id} token={token} />}
-      {section === 'Enlaces para checar' && hr && <CheckLinks key={user.id} token={token} />}
+      {section === 'Enlaces para checar' && hr && !standalone && <CheckLinks key={user.id} token={token} />}
       {section === 'Tablets' && hr && <Devices key={user.id} token={token} faceEnabled={capabilities.value?.faceRequired === true} />}
     </main>
   );

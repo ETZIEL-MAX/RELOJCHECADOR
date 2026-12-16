@@ -21,6 +21,8 @@ const ConfigSchema = z.object({
   DIRECTORY_URL: z.url().optional(),
   DIRECTORY_FINGERPRINT: z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
   DIRECTORY_TOKEN: z.string().min(16).optional(),
+  /** Modo independiente: solo la propia tablet usa el servidor; no hay VPN, directorio ni enlaces para otros equipos. */
+  STANDALONE: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   ALLOW_SAME_HOST_ORIGIN: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   CORS_ORIGIN: z
     .string()

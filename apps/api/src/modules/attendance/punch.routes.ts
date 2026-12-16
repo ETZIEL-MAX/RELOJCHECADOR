@@ -38,7 +38,7 @@ const faceReadings = (samples: (FaceSample | null | undefined)[]) => samples.map
 const PIN_MAX_FAILURES = 5;
 const PIN_LOCK_MS = 10 * 60_000;
 
-export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: Biometrics | undefined }> = async (app, { db, biometrics }) => {
+export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: Biometrics | undefined; standalone?: boolean }> = async (app, { db, biometrics, standalone }) => {
   const reviewers = [app.authenticate, app.requireRole('HR', 'SUPERVISOR')];
   // Las capturas nuevas de revisión viven solo en el proceso y se pierden al reiniciarlo.
   const reviewImages = new Map<string, { sealed: Uint8Array; expiresAt: number }>();
@@ -179,7 +179,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
   }
 
   app.get('/punches/capabilities', async (_req, reply) =>
-    reply.header('Cache-Control', 'no-store').send({ faceRequired: Boolean(biometrics) }));
+    reply.header('Cache-Control', 'no-store').send({ faceRequired: Boolean(biometrics), standalone: Boolean(standalone) }));
 
   app.get('/punches/mobile-options', {
     preHandler: authenticatePunch,

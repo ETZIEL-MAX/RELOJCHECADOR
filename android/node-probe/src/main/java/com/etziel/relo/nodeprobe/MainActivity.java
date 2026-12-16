@@ -137,7 +137,33 @@ public final class MainActivity extends Activity {
 
     // ---- Registro de la tablet como servidor de una empresa ----
 
+    /** Independiente: sin directorio ni contraseña de empresa; solo se escribe el nombre de la empresa. */
+    private void showLocalRegistration(String problem) {
+        handler.removeCallbacksAndMessages(null);
+        status = null;
+        box.removeAllViews();
+        box.addView(Branding.header(this, "Nóminas RELO", "Versión independiente: solo esta tablet"));
+        box.addView(Branding.paragraph(this, "Esta tablet guarda las checadas y calcula las nóminas por sí sola. No se conecta con teléfonos ni con otros equipos: todo se checa y se consulta aquí. Paso 1 de 2:"), Branding.gap(this, 14));
+        EditText company = Branding.field(this, box, "Nombre de tu empresa", "Ejemplo: Mi Empresa S.A.");
+        TextView error = Branding.note(this, "", 2);
+        error.setVisibility(View.GONE);
+        box.addView(error, Branding.gap(this, 12));
+        if (problem != null) { error.setText(problem); error.setVisibility(View.VISIBLE); }
+        Button next = Branding.primary(this, "Continuar");
+        next.setOnClickListener(view -> {
+            String name = company.getText().toString().trim();
+            if (name.isEmpty()) { error.setText("Escribe el nombre de tu empresa."); error.setVisibility(View.VISIBLE); return; }
+            Enrollment.local(this, name).save(this);
+            afterRegistration();
+        });
+        box.addView(next, Branding.gap(this, 14));
+        box.addView(Branding.note(this, "Deja esta tablet conectada a la corriente: mientras esté encendida, se puede checar.", 0), Branding.gap(this, 12));
+        Enrollment existing = Enrollment.load(this);
+        setBack(existing != null && "servidor".equals(existing.rol) && hasRhAccount() ? this::startServer : null);
+    }
+
     private void showRegistration(String problem) {
+        if (Enrollment.standalone(this)) { showLocalRegistration(problem); return; }
         handler.removeCallbacksAndMessages(null);
         status = null;
         box.removeAllViews();
@@ -189,7 +215,8 @@ public final class MainActivity extends Activity {
     // ---- Servidor encendido ----
 
     private void startServer() {
-        Intent consent = Vpn.permissionIntent(this);
+        // Independiente: no hay VPN, así que no se pide su permiso.
+        Intent consent = Enrollment.standalone(this) ? null : Vpn.permissionIntent(this);
         if (consent != null) { showVpnExplanation(consent); return; }
         showStatus();
     }
@@ -295,7 +322,7 @@ public final class MainActivity extends Activity {
             status.setText(ready ? "✅ Servidor encendido" : "⏳ Encendiendo el servidor…");
             rhInfo.setText((e == null ? "" : "Empresa: " + e.nombreEmpresa + "\n")
                 + "Correo de RH: " + (rhEmail.isEmpty() ? "(se crea al encender)" : rhEmail) + "\nContraseña: la que escribiste al crear la cuenta.");
-            String link = e == null ? null : Branding.companyLink(MainActivity.this, e.empresa);
+            String link = e == null || Enrollment.standalone(MainActivity.this) ? null : Branding.companyLink(MainActivity.this, e.empresa);
             companyUrl.setText(link == null ? "" : "Enlace de tu empresa: " + link);
             technical.setText("Datos técnicos: " + (e == null ? "" : "dirección https://" + e.address + ":" + ServerService.PORT + " · ")
                 + "huella " + (ready ? fingerprint.substring(0, 16) + "…" : "(aún no se crea)"));

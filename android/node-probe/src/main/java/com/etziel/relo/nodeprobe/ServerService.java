@@ -73,7 +73,8 @@ public final class ServerService extends Service {
             started = true;
             holdLocks();
             new Thread(this::runServer, "relo-server").start();
-            new Thread(this::tunnel, "relo-vpn").start();
+            // Independiente: la tablet no se conecta con nadie, así que no hay túnel.
+            if (!Enrollment.standalone(this)) new Thread(this::tunnel, "relo-vpn").start();
             new Thread(this::watchdog, "relo-watchdog").start();
         }
         armHeartbeat(HEARTBEAT_MILLIS);
@@ -223,21 +224,30 @@ public final class ServerService extends Service {
         String biometric = secret(secrets, "biometric", 32);
         Enrollment company = Enrollment.load(this);
         if (company == null) throw new IOException("Esta tablet aún no está registrada como servidor de una empresa");
-        DirectoryApi directory = new DirectoryApi(this);
+        boolean alone = Enrollment.standalone(this);
         String[][] environment = {
-            {"NODE_ENV", "production"}, {"HOST", "0.0.0.0"}, {"PORT", Integer.toString(PORT)}, {"LOG_LEVEL", "info"},
+            // Independiente: solo la propia tablet (127.0.0.1) puede hablar con el servidor.
+            {"NODE_ENV", "production"}, {"HOST", alone ? "127.0.0.1" : "0.0.0.0"}, {"STANDALONE", alone ? "true" : "false"},
+            {"PORT", Integer.toString(PORT)}, {"LOG_LEVEL", "info"},
             {"DATABASE_URL", "file:" + new File(data, "relo.sqlite").getAbsolutePath()},
             {"JWT_SECRET", jwt}, {"BIOMETRIC_KEY", biometric},
             {"SEED_COMPANY_NAME", company.nombreEmpresa},
             {"PENDING_ADMIN_FILE", new File(getFilesDir(), PENDING_ADMIN_FILE).getAbsolutePath()},
             {"RH_READY_FILE", new File(getFilesDir(), RH_READY_FILE).getAbsolutePath()},
             {"TMPDIR", getCacheDir().getAbsolutePath()}, {"HOME", getFilesDir().getAbsolutePath()},
-            {"PUBLIC_URL", publicUrl(company.empresa)}, {"DIRECTORY_COMPANY", company.empresa}, {"DIRECTORY_URL", directory.url()},
-            {"DIRECTORY_FINGERPRINT", directory.fingerprint()}, {"DIRECTORY_TOKEN", company.deviceToken},
+            {"DIRECTORY_COMPANY", company.empresa},
             {"WEB_DIR", new File(app, "web").getAbsolutePath()}, {"ALLOW_SAME_HOST_ORIGIN", "true"},
             {"RELO_LOG", new File(getFilesDir(), "server.log").getAbsolutePath()},
         };
         for (String[] pair : environment) Os.setenv(pair[0], pair[1], true);
+        if (!alone) {
+            DirectoryApi directory = new DirectoryApi(this);
+            String[][] shared = {
+                {"PUBLIC_URL", publicUrl(company.empresa)}, {"DIRECTORY_URL", directory.url()},
+                {"DIRECTORY_FINGERPRINT", directory.fingerprint()}, {"DIRECTORY_TOKEN", company.deviceToken},
+            };
+            for (String[] pair : shared) Os.setenv(pair[0], pair[1], true);
+        }
     }
 
     /** https://<empresa>.<dominio del portal>: así los enlaces para empleados usan un nombre y no la IP de la tablet. */

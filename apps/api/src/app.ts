@@ -20,6 +20,7 @@ import { MfaService } from './modules/auth/mfa.js';
 import type { UserRepository } from './modules/auth/user.repository.js';
 import type { Biometrics } from './modules/biometrics/face.routes.js';
 import type { DirectoryClient } from './directory-client.js';
+import { standaloneGuard } from './standalone.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -68,6 +69,7 @@ export async function buildApp({ config, users, db, readiness, biometrics, https
   });
 
   await app.register(sensible);
+  if (config.STANDALONE) standaloneGuard(app);
   await app.register(helmet);
   await app.register(cors, { origin: config.CORS_ORIGIN, credentials: true });
   await app.register(cookie);
@@ -106,7 +108,7 @@ export async function buildApp({ config, users, db, readiness, biometrics, https
     await app.register(attendanceRoutes, { prefix: '/api/v1', db });
     await app.register(orgRoutes, { prefix: '/api/v1', db });
     await app.register(scheduleRoutes, { prefix: '/api/v1', db });
-    await app.register(punchRoutes, { prefix: '/api/v1', db, biometrics });
+    await app.register(punchRoutes, { prefix: '/api/v1', db, biometrics, standalone: config.STANDALONE });
     await app.register(faceRoutes, { prefix: '/api/v1', db, biometrics });
     await app.register(deviceRoutes, { prefix: '/api/v1', db });
     await app.register(rulesRoutes, { prefix: '/api/v1', db });

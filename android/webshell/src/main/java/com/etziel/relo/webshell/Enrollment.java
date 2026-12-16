@@ -31,6 +31,31 @@ public final class Enrollment {
     private static final String FILE = "relo-vpn";
     private static final String KEY = "enrollment";
 
+    /** Compilación independiente: la tablet es el único equipo, sin VPN, sin directorio y sin teléfonos de empleados. */
+    public static boolean standalone(Context context) {
+        int id = context.getResources().getIdentifier("relo_standalone", "string", context.getPackageName());
+        return id != 0 && "true".equals(context.getString(id));
+    }
+
+    /** Registro propio de la tablet independiente: no consulta el directorio ni usa la VPN. */
+    public static Enrollment local(Context context, String nombreEmpresa) {
+        String[] identity = identity(context);
+        Enrollment e = new Enrollment();
+        e.empresa = "local";
+        e.nombreEmpresa = nombreEmpresa;
+        e.rol = "servidor";
+        e.deviceId = identity[0];
+        e.privateKey = identity[1];
+        e.publicKey = identity[2];
+        // Campos que el formato guardado exige; sin VPN no se usan.
+        e.deviceToken = "independiente";
+        e.address = "127.0.0.1";
+        e.hubPublicKey = "-";
+        e.endpoint = "-";
+        e.allowedIps = "-";
+        return e;
+    }
+
     /** Respuesta de /v1/enroll o /v1/config del directorio. */
     public static Enrollment fromAnswer(JSONObject answer, Enrollment previous) throws JSONException {
         Enrollment e = previous == null ? new Enrollment() : previous;
