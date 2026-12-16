@@ -97,6 +97,8 @@ export const orgRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app
       id: company.id,
       name: company.name,
       rfc: company.rfc,
+      legalName: company.legalName,
+      employerRegistration: company.employerRegistration,
       timezone: company.timezone,
       state: company.settings?.state ?? null,
       weekStartsOn: company.settings?.weekStartsOn ?? 1,
@@ -111,7 +113,7 @@ export const orgRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app
     },
   }, async (req) => {
     const companyId = req.user.companyId;
-    const { name, rfc, timezone, state, weekStartsOn } = req.body;
+    const { name, rfc, legalName, employerRegistration, timezone, state, weekStartsOn } = req.body;
     if (timezone !== undefined && !validTimezone(timezone)) {
       throw app.httpErrors.badRequest('Zona horaria no válida');
     }
@@ -122,6 +124,8 @@ export const orgRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app
           data: {
             ...(name !== undefined && { name }),
             ...(rfc !== undefined && { rfc }),
+            ...(legalName !== undefined && { legalName }),
+            ...(employerRegistration !== undefined && { employerRegistration }),
             ...(timezone !== undefined && { timezone }),
           },
           include: { settings: true },
@@ -152,6 +156,8 @@ export const orgRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app
           id: updatedCompany.id,
           name: updatedCompany.name,
           rfc: updatedCompany.rfc,
+          legalName: updatedCompany.legalName,
+          employerRegistration: updatedCompany.employerRegistration,
           timezone: updatedCompany.timezone,
           state: updatedSettings?.state ?? null,
           weekStartsOn: updatedSettings?.weekStartsOn ?? 1,

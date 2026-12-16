@@ -48,6 +48,8 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
   }
   const db = createPrisma(url);
   await configureSqlite(db);
+  // Estas pruebas envejecen o borran checadas a propósito; en operación esta tabla está siempre vacía.
+  await db.$executeRawUnsafe('INSERT INTO integrity_override (id) VALUES (1)');
   const config = loadConfig({
     NODE_ENV: 'test', DATABASE_URL: url, MFA_REQUIRED: 'true',
     JWT_SECRET: randomUUID() + randomUUID(), LOG_LEVEL: 'error',
@@ -103,6 +105,8 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       id: company.id,
       name: 'Distribuidora del Bajío',
       rfc: 'DBA210310XY4',
+      legalName: null,
+      employerRegistration: null,
       timezone: 'America/Monterrey',
       state: 'Nuevo León',
       weekStartsOn: 1,

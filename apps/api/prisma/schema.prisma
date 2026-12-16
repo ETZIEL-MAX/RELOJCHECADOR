@@ -112,6 +112,9 @@ model Company {
   id        String           @id @default(uuid())
   name      String
   rfc       String?          @unique
+  /// Razón social y registro patronal (IMSS): salen en cada documento que se entrega a la autoridad.
+  legalName            String?
+  employerRegistration String?
   timezone  String           @default("America/Mexico_City")
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
@@ -211,6 +214,10 @@ model Employee {
   active       Boolean       @default(true)
   /// Checa con PIN (su número de empleado) en vez de con la cara; RH lo activa por empleado.
   pinEnabled   Boolean       @default(false)
+  /// Datos que pide la norma de control de asistencia: CURP, NSS y puesto.
+  curp         String?
+  nss          String?
+  jobTitle     String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -379,6 +386,9 @@ model Punch {
   reason        String?
   /// FACE (cara), PIN (número de empleado como PIN) o GPS (sin reconocimiento facial en el servidor).
   method        String      @default("FACE")
+  /// Cadena de sellos: cada checada guarda el hash de la anterior; si alguien cambia o borra una, la cadena se rompe.
+  chainSeq      Int?        @unique
+  chainHash     String?
 
   @@index([companyId, at])
   @@index([employeeId, at])

@@ -48,10 +48,20 @@ export const RfcSchema = z
   .toUpperCase()
   .regex(/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/, 'RFC inválido');
 
+export const CurpSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{4}\d{6}[HMX][A-Z]{2}[A-Z]{3}[A-Z0-9]\d$/, 'CURP inválida');
+
+export const NssSchema = z.string().trim().regex(/^\d{11}$/, 'El NSS tiene 11 dígitos');
+
 export const CompanyProfileSchema = z.object({
   id: z.string(),
   name: z.string(),
   rfc: z.string().nullable(),
+  legalName: z.string().nullable().default(null),
+  employerRegistration: z.string().nullable().default(null),
   timezone: z.string(),
   state: z.string().nullable(),
   weekStartsOn: z.number().int().min(0).max(6),
@@ -61,6 +71,8 @@ export type CompanyProfileDto = z.infer<typeof CompanyProfileSchema>;
 export const UpdateCompanyProfileSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   rfc: RfcSchema.nullable().optional(),
+  legalName: z.string().trim().max(160).nullable().optional(),
+  employerRegistration: z.string().trim().max(30).nullable().optional(),
   timezone: z.string().trim().min(1).max(80).optional(),
   state: z.string().trim().max(60).nullable().optional(),
   weekStartsOn: z.number().int().min(0).max(6).optional(),
@@ -137,6 +149,9 @@ export const EmployeeSchema = z.object({
   active: z.boolean(),
   /** Checa con PIN (su número de empleado) en vez de con la cara. */
   pinEnabled: z.boolean().default(false),
+  curp: z.string().nullable().default(null),
+  nss: z.string().nullable().default(null),
+  jobTitle: z.string().nullable().default(null),
 });
 export type EmployeeDto = z.infer<typeof EmployeeSchema>;
 
@@ -151,6 +166,9 @@ export const CreateEmployeeSchema = z.object({
   workMode: WorkModeSchema.default('FIXED_BRANCH'),
   allowedBranchIds: z.array(z.string().min(1)).default([]),
   pinEnabled: z.boolean().optional(),
+  curp: CurpSchema.nullable().optional(),
+  nss: NssSchema.nullable().optional(),
+  jobTitle: z.string().trim().max(80).nullable().optional(),
 });
 export type CreateEmployeeInput = z.infer<typeof CreateEmployeeSchema>;
 

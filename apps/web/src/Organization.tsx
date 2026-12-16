@@ -281,6 +281,8 @@ export function CompanyFrequency({ token }: { token: string }) {
         const input = UpdateCompanyProfileSchema.parse({
           name: form.get('companyName'),
           rfc: rfcRaw ? rfcRaw : null,
+          legalName: String(form.get('legalName') ?? '').trim() || null,
+          employerRegistration: String(form.get('employerRegistration') ?? '').trim() || null,
           timezone: form.get('timezone'),
           state: stateRaw ? stateRaw : null,
           weekStartsOn: Number(form.get('weekStartsOn')),
@@ -293,6 +295,8 @@ export function CompanyFrequency({ token }: { token: string }) {
       <div className="form-grid">
         <label>Razón social<input name="companyName" required maxLength={120} defaultValue={profile.value.name} /></label>
         <label>RFC (opcional)<input name="rfc" maxLength={13} placeholder="XAXX010101000" defaultValue={profile.value.rfc ?? ''} /></label>
+        <label>Nombre legal o razón social completa<input name="legalName" maxLength={160} defaultValue={profile.value.legalName ?? ''} placeholder="Como aparece en el acta o la constancia fiscal" /></label>
+        <label>Registro patronal (IMSS)<input name="employerRegistration" maxLength={30} placeholder="Ej. Y1234567101" defaultValue={profile.value.employerRegistration ?? ''} /></label>
         <label>Zona horaria<select name="timezone" defaultValue={profile.value.timezone}>
           {timezoneChoices.map((tz) => <option value={tz} key={tz}>{tz}</option>)}
         </select></label>
@@ -378,6 +382,9 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
         number: form.get('number'), name: form.get('name'), dailySalary: Number(form.get('salary')),
         branchId: form.get('branch'), scheduleId: form.get('schedule') || null, payFrequency: form.get('frequency') || null,
         workMode: mode, allowedBranchIds, pinEnabled: form.has('pinEnabled'),
+        curp: String(form.get('curp') ?? '').trim() || null,
+        nss: String(form.get('nss') ?? '').trim() || null,
+        jobTitle: String(form.get('jobTitle') ?? '').trim() || null,
       });
       const { branchId, ...changes } = values;
       const row = current ? await api.updateEmployee(token, current.id, {
@@ -405,6 +412,9 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
       </select><small id="employee-schedule-help">Turno con sus horas de entrada y salida.</small></label>
       <label>Salario diario (MXN)<input name="salary" type="number" min=".01" max="9999999999.99" step=".01" required defaultValue={current?.dailySalary}
         placeholder="Ej. 500.00" aria-describedby="employee-salary-help" /><small id="employee-salary-help">Importe de un día de trabajo para prenómina.</small></label>
+      <label>Puesto<input name="jobTitle" maxLength={80} defaultValue={current?.jobTitle ?? ''} placeholder="Ej. Cajera" /></label>
+      <label>CURP<input name="curp" maxLength={18} defaultValue={current?.curp ?? ''} placeholder="18 caracteres" /><small>La norma de asistencia pide CURP y puesto en el registro.</small></label>
+      <label>NSS (IMSS, opcional)<input name="nss" maxLength={11} inputMode="numeric" defaultValue={current?.nss ?? ''} placeholder="11 dígitos" /></label>
     </div>
     <details className="form-disclosure">
       <summary>Más opciones del empleado</summary>

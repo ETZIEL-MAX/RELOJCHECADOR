@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { PrismaClient } from './db.js';
+import { sealPunches } from './modules/attendance/seal.js';
 import { purgeClosedPeriodLocations } from './modules/attendance/location-retention.js';
 import { refreshDailyIncidents } from './modules/payroll/attendance-calculation.js';
 import { dispatchOutbox } from './outbox/dispatcher.js';
@@ -16,6 +17,7 @@ export function startMaintenance(db: PrismaClient, log: FastifyBaseLogger) {
       batchSize: 100,
       publish: async (event) => { log.debug({ id: event.id, type: event.type }, 'evento de dominio'); },
     });
+    await sealPunches(db);
     const company = await db.company.findUnique({ where: { instanceSlot: 1 }, select: { timezone: true } });
     if (!company) return;
     const now = new Date();

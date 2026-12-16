@@ -480,12 +480,13 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     const { status, note } = req.body;
     try {
       const row = await db.$transaction(async (tx) => {
+        const before = await tx.punch.findFirst({ where: { companyId, id, status: 'REVIEW' }, select: { status: true, reason: true } });
         const reviewed = await tx.punch.update({
           where: { companyId, id, status: 'REVIEW' },
           data: { status, reason: status === 'OK' ? null : 'MANUAL_REJECTION', reviewPhoto: null },
         });
         await tx.auditLog.create({
-          data: { companyId, actorId, action: 'punch.reviewed', entity: 'Punch', entityId: id, data: { status, note } },
+          data: { companyId, actorId, action: 'punch.reviewed', entity: 'Punch', entityId: id, data: { status, note, before } },
         });
         if (status === 'REJECTED') {
           await tx.outboxEvent.create({
