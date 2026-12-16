@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { configureSqlite, createPrisma } from './db.js';
+import { sqlitePath } from './sqlite-file.js';
 import { startMaintenance } from './worker.js';
 import { PrismaUserRepository } from './modules/auth/user.repository.prisma.js';
 import { HumanFaceAnalyzer } from './modules/biometrics/human-analyzer.js';
@@ -35,7 +36,7 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
 try {
   await app.listen({ port: config.PORT, host: config.HOST });
-  stopMaintenance = startMaintenance(prisma, app.log);
+  stopMaintenance = startMaintenance(prisma, app.log, { databasePath: sqlitePath(config.DATABASE_URL) });
 } catch (err) {
   app.log.error(err);
   await prisma.$disconnect();

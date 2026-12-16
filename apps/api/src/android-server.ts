@@ -65,7 +65,7 @@ if (webDirectory && existsSync(join(webDirectory, 'index.html'))) registerStatic
 
 await app.listen({ port: config.PORT, host: config.HOST });
 app.log.info({ applied }, 'servidor listo');
-startMaintenance(prisma, app.log);
+startMaintenance(prisma, app.log, { databasePath: sqlitePath(config.DATABASE_URL) });
 if (directory) {
   startDirectorySync({ client: directory, db: prisma, company: config.DIRECTORY_COMPANY, fingerprint: tls.fingerprint, port: config.PORT, log: app.log });
 }

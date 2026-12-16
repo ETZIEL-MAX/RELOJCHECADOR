@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { api } from './api.js';
-import { Feedback, useAction } from './PanelUi.js';
+import { Feedback, useAction, useRows } from './PanelUi.js';
 
 const iso = (date: Date) => new Intl.DateTimeFormat('sv-SE').format(date);
 
 /** Bitácora de asistencia para entregar a la autoridad (JSON, CSV o PDF) y comprobación de que las checadas no fueron alteradas. */
-export function AttendanceLogPanel({ token }: { token: string }) {
+export function AttendanceLogPanel({ token, admin }: { token: string; admin: boolean }) {
   const [range, setRange] = useState(() => {
     const end = new Date();
     return { start: iso(new Date(end.getFullYear(), end.getMonth(), 1)), end: iso(end) };
@@ -41,5 +41,28 @@ export function AttendanceLogPanel({ token }: { token: string }) {
     {integrity && (integrity.ok
       ? <p role="status">✔ Todo en orden: {integrity.sealed} checadas selladas, ninguna alterada.</p>
       : <p className="feedback error" role="alert">⚠ {integrity.reason} (checada número {integrity.brokenAtSeq}). Avisa a quien administra el servidor.</p>)}
+  <Backups token={token} admin={admin} />
   </section>;
+}
+
+function Backups({ token, admin }: { token: string; admin: boolean }) {
+  const list = useRows((signal) => api.backups(token, signal));
+  const action = useAction();
+  const [key, setKey] = useState('');
+  return <div className="stack">
+    <h3>Respaldos cifrados</h3>
+    <p className="muted">Cada madrugada se guarda una copia completa y cifrada (se conservan las últimas 30). Descarga una y guárdala fuera de este equipo: si el equipo se daña, con ella y la clave se recupera todo.</p>
+    <button className="btn" disabled={action.pending} onClick={() => void action.run(async () => { await api.createBackup(token); list.reload(); action.setMessage('Respaldo creado.'); })}>
+      {action.pending ? 'Respaldando…' : 'Hacer un respaldo ahora'}</button>
+    <Feedback error={action.error || list.error} message={action.message} />
+    {list.value?.slice(0, 8).map((item) => <p key={item.name}>
+      <button className="btn" onClick={() => void action.run(() => api.downloadBackup(token, item.name))}>Descargar</button>{' '}
+      {item.name} · {new Date(item.createdAt).toLocaleString('es-MX')} · {(item.size / 1_048_576).toFixed(1)} MB</p>)}
+    {list.value && !list.value.length && <p className="muted">Todavía no hay respaldos; el primero se hace esta noche o con el botón.</p>}
+    {admin && <>
+      <button className="btn" onClick={() => void action.run(async () => setKey((await api.backupKey(token)).key))}>Ver la clave de los respaldos</button>
+      {key && <><input readOnly value={key} aria-label="Clave de los respaldos" onFocus={(event) => event.target.select()} />
+        <p className="muted">Guárdala en un lugar distinto a los respaldos (por ejemplo, impresa en una caja fuerte). Sin ella no se pueden abrir.</p></>}
+    </>}
+  </div>;
 }

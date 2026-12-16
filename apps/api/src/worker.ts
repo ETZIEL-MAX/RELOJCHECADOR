@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { PrismaClient } from './db.js';
+import { createEncryptedBackup } from './backup.js';
 import { sealPunches } from './modules/attendance/seal.js';
 import { purgeClosedPeriodLocations } from './modules/attendance/location-retention.js';
 import { refreshDailyIncidents } from './modules/payroll/attendance-calculation.js';
@@ -7,7 +8,7 @@ import { dispatchOutbox } from './outbox/dispatcher.js';
 import { PrismaOutboxStore } from './outbox/prisma-store.js';
 import { localClock } from './period-range.js';
 
-export function startMaintenance(db: PrismaClient, log: FastifyBaseLogger) {
+export function startMaintenance(db: PrismaClient, log: FastifyBaseLogger, options: { databasePath?: string } = {}) {
   const store = new PrismaOutboxStore(db);
   let lastDay: string | undefined;
   let pending: Promise<void> | undefined;
@@ -33,6 +34,10 @@ export function startMaintenance(db: PrismaClient, log: FastifyBaseLogger) {
     await db.revokedSession.deleteMany({ where: { expiresAt: { lte: now } } });
     await db.faceChallenge.deleteMany({ where: { expiresAt: { lte: now } } });
     await db.mfaAttemptWindow.deleteMany({ where: { endsAt: { lte: now } } });
+    if (options.databasePath) {
+      try { log.info({ file: await createEncryptedBackup(options.databasePath) }, 'respaldo diario cifrado'); }
+      catch (err) { log.error({ err }, 'no se pudo hacer el respaldo diario'); }
+    }
     lastDay = date;
     log.info({ locations }, 'mantenimiento diario aplicado');
   }

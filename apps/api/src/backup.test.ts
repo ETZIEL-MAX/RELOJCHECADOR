@@ -1,0 +1,30 @@
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { expect, it } from 'vitest';
+import { backupKey, createEncryptedBackup, decryptBackup, listBackups } from './backup.js';
+
+it('el respaldo diario sale cifrado, se puede restaurar con la clave y solo se conservan los últimos', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relo-backup-'));
+  const database = join(dir, 'data.sqlite');
+  const db = new DatabaseSync(database);
+  db.exec("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('checada secreta');");
+  db.close();
+  const key = backupKey(database, undefined);
+  expect(existsSync(join(dir, 'backup.key'))).toBe(true);
+  expect(backupKey(database, undefined).equals(key)).toBe(true);
+  const name = await createEncryptedBackup(database, new Date('2026-12-16T10:30:00Z'));
+  expect(name).toBe('relo-20261216-1030.sqlite.enc');
+  const encrypted = readFileSync(join(dir, 'backups', name));
+  expect(encrypted.includes('checada secreta')).toBe(false);
+  const restored = join(dir, 'restaurada.sqlite');
+  writeFileSync(restored, decryptBackup(encrypted, key));
+  const copy = new DatabaseSync(restored, { readOnly: true });
+  expect(copy.prepare('SELECT v FROM t').get()).toMatchObject({ v: 'checada secreta' });
+  copy.close();
+  expect(() => decryptBackup(encrypted, Buffer.alloc(32, 1))).toThrow(/clave/);
+  for (let day = 1; day <= 32; day++) await createEncryptedBackup(database, new Date(Date.UTC(2027, 0, day, 4, 30)));
+  expect(listBackups(join(dir, 'backups'))).toHaveLength(30);
+  expect(readdirSync(join(dir, 'backups')).some((file) => file.startsWith('.'))).toBe(false);
+});

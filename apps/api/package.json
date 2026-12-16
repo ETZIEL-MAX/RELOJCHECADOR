@@ -14,7 +14,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx --env-file-if-exists=../../.env prisma/seed.ts",
-    "db:backup": "tsx --env-file-if-exists=../../.env src/sqlite-backup.ts"
+    "db:backup": "tsx --env-file-if-exists=../../.env src/sqlite-backup.ts",
+    "db:restore": "tsx --env-file-if-exists=../../.env src/restore-backup.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

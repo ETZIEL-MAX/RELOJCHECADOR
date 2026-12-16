@@ -201,7 +201,7 @@ export function Panel() {
       {section === 'Horas por empleado' && hr && <HoursReport key={key} token={token} range={range} />}
       {section === 'Checadas' && <Punches key={key} token={token} range={range} />}
       {section === 'Incidencias' && <Incidents key={key} token={token} range={range} hr={Boolean(hr)} />}
-      {section === 'Bitácora' && hr && <AttendanceLogPanel key={user.id} token={token} />}
+      {section === 'Bitácora' && hr && <AttendanceLogPanel key={user.id} token={token} admin={user.role === 'ADMIN'} />}
       {section === 'Solicitudes' && hr && <RequestsAdmin key={key} token={token} />}
       {section === 'Prenómina' && hr && <Payroll key={key} token={token} range={range} openIncidents={() => setSection('Incidencias')} />}
       {section === 'Reglas' && hr && <Rules key={user.id} token={token} />}

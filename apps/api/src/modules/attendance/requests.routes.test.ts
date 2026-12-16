@@ -112,3 +112,18 @@ it('la bitácora se entrega en JSON, CSV y PDF con empresa, trabajador, horas e 
   expect((await app.inject({ url: url('csv'), headers: worker })).statusCode).toBe(403);
   expect(await db.auditLog.count({ where: { action: 'attendance_log.downloaded' } })).toBe(3);
 });
+
+it('RH hace y descarga respaldos cifrados; la clave solo la baja el administrador', async () => {
+  const { app, as } = await setup();
+  const rh = await as('rh@demo.test');
+  const created = await app.inject({ method: 'POST', url: '/api/v1/backups', headers: rh });
+  expect(created.statusCode, created.body).toBe(201);
+  const { name } = created.json<{ name: string }>();
+  const list = await app.inject({ url: '/api/v1/backups', headers: rh });
+  expect(list.json<Array<{ name: string }>>().map((item) => item.name)).toEqual([name]);
+  const file = await app.inject({ url: `/api/v1/backups/${name}`, headers: rh });
+  expect(file.statusCode).toBe(200);
+  expect(file.rawPayload.subarray(0, 7).toString()).toBe('RELOBK1');
+  expect((await app.inject({ url: '/api/v1/backups/../../etc/passwd', headers: rh })).statusCode).toBe(404);
+  expect((await app.inject({ url: '/api/v1/backups/key', headers: rh })).statusCode).toBe(403);
+});
