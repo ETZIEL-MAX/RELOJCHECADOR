@@ -17,7 +17,7 @@ export const correctionKindLabels: Record<CorrectionKind, string> = {
   OTHER: 'Otro motivo',
 };
 
-export const LEAVE_KINDS = ['JUSTIFIED_ABSENCE', 'VACATION', 'SICK_LEAVE', 'COMMISSION', 'TECH_FAILURE'] as const;
+export const LEAVE_KINDS = ['JUSTIFIED_ABSENCE', 'VACATION', 'SICK_LEAVE', 'COMMISSION', 'TECH_FAILURE', 'TELEWORK'] as const;
 export const LeaveKindSchema = z.enum(LEAVE_KINDS);
 export type LeaveKind = z.infer<typeof LeaveKindSchema>;
 export const leaveKindLabels: Record<LeaveKind, string> = {
@@ -26,6 +26,7 @@ export const leaveKindLabels: Record<LeaveKind, string> = {
   SICK_LEAVE: 'Incapacidad',
   COMMISSION: 'Comisión',
   TECH_FAILURE: 'Falla técnica del día',
+  TELEWORK: 'Teletrabajo',
 };
 
 export const CreateCorrectionSchema = z.object({

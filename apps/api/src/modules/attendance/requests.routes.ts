@@ -7,6 +7,8 @@ import { Prisma } from '../../generated/prisma/client.js';
 const idParams = z.object({ id: z.uuid() });
 const listQuery = z.object({ status: RequestStatusSchema.optional() });
 const MAX_LEAVE_DAYS = 62;
+/** RH y el administrador capturan a nombre de los trabajadores. */
+const isHr = (role: string) => role === 'HR' || role === 'ADMIN';
 
 const dto = (row: { at?: Date; createdAt: Date; decidedAt: Date | null; [key: string]: unknown }, names: Map<string, string>) => ({
   ...row, employeeName: names.get(String(row.employeeId)), at: row.at?.toISOString(),
@@ -24,7 +26,7 @@ export const requestRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
   /** Trabajador de la sesión (teléfono o tablet con su usuario) o, para RH, el que indique `employeeId`. */
   async function target(req: { user: { sub: string; companyId: string; role: string; cv?: number | undefined } }, employeeId?: string) {
     const { companyId, sub, role } = req.user;
-    if (role === 'HR') {
+    if (isHr(role)) {
       if (!employeeId) throw app.httpErrors.badRequest('Indica el empleado');
       const employee = await db.employee.findFirst({ where: { id: employeeId, companyId, active: true } });
       if (!employee) throw app.httpErrors.notFound('Empleado no encontrado');
@@ -48,7 +50,7 @@ export const requestRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
     const at = new Date(req.body.at);
     const now = Date.now();
     if (at.getTime() > now + 60_000) throw app.httpErrors.badRequest('La hora no puede ser futura');
-    if (req.user.role !== 'HR' && at.getTime() < now - CORRECTION_WINDOW_DAYS * 86_400_000) {
+    if (!isHr(req.user.role) && at.getTime() < now - CORRECTION_WINDOW_DAYS * 86_400_000) {
       throw app.httpErrors.badRequest(`Solo puedes pedir correcciones de los últimos ${CORRECTION_WINDOW_DAYS} días`);
     }
     const row = await db.$transaction(async (tx) => {
@@ -64,7 +66,7 @@ export const requestRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
   });
 
   app.get('/corrections/mine', { preHandler: anyone, schema: { response: { 200: CorrectionSchema.array() } } }, async (req) => {
-    const employee = await target(req.user.role === 'HR' ? { ...req, user: { ...req.user, role: 'EMPLOYEE' } } : req);
+    const employee = await target(isHr(req.user.role) ? { ...req, user: { ...req.user, role: 'EMPLOYEE' } } : req);
     const rows = await db.punchCorrection.findMany({ where: { companyId: req.user.companyId, employeeId: employee.id }, orderBy: { createdAt: 'desc' }, take: 50 });
     return rows.map((row) => dto(row, new Map())) as never;
   });
@@ -114,13 +116,14 @@ export const requestRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
     const { start, end } = req.body;
     if (end < start) throw app.httpErrors.badRequest('La fecha final es anterior a la inicial');
     if ((Date.parse(end) - Date.parse(start)) / 86_400_000 + 1 > MAX_LEAVE_DAYS) throw app.httpErrors.badRequest(`Máximo ${MAX_LEAVE_DAYS} días por registro`);
-    const byHr = req.user.role === 'HR';
+    const byHr = isHr(req.user.role);
     const row = await db.$transaction(async (tx) => {
       const created = await tx.leaveRecord.create({
         data: {
           companyId: req.user.companyId, employeeId: employee.id, kind: req.body.kind, start, end, note: req.body.note ?? null, requestedBy: req.user.sub,
-          // Lo que captura RH queda aprobado al instante; lo que pide el trabajador espera a RH.
-          ...(byHr && { status: 'APPROVED' as const, decidedAt: new Date(), decidedBy: req.user.sub, decisionNote: 'Capturado por RH' }),
+          // Lo que captura RH queda aprobado al instante, igual que el teletrabajo (el trabajador solo lo registra);
+          // lo demás que pide el trabajador espera a RH.
+          ...((byHr || req.body.kind === 'TELEWORK') && { status: 'APPROVED' as const, decidedAt: new Date(), decidedBy: req.user.sub, decisionNote: byHr ? 'Capturado por RH' : 'Registrado por el trabajador' }),
         },
       });
       await tx.auditLog.create({
@@ -132,7 +135,7 @@ export const requestRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
   });
 
   app.get('/leaves/mine', { preHandler: anyone, schema: { response: { 200: LeaveSchema.array() } } }, async (req) => {
-    const employee = await target(req.user.role === 'HR' ? { ...req, user: { ...req.user, role: 'EMPLOYEE' } } : req);
+    const employee = await target(isHr(req.user.role) ? { ...req, user: { ...req.user, role: 'EMPLOYEE' } } : req);
     const rows = await db.leaveRecord.findMany({ where: { companyId: req.user.companyId, employeeId: employee.id }, orderBy: { start: 'desc' }, take: 50 });
     return rows.map((row) => dto(row, new Map())) as never;
   });

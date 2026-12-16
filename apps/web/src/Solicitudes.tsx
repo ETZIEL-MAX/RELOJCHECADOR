@@ -84,7 +84,7 @@ function LeaveForm({ token, employeeId, done }: { token: string; employeeId?: st
       done?.();
     });
   }}>
-    <h2>{employeeId ? 'Registrar incidencia' : 'Vacaciones, incapacidad o falta justificada'}</h2>
+    <h2>{employeeId ? 'Registrar incidencia o teletrabajo' : 'Vacaciones, incapacidad, falta justificada o teletrabajo'}</h2>
     <div className="form-grid">
       <label>Tipo<select name="kind">{LEAVE_KINDS.map((kind) => <option key={kind} value={kind}>{leaveKindLabels[kind]}</option>)}</select></label>
       <label>Del<input name="start" type="date" required defaultValue={today()} /></label>

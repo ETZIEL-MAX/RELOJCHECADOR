@@ -138,15 +138,25 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     return { employee, deviceId, deviceMode, fixedBranch, subject };
   }
 
+  /** ¿Tiene registrado hoy (hora de la empresa) un día de teletrabajo aprobado? */
+  async function hasTeleworkToday(tx: Prisma.TransactionClient, companyId: string, employeeId: string) {
+    const company = await tx.company?.findUnique?.({ where: { id: companyId }, select: { timezone: true } });
+    const today = localClock(company?.timezone ?? 'UTC')(new Date()).date;
+    const row = await tx.leaveRecord?.findFirst?.({
+      where: { companyId, employeeId, kind: 'TELEWORK', status: 'APPROVED', start: { lte: today }, end: { gte: today } }, select: { id: true },
+    });
+    return Boolean(row);
+  }
+
   async function resolveGpsContext(
     tx: Prisma.TransactionClient,
-    employee: { companyId: string; workMode: WorkMode; allowedBranchIds: Prisma.JsonValue; branch: { id: string; name: string; lat: Prisma.Decimal; lng: Prisma.Decimal; radiusMeters: number; maxAccuracyMeters: number } },
+    employee: { id: string; companyId: string; workMode: WorkMode; allowedBranchIds: Prisma.JsonValue; branch: { id: string; name: string; lat: Prisma.Decimal; lng: Prisma.Decimal; radiusMeters: number; maxAccuracyMeters: number } },
     deviceMode: 'FIXED' | 'MOBILE' | null,
     clientSiteId?: string,
     isVisit = false,
   ) {
     const allowedIds = employeeBranchIds(employee.allowedBranchIds);
-    const [settingsRow, clientSite, allowedBranchRows] = await Promise.all([
+    const [settingsRow, clientSite, allowedBranchRows, teleworkToday] = await Promise.all([
       tx.companySettings?.findUnique?.({ where: { companyId: employee.companyId } }) ?? null,
       clientSiteId
         ? tx.clientSite.findFirst({ where: { id: clientSiteId, companyId: employee.companyId, active: true } })
@@ -154,12 +164,14 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       employee.workMode === 'MULTI_BRANCH' && allowedIds.length > 0
         ? tx.branch.findMany({ where: { companyId: employee.companyId, active: true, id: { in: allowedIds } } })
         : [],
+      hasTeleworkToday(tx, employee.companyId, employee.id),
     ]);
     if (clientSiteId && !clientSite) throw app.httpErrors.notFound('Cliente o punto de visita no disponible');
     const parsed = OptionalModulesSchema.safeParse(settingsRow?.optionalModules ?? {});
     const modules = parsed.success ? parsed.data : OptionalModulesSchema.parse({});
     if (isVisit && !modules.fieldVisits) throw app.httpErrors.forbidden('Las visitas a clientes no están habilitadas');
-    const effectiveWorkMode: WorkMode = deviceMode === 'MOBILE' ? 'FIELD_SALES' : employee.workMode;
+    // Un día de teletrabajo registrado permite checar fuera de la sucursal.
+    const effectiveWorkMode: WorkMode = deviceMode === 'MOBILE' || teleworkToday ? 'FIELD_SALES' : employee.workMode;
     const allowedBranches = [
       branchForGps(employee.branch),
       ...allowedBranchRows.map((b) => branchForGps(b)),

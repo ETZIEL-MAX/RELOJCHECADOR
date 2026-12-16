@@ -472,6 +472,8 @@ enum LeaveKind {
   SICK_LEAVE
   COMMISSION
   TECH_FAILURE
+  /// Día de jornada híbrida trabajado en casa: no justifica faltas y permite checar fuera de la sucursal.
+  TELEWORK
 }
 
 /// Incidencias de uno o varios días: faltas justificadas, vacaciones, incapacidades, comisiones, fallas técnicas.

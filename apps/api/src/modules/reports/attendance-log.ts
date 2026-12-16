@@ -14,7 +14,7 @@ export interface LogDay {
 }
 export interface LogEmployee {
   number: string; name: string; curp: string | null; nss: string | null; jobTitle: string | null; active: boolean;
-  days: LogDay[]; totals: { ordinaryMinutes: number; overtimeMinutes: number; absences: number };
+  days: LogDay[]; totals: { ordinaryMinutes: number; overtimeMinutes: number; absences: number; onSiteDays: number; teleworkDays: number };
 }
 export interface AttendanceLog {
   system: string; generatedAt: string; start: string; end: string;
@@ -59,13 +59,14 @@ export async function buildAttendanceLog(db: PrismaClient, companyId: string, ra
       const expected = expectedMinutes(schedule?.[weekday(date)], holidayDates.has(date));
       const workedMinutes = day?.workedMinutes ?? 0;
       const covered = leaves.filter((leave) => leave.employeeId === employee.id && leave.start <= date && leave.end >= date);
+      const excused = covered.filter((leave) => leave.kind !== 'TELEWORK');
       const names = [
         ...covered.map((leave) => leaveKindLabels[leave.kind as LeaveKind]),
         ...incidents.filter((row) => row.employeeId === employee.id && isoDay(row.date) === date)
           .map((row) => `${incidentNames[row.kind] ?? row.kind}${row.minutes ? ` (${row.minutes} min)` : ''}${row.justified ? ' justificada' : ''}`),
       ];
       const dayPunches = own.filter((item) => item.date === date);
-      if (!dayPunches.length && expected > 0 && date < today && !covered.length && !names.some((name) => name.startsWith('Falta'))) names.push('Sin checadas');
+      if (!dayPunches.length && expected > 0 && date < today && !excused.length && !names.some((name) => name.startsWith('Falta'))) names.push('Sin checadas');
       return {
         date, entry: day?.in ?? null, exit: day?.out ?? null, breakMinutes: day?.breakMinutes ?? 0,
         ordinaryMinutes: expected > 0 ? Math.min(workedMinutes, expected) : 0,
@@ -79,6 +80,8 @@ export async function buildAttendanceLog(db: PrismaClient, companyId: string, ra
       totals: {
         ordinaryMinutes: days.reduce((sum, day) => sum + day.ordinaryMinutes, 0),
         overtimeMinutes: days.reduce((sum, day) => sum + day.overtimeMinutes, 0),
+        onSiteDays: days.filter((day) => day.entry && !day.incidents.includes('Teletrabajo')).length,
+        teleworkDays: days.filter((day) => day.incidents.includes('Teletrabajo')).length,
         absences: days.filter((day) => day.incidents.includes('Sin checadas') || day.incidents.some((name) => name.startsWith('Falta') && !name.endsWith('justificada'))).length,
       },
     });
@@ -154,7 +157,7 @@ export async function attendanceLogPdf(log: AttendanceLog): Promise<Buffer> {
       row([day.date, day.entry ?? '', day.exit ?? '', day.breakMinutes ? `${day.breakMinutes} min` : '', hours(day.ordinaryMinutes), hours(day.overtimeMinutes),
         day.incidents.join('; '), `${day.methods.map((method) => methodNames[method] ?? method).join(', ')}${day.corrected ? ' (corregida)' : ''}`]);
     }
-    row(['Total', '', '', '', hours(employee.totals.ordinaryMinutes), hours(employee.totals.overtimeMinutes), `${employee.totals.absences} falta(s)`, ''], true);
+    row(['Total', '', '', '', hours(employee.totals.ordinaryMinutes), hours(employee.totals.overtimeMinutes), `${employee.totals.absences} falta(s) · ${employee.totals.onSiteDays} presenciales · ${employee.totals.teleworkDays} teletrabajo`, ''], true);
   }
   if (doc.y + 30 > bottom) doc.addPage();
   doc.moveDown(1).font('Helvetica').fontSize(8).fillColor('#496263').text(
