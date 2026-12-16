@@ -135,6 +135,8 @@ export const EmployeeSchema = z.object({
   payFrequency: PayFrequencySchema.nullable(),
   scheduleId: z.string().nullable(),
   active: z.boolean(),
+  /** Checa con PIN (su número de empleado) en vez de con la cara. */
+  pinEnabled: z.boolean().default(false),
 });
 export type EmployeeDto = z.infer<typeof EmployeeSchema>;
 
@@ -148,6 +150,7 @@ export const CreateEmployeeSchema = z.object({
   payFrequency: PayFrequencySchema.nullable().optional(),
   workMode: WorkModeSchema.default('FIXED_BRANCH'),
   allowedBranchIds: z.array(z.string().min(1)).default([]),
+  pinEnabled: z.boolean().optional(),
 });
 export type CreateEmployeeInput = z.infer<typeof CreateEmployeeSchema>;
 

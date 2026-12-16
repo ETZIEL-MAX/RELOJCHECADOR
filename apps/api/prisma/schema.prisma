@@ -209,6 +209,8 @@ model Employee {
   scheduleId   String?
   hiredAt      DateTime?
   active       Boolean       @default(true)
+  /// Checa con PIN (su número de empleado) en vez de con la cara; RH lo activa por empleado.
+  pinEnabled   Boolean       @default(false)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -375,6 +377,8 @@ model Punch {
   deviceId      String?
   status        PunchStatus
   reason        String?
+  /// FACE (cara), PIN (número de empleado como PIN) o GPS (sin reconocimiento facial en el servidor).
+  method        String      @default("FACE")
 
   @@index([companyId, at])
   @@index([employeeId, at])

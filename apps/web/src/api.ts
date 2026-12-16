@@ -60,15 +60,34 @@ export const temporaryPunchError = (error: unknown) => error instanceof ApiError
   ? error.status >= 500 || error.status === 429
   : error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError');
 
+/** Aviso en pantalla de que algo se guardó o falló (lo muestra el componente Toasts). */
+export const TOAST_EVENT = 'relo:toast';
+export interface ToastDetail { kind: 'ok' | 'error'; text: string }
+// Estas llamadas no son "guardar" para quien usa el panel (consultas, sesión, checadas, que ya muestran su propio resultado).
+const SILENT_PATH = /^\/(auth\/|access\/|punches(\/(challenge|consent|offline-local|automatic-face|face-guide))?$|hours\/(challenge|enter)|incidents\/calculate|payroll\/fiscal\/preview|rules\/accept)/;
+const toast = (detail: ToastDetail) => window.dispatchEvent(new CustomEvent<ToastDetail>(TOAST_EVENT, { detail }));
+const successText = (method: string) => method === 'DELETE' ? 'Listo: se eliminó.' : method === 'POST' ? 'Listo: se guardó correctamente.' : 'Listo: los cambios se guardaron.';
+
 async function send(path: string, { token, ...init }: RequestInit & { token?: string | null } = {}) {
   const headers = new Headers(init.headers);
   if (init.body) headers.set('content-type', 'application/json');
   if (token && token !== browserSession) headers.set('authorization', `Bearer ${token}`);
-  const res = await fetch(`/api/v1${path}`, { ...init, headers });
+  const method = (init.method ?? 'GET').toUpperCase();
+  const announce = method !== 'GET' && !SILENT_PATH.test(path);
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, { ...init, headers });
+  } catch (failure) {
+    if (announce) toast({ kind: 'error', text: 'No se guardó: no hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.' });
+    throw failure;
+  }
   if (!res.ok) {
     const body = res.headers.get('content-type')?.includes('json') ? await res.json().catch(() => null) : null;
-    throw new ApiError(res.status, body?.message ?? 'No se pudo completar la solicitud');
+    const message = body?.message ?? 'No se pudo completar la solicitud';
+    if (announce) toast({ kind: 'error', text: `No se guardó: ${message}` });
+    throw new ApiError(res.status, message);
   }
+  if (announce) toast({ kind: 'ok', text: successText(method) });
   return res;
 }
 

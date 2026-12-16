@@ -326,3 +326,13 @@ input, select, textarea { font-size: max(1rem, 16px); } /* menos de 16 px hace q
   .back-bar, .no-print { display: none !important; }
 }
 .panel-title .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+/* Avisos de "se guardó" / "no se guardó" */
+.toasts { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 1000; display: grid; gap: .5rem;
+  width: min(32rem, calc(100vw - 1.5rem)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: .7rem; padding: .8rem 1rem; border-radius: 10px;
+  background: var(--accent-dark); color: #fff; box-shadow: 0 6px 22px rgba(0, 0, 0, .28); font-weight: 600; overflow-wrap: anywhere; }
+.toast-error { background: var(--danger); }
+.toast-mark { display: grid; place-items: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: rgba(255, 255, 255, .22); }
+.toast-close { margin-left: auto; flex: none; background: transparent; border: 0; color: inherit; font-size: 1.4rem; line-height: 1; cursor: pointer; padding: 0 .3rem; }
+@media print { .toasts { display: none; } }

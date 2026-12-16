@@ -161,6 +161,30 @@ export function FaceStation() {
     }
   }
 
+  // Quien no quiere usar su cara checa con su número de empleado; la tablet decide si es entrada o salida.
+  async function checkWithPin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const pin = String(new FormData(form).get('pin') ?? '').trim();
+    if (busy || !pin) return;
+    setBusy(true);
+    setResult(undefined);
+    setError('');
+    try {
+      if (!navigator.onLine) throw new Error('Necesitas conexión a internet para checar con PIN.');
+      const where = await currentLocation('Permite usar tu ubicación para registrar la checada.');
+      const credentials = { deviceToken: token };
+      const input = { type: 'IN' as const, automatic: true as const, pin, lat: where.latitude, lng: where.longitude,
+        accuracy: where.accuracy, offlineId: crypto.randomUUID() };
+      setResult(await retryPunch(() => api.punch(input, credentials, AbortSignal.timeout(30_000)), () => new Promise<void>((resolve) => setTimeout(resolve, 800))));
+      form.reset();
+    } catch (failure) {
+      setError(messageFor(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function download() {
     const url = URL.createObjectURL(await exportStationPunches(token));
     const link = document.createElement('a');
@@ -192,9 +216,21 @@ export function FaceStation() {
           <button className="btn primary" disabled={busy}>Vincular dispositivo</button>
           {['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
             <Link to="/panel?seccion=tablets">Vincular desde el panel</Link>}
-        </form></details></div> : <button type="button" className="btn primary check-button" disabled={busy} onClick={() => void start()}>
+        </form></details></div> : <>
+          <button type="button" className="btn primary check-button" disabled={busy} onClick={() => void start()}>
             {busy ? 'Preparando checada…' : 'Abrir cámara'}
-          </button>}
+          </button>
+          <details className="form-disclosure">
+            <summary>No uso mi cara: checar con PIN</summary>
+            <form className="stack" onSubmit={(event) => void checkWithPin(event)}>
+              <label>PIN (tu número de empleado)
+                <input name="pin" inputMode="numeric" autoComplete="off" maxLength={30} required disabled={busy} />
+              </label>
+              <button className="btn" disabled={busy}>Checar con PIN</button>
+              <small className="muted">Solo funciona si RH habilitó tu PIN. Se registra con tu ubicación, sin cámara.</small>
+            </form>
+          </details>
+        </>}
         {result && <div className={`result-screen status-${result.status.toLowerCase()}`} role="status">
           <span className="result-mark" aria-hidden="true">{result.status === 'OK' ? '✓' : result.status === 'REVIEW' ? '!' : '✕'}</span>
           <strong>{result.status === 'OK' ? 'Checada registrada' : result.status === 'REVIEW' ? 'Checada recibida para revisión' : 'Checada rechazada'}</strong>

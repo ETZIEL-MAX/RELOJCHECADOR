@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { Toasts } from './Toasts.js';
 import { lockedScreen } from './native-access.js';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { hasRole, type LoginResponse, type MfaChallenge, type PublicUser, type Role } from '@relochecador/shared';
@@ -28,6 +29,7 @@ function Open({ children }: { children: ReactNode }) {
 export function App() {
   return (
     <>
+    <Toasts />
     <BackArrow />
     <Routes>
       <Route path="/" element={<Open><Home /></Open>} />

@@ -23,9 +23,12 @@ export const CreatePunchRequestSchema = z.object({
   offlineId: z.uuid().optional(),
   faceProof: FaceProofSchema.optional(),
   offlineFaceProof: OfflineFaceProofSchema.optional(),
+  /** PIN (el número de empleado) de quien RH dejó checar sin cara. */
+  pin: z.string().trim().min(1).max(30).optional(),
 }).refine((punch) => !(punch.offlineCapturedAt && punch.faceProof)
   && (!punch.offlineFaceProof || Boolean(punch.offlineId && punch.offlineCapturedAt))
-  && (!punch.automatic || !punch.employeeNumber));
+  && (!punch.automatic || !punch.employeeNumber)
+  && (!punch.pin || !(punch.faceProof || punch.offlineFaceProof || punch.offlineCapturedAt || punch.employeeNumber)));
 export type CreatePunchRequest = z.infer<typeof CreatePunchRequestSchema>;
 
 /** Checada identificada en el dispositivo sin conexión; no incluye fotos ni evidencia biométrica. */
@@ -59,6 +62,8 @@ export const PunchSchema = z.object({
   status: PunchStatusSchema,
   reason: z.string().nullable(),
   deviceId: z.string().nullable(),
+  /** Cómo se identificó: FACE, PIN o GPS. */
+  method: z.string().optional(),
 });
 export type PunchDto = z.infer<typeof PunchSchema>;
 

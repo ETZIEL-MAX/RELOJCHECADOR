@@ -335,7 +335,12 @@ export const orgRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app
         if (!await referencesExist(tx, companyId, req.body)) {
           throw app.httpErrors.badRequest('La sucursal, el departamento o el horario no son válidos');
         }
+        const before = req.body.pinEnabled === undefined ? null
+          : await tx.employee.findFirst({ where: { id: req.params.id, companyId }, select: { pinEnabled: true } });
         const updated = await tx.employee.update({ where: { id: req.params.id, companyId }, data: req.body });
+        if (before && before.pinEnabled !== updated.pinEnabled) await tx.auditLog.create({
+          data: { companyId, actorId: req.user.sub, action: req.body.pinEnabled ? 'employee.pin_enabled' : 'employee.pin_disabled', entity: 'Employee', entityId: updated.id },
+        });
         if (req.body.active === false) {
           const owner = { companyId, employeeId: updated.id };
           await tx.faceChallenge.deleteMany({ where: owner });

@@ -34,6 +34,10 @@ import { employeeBranchIds } from '../org/employee-branches.js';
 const faceReadings = (samples: (FaceSample | null | undefined)[]) => samples.map((s) =>
   s ? { yaw: +s.yaw.toFixed(2), live: +s.live.toFixed(2), real: +s.real.toFixed(2) } : 'sin rostro');
 
+// Frena a quien prueba PINs al azar: 5 fallos seguidos bloquean al equipo o la cuenta 10 minutos.
+const PIN_MAX_FAILURES = 5;
+const PIN_LOCK_MS = 10 * 60_000;
+
 export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?: Biometrics | undefined }> = async (app, { db, biometrics }) => {
   const reviewers = [app.authenticate, app.requireRole('HR', 'SUPERVISOR')];
   // Las capturas nuevas de revisión viven solo en el proceso y se pierden al reiniciarlo.
@@ -50,6 +54,16 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     while (reviewImages.size >= 100) reviewImages.delete(reviewImages.keys().next().value!);
     reviewImages.set(imageKey(companyId, punchId), { sealed, expiresAt: Date.now() + 7 * 24 * 60 * 60_000 });
   }
+  const pinFailures = new Map<string, { count: number; until: number }>();
+  const pinLocked = (key: string) => {
+    const entry = pinFailures.get(key);
+    if (entry && entry.until <= Date.now()) { pinFailures.delete(key); return false; }
+    return (entry?.count ?? 0) >= PIN_MAX_FAILURES;
+  };
+  const pinFailed = (key: string) => {
+    const entry = pinFailures.get(key);
+    pinFailures.set(key, { count: (entry && entry.until > Date.now() ? entry.count : 0) + 1, until: Date.now() + PIN_LOCK_MS });
+  };
   const authenticatePunch: preHandlerAsyncHookHandler = async (req, reply) => {
     // Nadie checa sin un equipo vinculado (código de dispositivo) o una cuenta de empleado (enlace de RH).
     if (req.headers['x-device-token'] === undefined) await app.authenticate(req, reply);
@@ -732,7 +746,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     preHandler: authenticatePunch,
   }, async (req, reply) => {
     const { type: requestedType, automatic, lat, lng, accuracy, employeeNumber, clientSiteId, note,
-      offlineCapturedAt, faceProof, offlineFaceProof } = req.body;
+      offlineCapturedAt, faceProof, offlineFaceProof, pin } = req.body;
     const offlineId = req.body.offlineId ?? (offlineCapturedAt
       ? createHash('sha256').update(JSON.stringify([offlineCapturedAt, requestedType, lat, lng, accuracy, clientSiteId, note]))
         .digest('hex').slice(0, 32).replace(/^(\w{8})(\w{4})(\w{4})(\w{4})(\w{12})$/, '$1-$2-$3-$4-$5')
@@ -741,9 +755,19 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     if (!isVisit && (clientSiteId || note)) throw app.httpErrors.badRequest('El cliente y la nota requieren una checada de visita');
     const location = { type: requestedType, lat, lng, accuracy };
     const isDevice = req.headers['x-device-token'] !== undefined;
-    const isDevice1toN = isDevice && !employeeNumber;
-    if ((automatic || offlineFaceProof) && (!isDevice1toN || !biometrics)) {
+    const isPin = Boolean(pin);
+    // Con PIN, el equipo identifica al empleado por el número; sin PIN reconoce la cara entre todos.
+    const claimedNumber = employeeNumber ?? (isDevice ? pin : undefined);
+    const isDevice1toN = isDevice && !employeeNumber && !isPin;
+    if (offlineFaceProof && (!isDevice1toN || !biometrics)) {
       throw app.httpErrors.badRequest('Este flujo requiere un dispositivo vinculado y verificación facial');
+    }
+    if (automatic && !(isPin ? isDevice : isDevice1toN && biometrics)) {
+      throw app.httpErrors.badRequest('Este flujo requiere un dispositivo vinculado y verificación facial');
+    }
+    const pinKey = isPin ? (isDevice ? `device:${createHash('sha256').update(String(req.headers['x-device-token'])).digest('hex')}` : `user:${req.user.sub}`) : '';
+    if (isPin && pinLocked(pinKey)) {
+      throw app.httpErrors.tooManyRequests('Demasiados intentos con PIN. Espera 10 minutos o pide ayuda a RH');
     }
     if (automatic && (!offlineId || isVisit)) throw app.httpErrors.badRequest('La checada automática requiere un identificador válido');
 
@@ -775,7 +799,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         tx.branch.findFirst({ where: { id: row.branchId, companyId: row.companyId }, select: { name: true } }),
         row.clientSiteId ? tx.clientSite.findFirst({ where: { id: row.clientSiteId, companyId: row.companyId }, select: { name: true } }) : null,
       ]);
-      if (employeeNumber && employee?.number !== employeeNumber) {
+      if (claimedNumber && employee?.number !== claimedNumber) {
         throw app.httpErrors.conflict('El identificador de checada ya se usó para otro empleado.');
       }
       return { ...formatPunch(row),
@@ -788,7 +812,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     let verifiedChallenge: { id: string; subject: string; companyId: string; employeeId: string | null } | undefined;
     let frontJpeg: Buffer | undefined;
     let face: { profileId: string; employeeId: string; subject: string; result: FaceDecision } | undefined;
-    if (biometrics && (!offlineCapturedAt || offlineFaceProof)) {
+    if (biometrics && !isPin && (!offlineCapturedAt || offlineFaceProof)) {
       if (isDevice1toN) {
         const proof = faceProof ?? offlineFaceProof;
         if (!proof) throw app.httpErrors.badRequest('Completa la verificación facial');
@@ -907,7 +931,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         const punch = await db.$transaction(async (tx) => {
           const received = await priorPunch(tx);
           if (received) return { row: received, duplicate: true };
-          const { employee, deviceId, deviceMode, fixedBranch, subject } = await locateEmployee(tx, req, employeeNumber, face?.employeeId);
+          const { employee, deviceId, deviceMode, fixedBranch, subject } = await locateEmployee(tx, req, claimedNumber, face?.employeeId);
+          if (isPin && (!employee.pinEnabled || employee.number !== pin)) {
+            throw app.httpErrors.forbidden('PIN incorrecto o sin permiso para checar con PIN. Pide ayuda a RH');
+          }
           const now = new Date();
           const branch = branchForGps(fixedBranch ?? employee.branch);
           const gpsCtx = await resolveGpsContext(tx, employee, deviceMode, clientSiteId, isVisit);
@@ -981,7 +1008,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           }
           let result = { ...gps, faceScore: null as number | null, livenessScore: null as number | null };
           if (gps.status !== 'REJECTED') {
-            if (offlineCapturedAt && face) {
+            if (isPin) {
+              // Sin cara que comparar: manda la ubicación. RH ve en la lista que fue con PIN.
+              result = { ...result };
+            } else if (offlineCapturedAt && face) {
               result = { ...result, status: face.result.status === 'OK' ? gps.status : 'REJECTED',
                 reason: face.result.status === 'OK' ? gps.reason : face.result.reason,
                 faceScore: face.result.score, livenessScore: face.result.liveness };
@@ -1019,6 +1049,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               offlineId: offlineId ?? null,
               offlineCapturedAt: offlineCapturedAt ? new Date(offlineCapturedAt) : null,
               reviewPhoto: null,
+              method: isPin ? 'PIN' : biometrics ? 'FACE' : 'GPS',
               type, lat, lng, accuracy, at: now, deviceId,
             },
           });
@@ -1036,8 +1067,11 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           rememberReviewImage(punch.row.companyId, punch.row.id, punch.reviewImage);
           punch.row.hasReviewPhoto = true;
         }
+        if (isPin) pinFailures.delete(pinKey);
         return reply.code(punch.duplicate ? 200 : 201).send(punch.row);
       } catch (error) {
+        // Un PIN que no existe o no está habilitado cuenta como intento fallido.
+        if (isPin && [403, 404].includes((error as { statusCode?: number }).statusCode ?? 0)) pinFailed(pinKey);
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) || (error.code !== 'P2034' && !(offlineId && error.code === 'P2002'))) throw error;
         if (attempt === 3) throw app.httpErrors.serviceUnavailable('No se pudo registrar la checada. Intenta de nuevo');
       }

@@ -60,6 +60,7 @@ export function Checador() {
   const [tablet, setTablet] = useState(() => Boolean(sessionStorage.getItem(deviceKey)));
   const [deviceDraft, setDeviceDraft] = useState('');
   const [number, setNumber] = useState('');
+  const [pin, setPin] = useState('');
   const [type, setType] = useState<PunchType>('IN');
   const [clientSiteId, setClientSiteId] = useState('');
   const [note, setNote] = useState('');
@@ -268,6 +269,31 @@ export function Checador() {
     }
   }
 
+  // Quien no quiere usar su cara checa con su número de empleado como PIN (RH lo habilita por empleado).
+  async function registerWithPin() {
+    const credentials = tablet && deviceToken ? { deviceToken } : !tablet && token && user?.role === 'EMPLOYEE' ? { token } : null;
+    const value = pin.trim();
+    if (!credentials || locked || !value) { if (!value) setError('Escribe tu PIN (tu número de empleado).'); return; }
+    if (!navigator.onLine) { setError('Necesitas conexión a internet para checar con PIN.'); return; }
+    setBusy(true);
+    setResult(null);
+    setError('');
+    try {
+      const { latitude, longitude, accuracy } = await locate();
+      await submitPunch({
+        type, lat: latitude, lng: longitude, accuracy, pin: value, offlineId: crypto.randomUUID(),
+        ...(isVisit && clientSiteId && { clientSiteId }),
+        ...(isVisit && note.trim() && { note: note.trim() }),
+      }, credentials);
+      setPin('');
+    } catch (err) {
+      if (tablet && err instanceof ApiError && err.status === 401) unpair();
+      setError(err instanceof Error ? err.message : 'No se pudo registrar la checada con PIN.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function queueForReview(input: CreatePunchRequest, attempt: { id: string; at: string }) {
     if (!owner || !canQueue) throw new Error('Hace falta conexión para registrar la checada.');
     await saveOfflinePunch(owner, { ...input, offlineId: attempt.id, offlineCapturedAt: attempt.at });
@@ -410,6 +436,19 @@ export function Checador() {
                   </button>
                   {!busy && online && capabilities.value && <p className="muted">Si aparece un aviso, toca <strong>Permitir</strong> para usar {capabilities.value.faceRequired ? 'la cámara y la ubicación' : 'tu ubicación'}.</p>}
                 </div>
+                {capabilities.value?.faceRequired && <details className="form-disclosure">
+                  <summary>No uso mi cara: checar con PIN</summary>
+                  <div className="stack">
+                    <label>PIN (tu número de empleado)
+                      <input inputMode="numeric" autoComplete="off" maxLength={30} disabled={busy} value={pin}
+                        onChange={(e) => setPin(e.target.value)} />
+                    </label>
+                    <button type="button" className="btn" disabled={busy || !online || !pin.trim()} onClick={() => void registerWithPin()}>
+                      {busy ? 'Registrando…' : `Checar ${punchLabels[type].toLowerCase()} con PIN`}
+                    </button>
+                    <small className="muted">Solo funciona si RH habilitó tu PIN. Se usa la ubicación, no la cámara.</small>
+                  </div>
+                </details>}
                 {!online && !canQueue && <p role="status">Hace falta conexión para registrar la checada.</p>}
                 {queuedCount > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void flushQueue()}>
                   Sincronizar pendientes ({queuedCount})

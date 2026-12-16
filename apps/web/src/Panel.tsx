@@ -332,6 +332,7 @@ function Punches({ token, range }: RangeProps) {
           <h3>Revisar checada de {selected.employeeName ?? selected.employeeNumber ?? selected.employeeId}</h3>
           <p className="muted">
             Distancia: {selected.distanceM !== null ? `${Math.round(selected.distanceM)} m` : '—'}
+            {selected.method === 'PIN' ? ' · Checó con PIN (sin verificar la cara)' : ''}
             {selected.faceScore !== null && selected.faceScore !== undefined ? ` · Similitud facial: ${Math.round(selected.faceScore * 100)}%` : ''}
             {selected.livenessScore !== null && selected.livenessScore !== undefined ? ` · Prueba de vida: ${Math.round(selected.livenessScore * 100)}%` : ''}
           </p>
@@ -384,6 +385,7 @@ function Punches({ token, range }: RangeProps) {
           </td>
           <td>{punchLabels[row.type]}{row.clientSiteName ? ` · ${row.clientSiteName}` : ''}{row.note && <small>{row.note}</small>}</td><td>{row.branchName ?? '—'}</td>
           <td><span className={`badge status-${row.status.toLowerCase()}`}>{punchStatuses[row.status]}</span>
+            {row.method === 'PIN' && <small>Checó con PIN (sin cara)</small>}
             {row.reason && <small>{punchReason(row.reason)}</small>}</td>
           <td>{row.status === 'REVIEW' && <button className="btn" disabled={action.pending} onClick={() => { setEvidence(null); select(row); }}>Revisar</button>}</td>
         </tr>)}

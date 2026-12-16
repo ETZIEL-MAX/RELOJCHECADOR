@@ -229,7 +229,8 @@ export function Employees({ token, setup }: { token: string; setup: (section: 'S
     {employees?.length === 0 && <p className="muted">No hay empleados registrados.</p>}
     {Boolean(employees?.length) && <Table mobileCards columns={['Empleado', 'Sucursal', 'Horario', 'Acciones']}>
       {employees?.map((row) => <tr key={row.id}>
-        <td><strong>{row.name}</strong><small>{row.number}{row.active ? '' : ' · Inactivo'}</small></td>
+        <td><strong>{row.name}</strong><small>{row.number}{row.active ? '' : ' · Inactivo'}</small>
+          {row.pinEnabled && <small>Checa con PIN: <strong>{row.number}</strong></small>}</td>
         <td>{branches?.find(({ id }) => id === row.branchId)?.name ?? '—'}
           {row.workMode && row.workMode !== 'FIXED_BRANCH' && <small>{workModeLabels[row.workMode]}</small>}</td>
         <td>{schedules?.find(({ id }) => id === row.scheduleId)?.name ?? 'Sin asignar'}</td>
@@ -376,7 +377,7 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
       const values = CreateEmployeeSchema.parse({
         number: form.get('number'), name: form.get('name'), dailySalary: Number(form.get('salary')),
         branchId: form.get('branch'), scheduleId: form.get('schedule') || null, payFrequency: form.get('frequency') || null,
-        workMode: mode, allowedBranchIds,
+        workMode: mode, allowedBranchIds, pinEnabled: form.has('pinEnabled'),
       });
       const { branchId, ...changes } = values;
       const row = current ? await api.updateEmployee(token, current.id, {
@@ -428,6 +429,9 @@ function EmployeeForm({ token, current, branches, schedules, cancel, save }: {
         ))}
       </div>
     </div>}
+    <label className="check-label"><input type="checkbox" name="pinEnabled" defaultChecked={current?.pinEnabled} />
+      Checa con PIN, sin usar su cara</label>
+    <small className="muted">Su PIN es su número de empleado{current ? ` (${current.number})` : ''}. Solo actívalo para quien no quiera usar su rostro: con PIN no se verifica quién es, así que RH ve esas checadas marcadas «PIN».</small>
     {current && <label className="check-label"><input type="checkbox" name="active" defaultChecked={current.active} />Empleado activo</label>}
       </div>
     </details>
