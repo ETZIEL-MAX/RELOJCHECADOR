@@ -27,6 +27,8 @@ async function setup() {
   initial.close();
   const db = createPrisma(url);
   await configureSqlite(db);
+  // Estas pruebas envejecen o borran checadas a propósito; en operación esta tabla está siempre vacía.
+  await db.$executeRawUnsafe('INSERT INTO integrity_override (id) VALUES (1)');
   const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: url, JWT_SECRET: randomUUID() + randomUUID(), LOG_LEVEL: 'error' });
   const vault = new FaceVault(Buffer.alloc(32, 7));
   let reading = [sample(), sample(), sample()];

@@ -112,6 +112,9 @@ model Company {
   id        String           @id @default(uuid())
   name      String
   rfc       String?          @unique
+  /// Razón social y registro patronal (IMSS): salen en cada documento que se entrega a la autoridad.
+  legalName            String?
+  employerRegistration String?
   timezone  String           @default("America/Mexico_City")
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
@@ -211,6 +214,10 @@ model Employee {
   active       Boolean       @default(true)
   /// Checa con PIN (su número de empleado) en vez de con la cara; RH lo activa por empleado.
   pinEnabled   Boolean       @default(false)
+  /// Datos que pide la norma de control de asistencia: CURP, NSS y puesto.
+  curp         String?
+  nss          String?
+  jobTitle     String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -379,6 +386,9 @@ model Punch {
   reason        String?
   /// FACE (cara), PIN (número de empleado como PIN) o GPS (sin reconocimiento facial en el servidor).
   method        String      @default("FACE")
+  /// Cadena de sellos: cada checada guarda el hash de la anterior; si alguien cambia o borra una, la cadena se rompe.
+  chainSeq      Int?        @unique
+  chainHash     String?
 
   @@index([companyId, at])
   @@index([employeeId, at])
@@ -417,6 +427,74 @@ model Incident {
   @@unique([employeeId, date, kind])
   @@index([companyId, date])
   @@map("inc_incidents")
+}
+
+// ───────────── solicitudes del trabajador ─────────────
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CorrectionKind {
+  FORGOT_PUNCH
+  TECH_FAILURE
+  OTHER
+}
+
+/// El trabajador (o RH por él) pide agregar una checada que no pudo hacer. Al aprobarse se crea una checada
+/// nueva marcada CORRECTION: la original nunca se toca, así queda el historial completo.
+model PunchCorrection {
+  id           String         @id @default(uuid())
+  companyId    String
+  employeeId   String
+  at           DateTime
+  type         PunchType
+  kind         CorrectionKind
+  note         String
+  status       RequestStatus  @default(PENDING)
+  requestedBy  String
+  createdAt    DateTime       @default(now())
+  decidedAt    DateTime?
+  decidedBy    String?
+  decisionNote String?
+  punchId      String?
+
+  @@index([companyId, status, createdAt])
+  @@index([employeeId, createdAt])
+  @@map("att_corrections")
+}
+
+enum LeaveKind {
+  JUSTIFIED_ABSENCE
+  VACATION
+  SICK_LEAVE
+  COMMISSION
+  TECH_FAILURE
+  /// Día de jornada híbrida trabajado en casa: no justifica faltas y permite checar fuera de la sucursal.
+  TELEWORK
+}
+
+/// Incidencias de uno o varios días: faltas justificadas, vacaciones, incapacidades, comisiones, fallas técnicas.
+model LeaveRecord {
+  id           String        @id @default(uuid())
+  companyId    String
+  employeeId   String
+  kind         LeaveKind
+  start        String
+  end          String
+  note         String?
+  status       RequestStatus @default(PENDING)
+  requestedBy  String
+  createdAt    DateTime      @default(now())
+  decidedAt    DateTime?
+  decidedBy    String?
+  decisionNote String?
+
+  @@index([companyId, start])
+  @@index([employeeId, start])
+  @@map("att_leaves")
 }
 
 // ───────────── payroll ─────────────

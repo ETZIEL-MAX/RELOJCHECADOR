@@ -1,3 +1,4 @@
+import { leaveKeys } from '../attendance/leave-days.js';
 import type { PayFrequency, PayrollRuleSetDto } from '@relochecador/shared';
 import { calculateEmployeePrenomina, type DayPunchInput } from '@relochecador/payroll-rules';
 import type { PrismaClient } from '../../db.js';
@@ -31,7 +32,7 @@ export async function calculate(tx: Prisma.TransactionClient, companyId: string,
   const dates = Array.from({ length: (end.getTime() - start.getTime()) / dayMs + 1 },
     (_, index) => isoDay(new Date(start.getTime() + index * dayMs)));
 
-  const [company, rule, employees, schedules, holidays, punches, savedIncidents] = await Promise.all([
+  const [company, rule, employees, schedules, holidays, punches, savedIncidents, leaves] = await Promise.all([
     tx.company.findUnique({ where: { id: companyId }, include: { settings: true } }),
     tx.payrollRuleSet.findFirst({ where: { companyId, departmentId: null }, orderBy: { version: 'desc' } }),
     tx.employee.findMany({ where: { companyId, active: true, OR: [{ hiredAt: null }, { hiredAt: { lte: end } }] }, orderBy: { number: 'asc' } }),
@@ -42,6 +43,7 @@ export async function calculate(tx: Prisma.TransactionClient, companyId: string,
       select: { employeeId: true, type: true, status: true, at: true, offlineCapturedAt: true },
     }),
     tx.incident.findMany({ where: { companyId, date: dateFilter } }),
+    tx.leaveRecord.findMany({ where: { companyId, status: 'APPROVED', start: { lte: range.end }, end: { gte: range.start } } }),
   ]);
   if (!company) throw new PayrollCalculationError(404, 'Empresa no encontrada');
   if (!rule) throw new PayrollCalculationError(409, 'Configura las reglas de nómina primero');
@@ -73,7 +75,7 @@ export async function calculate(tx: Prisma.TransactionClient, companyId: string,
     const { incidents, ...line } = calculateEmployeePrenomina({
       dailySalary, frequency, dates: dates.filter((date) => date >= hired),
       scheduleByWeekday: schedule, holidays: holidayDates, punches, rules: rule,
-      justifiedKeys: new Set(),
+      justifiedKeys: leaveKeys(leaves, employee.id, range.start, range.end),
       justifiedMinutes: new Map(approvals.get(employee.id)?.map((item) => [`${isoDay(item.date)}:${item.kind}`, item.minutes])),
     });
     return {
