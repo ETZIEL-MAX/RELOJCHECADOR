@@ -8,7 +8,7 @@ import { faceModel, stationPresencePolicy, verifyFace } from '../biometrics/face
 import type { Biometrics } from '../biometrics/face.routes.js';
 import { calculate, PayrollCalculationError } from '../payroll/attendance-calculation.js';
 import { dailyHours } from './daily-hours.js';
-import { employeeReportDays } from './hours-report.js';
+import { buildHoursWorkbook, employeeReportDays } from './hours-report.js';
 import { isoDay } from '../../period-range.js';
 
 const SESSION_MS = 15 * 60_000;
@@ -124,9 +124,7 @@ export const hoursRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
   });
 
   // Reporte de horas por empleado: lo que debía trabajar, lo que trabajó y lo que le falta. Sirve también para imprimir y firmar.
-  app.get('/hours/report', { preHandler: hr, schema: { querystring: rangeSchema } }, async (req, reply) => {
-    const { companyId } = req.user;
-    const range = req.query;
+  async function buildReport(companyId: string, range: { start: string; end: string }) {
     let result: Awaited<ReturnType<typeof calculate>>;
     try { result = await calculate(db, companyId, range, undefined, true); }
     catch (error) {
@@ -165,10 +163,18 @@ export const hoursRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         overtimeHours: Math.round((line.overtimeDoubleHours + line.overtimeTripleHours) * 100) / 100, days,
       };
     }).sort((a, b) => b.missingMinutes - a.missingMinutes || a.name.localeCompare(b.name, 'es'));
-    return reply.header('Cache-Control', 'no-store').send({
-      company: result.companyName, start: range.start, end: range.end, rows,
-      skipped: employees.length - rows.length,
-    });
+    return { company: result.companyName, start: range.start, end: range.end, rows, skipped: employees.length - rows.length };
+  }
+
+  app.get('/hours/report', { preHandler: hr, schema: { querystring: rangeSchema } }, async (req, reply) =>
+    reply.header('Cache-Control', 'no-store').send(await buildReport(req.user.companyId, req.query)));
+
+  app.get('/hours/report.xlsx', { preHandler: hr, schema: { querystring: rangeSchema } }, async (req, reply) => {
+    const report = await buildReport(req.user.companyId, req.query);
+    await db.auditLog.create({ data: { companyId: req.user.companyId, actorId: req.user.sub, ip: req.ip, action: 'hours.report_downloaded', entity: 'Company', entityId: req.user.companyId, data: { start: report.start, end: report.end } } });
+    return reply.header('Cache-Control', 'no-store')
+      .header('Content-Disposition', `attachment; filename="horas_${report.start}_${report.end}.xlsx"`)
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(await buildHoursWorkbook(report));
   });
 
   app.get('/hours/statements', { preHandler: hr, schema: { querystring: rangeSchema } }, async (req) => {

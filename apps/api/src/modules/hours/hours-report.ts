@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import { dailyHours, type HoursPunch } from './daily-hours.js';
 
 export interface ScheduleDayInfo { inTime: string | null; outTime: string | null; breakMin: number; isRestDay: boolean }
@@ -35,4 +36,44 @@ export function employeeReportDays(input: {
       missingMinutes: date > input.today ? 0 : Math.max(0, expected - workedMinutes),
     };
   });
+}
+
+export interface HoursReportData {
+  company: string; start: string; end: string;
+  rows: { number: string; name: string; expectedMinutes: number; workedMinutes: number; missingMinutes: number; absences: number; lates: number;
+    earlyLeaveMinutes: number; overtimeHours: number; days: ReportDay[] }[];
+}
+
+const hours = (minutes: number) => Math.round(minutes / 60 * 100) / 100;
+const codeNames: Record<string, string> = { A: 'Asistió', F: 'Falta', R: 'Retardo', J: 'Justificada', D: 'Descanso', V: 'Festivo' };
+
+/** Excel del reporte: una hoja de resumen por empleado y otra con el detalle de cada día. Las horas van en decimales para sumar. */
+export async function buildHoursWorkbook(report: HoursReportData): Promise<Buffer> {
+  const book = new ExcelJS.Workbook();
+  const summary = book.addWorksheet('Resumen');
+  summary.addRow([report.company]).font = { bold: true, size: 14 };
+  summary.addRow([`Horas del ${report.start} al ${report.end}`]);
+  summary.addRow([]);
+  const head = summary.addRow(['Número', 'Empleado', 'Horas que debía', 'Horas trabajadas', 'Horas que le faltan', 'Faltas', 'Retardos', 'Min. salida antes', 'Horas extra']);
+  head.font = { bold: true };
+  for (const row of report.rows) {
+    summary.addRow([row.number, row.name, hours(row.expectedMinutes), hours(row.workedMinutes), hours(row.missingMinutes), row.absences, row.lates, row.earlyLeaveMinutes, row.overtimeHours]);
+  }
+  const first = head.number + 1;
+  const last = summary.rowCount;
+  if (last >= first) {
+    const total = summary.addRow(['', 'Total', ...['C', 'D', 'E', 'F', 'G', 'H', 'I'].map((column) => ({ formula: `SUM(${column}${first}:${column}${last})` }))]);
+    total.font = { bold: true };
+  }
+  summary.columns.forEach((column, index) => { column.width = index === 1 ? 30 : 16; });
+  const detail = book.addWorksheet('Detalle por día');
+  detail.addRow(['Número', 'Empleado', 'Fecha', 'Entrada', 'Salida', 'Comida (min)', 'Horas que debía', 'Horas trabajadas', 'Horas que faltan', 'Nota']).font = { bold: true };
+  for (const row of report.rows) {
+    for (const day of row.days) {
+      detail.addRow([row.number, row.name, day.date, day.in ?? '', day.out ?? '', day.breakMinutes, hours(day.expectedMinutes), hours(day.workedMinutes), hours(day.missingMinutes), day.code ? codeNames[day.code] ?? day.code : '']);
+    }
+  }
+  detail.columns.forEach((column, index) => { column.width = index === 1 ? 30 : 14; });
+  detail.views = [{ state: 'frozen', ySplit: 1 }];
+  return Buffer.from(await book.xlsx.writeBuffer());
 }

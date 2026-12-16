@@ -51,6 +51,11 @@ public abstract class WebShellActivity extends Activity {
     private static final int PERMISSIONS = 61;
     private static final int CHOOSE_FILE = 62;
     private static final int VPN_REQUEST = 63;
+    private static final int SAVE_AS = 64;
+    /** Último archivo exportado: se puede compartir o copiar a una USB sin volver a pedirlo al servidor. */
+    private byte[] lastBytes;
+    private String lastName = "";
+    private String lastType = "";
     private static final String SERVER_KEY = "server";
     private static final String FINGERPRINT_KEY = "fingerprint";
 
@@ -539,6 +544,17 @@ public abstract class WebShellActivity extends Activity {
             else showNotice("Para conectarse a la empresa hace falta permitir la conexión VPN. Toca Reintentar y luego «Aceptar».", () -> connect(state));
             return;
         }
+        if (code == SAVE_AS) {
+            Uri target = result == RESULT_OK && data != null ? data.getData() : null;
+            if (target == null || lastBytes == null) return;
+            try (OutputStream out = getContentResolver().openOutputStream(target)) {
+                out.write(lastBytes);
+                Toast.makeText(this, "Archivo guardado donde elegiste.", Toast.LENGTH_LONG).show();
+            } catch (Exception failure) {
+                Toast.makeText(this, "No se pudo guardar ahí. Revisa que la USB esté conectada y tenga espacio.", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (code != CHOOSE_FILE || fileCallback == null) { super.onActivityResult(code, result, data); return; }
         fileCallback.onReceiveValue(result == RESULT_OK ? WebChromeClient.FileChooserParams.parseResult(result, data) : null);
         fileCallback = null;
@@ -581,11 +597,52 @@ public abstract class WebShellActivity extends Activity {
             runOnUiThread(() -> {
                 try {
                     write(fileName, type, bytes);
-                    Toast.makeText(WebShellActivity.this, "Guardado en Descargas: " + fileName, Toast.LENGTH_LONG).show();
+                    lastBytes = bytes; lastName = fileName; lastType = type;
+                    offerFile();
                 } catch (Exception failure) {
                     Toast.makeText(WebShellActivity.this, "No se pudo guardar el archivo.", Toast.LENGTH_LONG).show();
                 }
             });
+        }
+    }
+
+    /** Aviso tras exportar: ya quedó en Descargas y se puede mandar por WhatsApp/correo o copiar a una USB. */
+    private void offerFile() {
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Archivo listo")
+            .setMessage(lastName + "\n\nYa se guardó en la carpeta Descargas de este equipo.\n\n"
+                + "• Compartir: WhatsApp, correo, Drive, etc.\n"
+                + "• USB o carpeta: conecta antes la USB (con adaptador OTG si hace falta) y elígela en la lista.")
+            .setPositiveButton("Compartir", (dialog, which) -> shareFile())
+            .setNeutralButton("USB o carpeta", (dialog, which) -> saveAs())
+            .setNegativeButton("Cerrar", null)
+            .show();
+    }
+
+    private void shareFile() {
+        if (lastBytes == null) return;
+        try {
+            File copy = new File(ExportProvider.folder(this), lastName);
+            try (FileOutputStream out = new FileOutputStream(copy)) { out.write(lastBytes); }
+            Intent send = new Intent(Intent.ACTION_SEND)
+                .setType(lastType)
+                .putExtra(Intent.EXTRA_STREAM, ExportProvider.uriFor(this, lastName))
+                .putExtra(Intent.EXTRA_SUBJECT, lastName)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send, "Compartir " + lastName));
+        } catch (Exception failure) {
+            Toast.makeText(this, "No se pudo compartir el archivo.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void saveAs() {
+        if (lastBytes == null) return;
+        try {
+            Intent pick = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(lastType).putExtra(Intent.EXTRA_TITLE, lastName);
+            startActivityForResult(pick, SAVE_AS);
+        } catch (Exception failure) {
+            Toast.makeText(this, "Este equipo no tiene un selector de carpetas.", Toast.LENGTH_LONG).show();
         }
     }
 

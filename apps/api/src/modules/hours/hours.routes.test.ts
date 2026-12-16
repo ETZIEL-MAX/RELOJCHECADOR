@@ -196,3 +196,19 @@ it('el reporte de horas dice cuánto debía, cuánto trabajó y cuánto le falta
   expect((await ctx.app.inject({ method: 'GET', url: `/api/v1/hours/report?${query}`, headers: await ctx.as('ana@demo.test') })).statusCode).toBe(403);
   expect((await ctx.app.inject({ method: 'GET', url: `/api/v1/hours/report?${query}` })).statusCode).toBe(401);
 });
+
+it('el reporte de horas se descarga en Excel con resumen y detalle por día', async () => {
+  const ctx = await setup();
+  const query = `start=${range.start}&end=${range.end}`;
+  const res = await ctx.app.inject({ method: 'GET', url: `/api/v1/hours/report.xlsx?${query}`, headers: await ctx.as('rh@demo.test') });
+  expect(res.statusCode, res.body).toBe(200);
+  expect(res.headers['content-disposition']).toContain('horas_2026-12-14_2026-12-15.xlsx');
+  const ExcelJS = (await import('exceljs')).default;
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(res.rawPayload as never);
+  const summary = book.getWorksheet('Resumen')!;
+  const rows = summary.getRows(5, 2)!.map((row) => [row.getCell(2).value, row.getCell(3).value, row.getCell(4).value, row.getCell(5).value]);
+  expect(rows).toEqual([['Beto', 16, 0, 16], ['Ana', 16, 16, 0]]);
+  expect(book.getWorksheet('Detalle por día')!.rowCount).toBe(5);
+  expect((await ctx.app.inject({ method: 'GET', url: `/api/v1/hours/report.xlsx?${query}`, headers: await ctx.as('ana@demo.test') })).statusCode).toBe(403);
+});

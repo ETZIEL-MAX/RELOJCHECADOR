@@ -91,6 +91,10 @@ test('el reporte de horas muestra quién debe horas y abre la hoja para imprimir
   await expect(page.getByRole('group', { name: 'Resumen del periodo' })).toContainText('16 h 00 min');
   await expect(page.getByRole('list').filter({ hasText: 'Beto Faltista' }).first()).toContainText('16 h 00 min');
   await expect(page.getByText('1 empleado(s) no aparecen')).toBeVisible();
+  let excel = '';
+  await page.route('**/api/v1/hours/report.xlsx?**', (route) => { excel = route.request().url(); return route.fulfill({ body: 'archivo de prueba' }); });
+  await page.getByRole('button', { name: 'Descargar Excel' }).click();
+  await expect.poll(() => excel).toContain('/hours/report.xlsx?start=2026-12-16&end=2026-12-16');
   await page.getByRole('row').filter({ hasText: 'Ana Cumplida' }).getByRole('button', { name: 'Imprimir para firmar' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
   const sheet = page.locator('.print-sheet');

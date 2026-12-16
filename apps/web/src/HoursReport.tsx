@@ -40,6 +40,14 @@ export function HoursReport({ token, range }: { token: string; range: PeriodRang
   const data = useRows((signal) => api.hoursReport(token, range, signal));
   const [printing, setPrinting] = useState<string>();
   const [filter, setFilter] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
+  const download = async () => {
+    setSaving(true); setSaveError(undefined);
+    try { await api.downloadHoursReport(token, range); }
+    catch (error) { setSaveError(error instanceof Error ? error.message : 'No se pudo descargar el archivo'); }
+    finally { setSaving(false); }
+  };
 
   // Se imprime en cuanto la hoja pedida ya está en pantalla; al terminar se vuelve a la vista normal.
   useEffect(() => {
@@ -62,9 +70,12 @@ export function HoursReport({ token, range }: { token: string; range: PeriodRang
   return <div className="workspace">
     <section className="card workspace no-print">
       <div className="panel-title"><h2>Horas por empleado</h2>
-        <button className="btn primary" disabled={!report?.rows.length} onClick={() => setPrinting('ALL')}>Imprimir hojas para firmar (todos)</button></div>
+        <div className="actions">
+          <button className="btn" disabled={!report?.rows.length || saving} onClick={() => void download()}>{saving ? 'Preparando…' : 'Descargar Excel'}</button>
+          <button className="btn primary" disabled={!report?.rows.length} onClick={() => setPrinting('ALL')}>Imprimir hojas para firmar (todos)</button>
+        </div></div>
       <p className="muted">Compara lo que cada persona debía trabajar según su horario con lo que realmente checó en el periodo elegido. Cambia las fechas arriba para ver otra semana o quincena.</p>
-      <Feedback error={data.error} />
+      <Feedback error={data.error ?? saveError} />
       {!report && !data.error && <p role="status">Calculando horas…</p>}
       {report && totals && <>
         <div className="stats" role="group" aria-label="Resumen del periodo">

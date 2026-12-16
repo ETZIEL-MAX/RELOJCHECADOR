@@ -325,3 +325,4 @@ input, select, textarea { font-size: max(1rem, 16px); } /* menos de 16 px hace q
   .signatures span { display: block; border-top: 1px solid #000; margin-bottom: 4px; }
   .back-bar, .no-print { display: none !important; }
 }
+.panel-title .actions { display: flex; flex-wrap: wrap; gap: .5rem; }

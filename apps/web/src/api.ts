@@ -121,6 +121,8 @@ export const api = {
     request<{ published: number; unchanged: number; skipped: number }>('/hours/publish', json('POST', range, token)),
   hoursReport: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
     request<HoursReport>(`/hours/report?${query(range)}`, { token, signal, cache: 'no-store' }),
+  downloadHoursReport: (token: string, range: PeriodRangeQuery) =>
+    downloadFile(token, `/hours/report.xlsx?${query(range)}`, `horas_${range.start}_${range.end}.xlsx`),
   hoursStatements: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
     request<HoursStatusRow[]>(`/hours/statements?${query(range)}`, { token, signal, cache: 'no-store' }),
   companyRules: (token: string, signal?: AbortSignal) => request<RulesDto | null>('/rules', { token, signal, cache: 'no-store' }),
