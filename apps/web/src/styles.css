@@ -7,7 +7,7 @@
   --muted: #45594e;
   --accent: #0f5b46;
   --accent-dark: #0a3d2f;
-  --orange: #ff5a1f;
+  --orange: #34c98a;
   --accent-wash: #e1efe8;
   --danger: #902b23;
   font-family: 'Aptos', 'Segoe UI', sans-serif;
@@ -291,8 +291,8 @@ input, select, textarea { font-size: max(1rem, 16px); } /* menos de 16 px hace q
 .entry-page > .muted, .station > .muted { color: #cfe3da; }
 .btn.primary { background: var(--accent); border-color: var(--accent); }
 .btn.primary:not(:disabled):hover { background: var(--accent-dark); box-shadow: none; }
-.btn.primary.cta, .home-choices .btn.primary { background: var(--orange); border-color: var(--orange); color: #1a0b03; }
-.home-choices .btn.primary:not(:disabled):hover { background: #e84a10; }
+.btn.primary.cta, .home-choices .btn.primary { background: var(--orange); border-color: var(--orange); color: #05261b; }
+.home-choices .btn.primary:not(:disabled):hover { background: #27b078; }
 .bar { background: var(--accent-dark); color: #fff; padding: .8rem 1rem; border-radius: 14px; border-bottom: 0; }
 .bar .wordmark { color: #fff; }
 .bar .muted { color: #cfe3da; }

@@ -1,6 +1,6 @@
 :root {
   --paper: #f3eee3; --card: #fbf8f1; --ink: #15130f; --ink-2: #4a463c; --line: #d9d1be;
-  --orange: #ff5a1f; --orange-d: #d94410; --green: #0f5b46; --green-d: #0a3d2f; --sand: #e9e1cd;
+  --orange: #34c98a; --orange-d: #1f9d6a; --green: #0f5b46; --green-d: #0a3d2f; --sand: #e9e1cd;
   --display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
   --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
@@ -81,7 +81,7 @@ section { position: relative; padding: 96px 0 0; }
 .card.dark { background: var(--ink); color: var(--paper); }
 .card.dark p { color: #cfc8b6; }
 .card.orange { background: var(--orange); }
-.card.orange p { color: #3a1a0a; }
+.card.orange p { color: #073b2a; }
 .card .num { position: absolute; right: 18px; top: 14px; font-family: var(--mono); font-size: 12px; opacity: .5; }
 .card .ico { width: 46px; height: 46px; margin-bottom: 16px; }
 .card .ico * { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }

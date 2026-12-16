@@ -95,7 +95,7 @@ public final class Branding {
 
     // ---- Piezas de pantalla comunes (mismo estilo en las dos apps) ----
 
-    public static final int GREEN = 0xFF0F5B46, GREEN_DARK = 0xFF0A3D2F, ORANGE = 0xFFFF5A1F, INK = 0xFF15130F, TEXT = 0xFF2B3A33, RED = 0xFFB3261E;
+    public static final int GREEN = 0xFF0F5B46, GREEN_DARK = 0xFF0A3D2F, ORANGE = 0xFF34C98A, INK = 0xFF15130F, TEXT = 0xFF2B3A33, RED = 0xFFB3261E;
 
     private static GradientDrawable shape(Context context, int color, int radiusDp, int strokeColor) {
         GradientDrawable drawable = new GradientDrawable();
@@ -172,7 +172,7 @@ public final class Branding {
             number.setText(String.valueOf(i + 1));
             number.setTextSize(15);
             number.setTypeface(Typeface.DEFAULT_BOLD);
-            number.setTextColor(0xFFFFFFFF);
+            number.setTextColor(0xFF05261B);
             number.setGravity(Gravity.CENTER);
             number.setBackground(shape(context, ORANGE, 14, 0));
             row.addView(number, new LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)));
