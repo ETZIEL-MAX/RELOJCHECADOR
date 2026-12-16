@@ -37,6 +37,16 @@ export interface HoursStatusRow {
   status: 'PENDING' | 'AGREED'; publishedAt: string; agreedAt: string | null; agreedFaceScore: number | null;
 }
 
+export interface HoursReportDay {
+  date: string; code: string | null; expectedMinutes: number; in: string | null; out: string | null;
+  breakMinutes: number; workedMinutes: number; missingMinutes: number;
+}
+export interface HoursReportRow {
+  employeeId: string; number: string; name: string; expectedMinutes: number; workedMinutes: number; missingMinutes: number;
+  absences: number; lates: number; earlyLeaveMinutes: number; overtimeHours: number; days: HoursReportDay[];
+}
+export interface HoursReport { company: string; start: string; end: string; rows: HoursReportRow[]; skipped: number }
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -109,6 +119,8 @@ export const api = {
       { ...json('POST', { faceProof }, token), headers: { 'x-hours-token': hoursToken } }),
   hoursPublish: (token: string, range: PeriodRangeQuery) =>
     request<{ published: number; unchanged: number; skipped: number }>('/hours/publish', json('POST', range, token)),
+  hoursReport: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
+    request<HoursReport>(`/hours/report?${query(range)}`, { token, signal, cache: 'no-store' }),
   hoursStatements: (token: string, range: PeriodRangeQuery, signal?: AbortSignal) =>
     request<HoursStatusRow[]>(`/hours/statements?${query(range)}`, { token, signal, cache: 'no-store' }),
   companyRules: (token: string, signal?: AbortSignal) => request<RulesDto | null>('/rules', { token, signal, cache: 'no-store' }),

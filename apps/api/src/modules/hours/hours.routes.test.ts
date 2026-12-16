@@ -180,3 +180,19 @@ it('si RH vuelve a publicar con cifras distintas, la confirmación anterior se r
   expect(row.agreedAt).toBeNull();
   expect(await ctx.db.auditLog.count({ where: { action: 'hours.republished' } })).toBe(1);
 });
+
+it('el reporte de horas dice cuánto debía, cuánto trabajó y cuánto le falta a cada empleado, y solo lo ve RH', async () => {
+  const ctx = await setup();
+  const query = `start=${range.start}&end=${range.end}`;
+  const rh = await ctx.app.inject({ method: 'GET', url: `/api/v1/hours/report?${query}`, headers: await ctx.as('rh@demo.test') });
+  expect(rh.statusCode, rh.body).toBe(200);
+  const report = rh.json<{ company: string; rows: { name: string; expectedMinutes: number; workedMinutes: number; missingMinutes: number; days: { date: string; in: string | null }[] }[] }>();
+  expect(report.company).toBe('Empresa');
+  // Quien más horas debe va primero: Beto no checó nada (2 días de 8 h) y Ana cumplió.
+  expect(report.rows.map((row) => [row.name, row.expectedMinutes, row.workedMinutes, row.missingMinutes])).toEqual([
+    ['Beto', 960, 0, 960], ['Ana', 960, 960, 0],
+  ]);
+  expect(report.rows[1]?.days.map((day) => day.in)).toEqual(['09:00', '09:00']);
+  expect((await ctx.app.inject({ method: 'GET', url: `/api/v1/hours/report?${query}`, headers: await ctx.as('ana@demo.test') })).statusCode).toBe(403);
+  expect((await ctx.app.inject({ method: 'GET', url: `/api/v1/hours/report?${query}` })).statusCode).toBe(401);
+});

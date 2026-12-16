@@ -16,6 +16,7 @@ import { RulesEditor } from './Reglamento.js';
 import { HoursPublisher } from './Horas.js';
 import { CheckLinks } from './CheckLinks.js';
 import { Dashboard } from './Dashboard.js';
+import { HoursReport } from './HoursReport.js';
 import { spanRange } from './attendance-ui.js';
 import { FiscalClosePanel, FiscalTables } from './FiscalPayroll.js';
 import { FiscalOutputs } from './BankPayroll.js';
@@ -26,7 +27,7 @@ const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 const displayTime = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short' });
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const mainGroups = [
-  { title: 'Inicio', sections: ['Resumen', 'Checadas'] },
+  { title: 'Inicio', sections: ['Resumen', 'Checadas', 'Horas por empleado'] },
   { title: 'Calendario', sections: ['Calendario'] },
   { title: 'Nómina', sections: ['Incidencias', 'Prenómina', 'Confirmación de horas'] },
   { title: 'Agregar dispositivo', sections: ['Tablets', 'Enlaces para checar'] },
@@ -122,7 +123,7 @@ export function Panel() {
   }
 
   const key = `${user.id}:${revision}`;
-  const dateSection = section === 'Checadas' || section === 'Incidencias' || section === 'Prenómina' || section === 'Confirmación de horas';
+  const dateSection = section === 'Checadas' || section === 'Horas por empleado' || section === 'Incidencias' || section === 'Prenómina' || section === 'Confirmación de horas';
   const open = (next: Section) => {
     setShowSettings(false);
     setSection(next);
@@ -131,7 +132,7 @@ export function Panel() {
     <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => open(item)}>{sectionNames[item] ?? item}</button>
   );
   const group = mainGroups.find((item) => (item.sections as readonly Section[]).includes(section));
-  const groupSections = (group?.sections ?? []).filter((item) => hr || (item !== 'Prenómina' && item !== 'Confirmación de horas'));
+  const groupSections = (group?.sections ?? []).filter((item) => hr || (item !== 'Prenómina' && item !== 'Confirmación de horas' && item !== 'Horas por empleado'));
   const mainButton = ({ title, sections }: (typeof mainGroups)[number]) => (
     <button key={title} type="button" aria-current={group?.title === title ? 'page' : undefined} onClick={() => open(sections[0])}>{title}</button>
   );
@@ -195,6 +196,7 @@ export function Panel() {
       </details>}
       {section === 'Resumen' && <Dashboard token={token} openPunches={(date) => { quickRange({ start: date, end: date }); open('Checadas'); }} />}
       {section === 'Calendario' && <Calendar token={token} />}
+      {section === 'Horas por empleado' && hr && <HoursReport key={key} token={token} range={range} />}
       {section === 'Checadas' && <Punches key={key} token={token} range={range} />}
       {section === 'Incidencias' && <Incidents key={key} token={token} range={range} hr={Boolean(hr)} />}
       {section === 'Prenómina' && hr && <Payroll key={key} token={token} range={range} openIncidents={() => setSection('Incidencias')} />}

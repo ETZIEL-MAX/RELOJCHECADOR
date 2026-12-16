@@ -8,6 +8,8 @@ import { faceModel, stationPresencePolicy, verifyFace } from '../biometrics/face
 import type { Biometrics } from '../biometrics/face.routes.js';
 import { calculate, PayrollCalculationError } from '../payroll/attendance-calculation.js';
 import { dailyHours } from './daily-hours.js';
+import { employeeReportDays } from './hours-report.js';
+import { isoDay } from '../../period-range.js';
 
 const SESSION_MS = 15 * 60_000;
 const proofBody = z.object({ faceProof: FaceProofSchema });
@@ -119,6 +121,54 @@ export const hoursRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       published += 1;
     }
     return { published, unchanged, skipped: await db.employee.count({ where: { companyId, active: true } }) - result.generated.length };
+  });
+
+  // Reporte de horas por empleado: lo que debía trabajar, lo que trabajó y lo que le falta. Sirve también para imprimir y firmar.
+  app.get('/hours/report', { preHandler: hr, schema: { querystring: rangeSchema } }, async (req, reply) => {
+    const { companyId } = req.user;
+    const range = req.query;
+    let result: Awaited<ReturnType<typeof calculate>>;
+    try { result = await calculate(db, companyId, range, undefined, true); }
+    catch (error) {
+      if (error instanceof PayrollCalculationError) throw app.httpErrors.conflict(error.message);
+      throw error;
+    }
+    const [punches, employees, schedules, holidays] = await Promise.all([
+      db.punch.findMany({ where: { companyId, status: { in: ['OK', 'REVIEW'] }, ...punchTimes(range) }, select: { employeeId: true, type: true, at: true, offlineCapturedAt: true } }),
+      db.employee.findMany({ where: { companyId, active: true }, select: { id: true, scheduleId: true, hiredAt: true } }),
+      db.schedule.findMany({ where: { companyId }, include: { days: true } }),
+      db.holiday.findMany({ where: { companyId, date: { gte: new Date(`${range.start}T00:00:00Z`), lte: new Date(`${range.end}T00:00:00Z`) } } }),
+    ]);
+    const local = localClock(result.timezone);
+    const today = local(new Date()).date;
+    const perEmployee = new Map<string, { type: string; date: string; localTime: string }[]>();
+    for (const punch of punches) {
+      const when = local(punch.offlineCapturedAt ?? punch.at);
+      if (when.date < range.start || when.date > range.end) continue;
+      perEmployee.set(punch.employeeId, [...(perEmployee.get(punch.employeeId) ?? []), { type: punch.type, ...when }]);
+    }
+    const scheduleDays = new Map(schedules.map(({ id, days }) => [id, Object.fromEntries(days.map((day) => [day.weekday, day]))]));
+    const meta = new Map(employees.map((employee) => [employee.id, employee]));
+    const holidaySet = new Set(holidays.map(({ date }) => isoDay(date)));
+    const rows = result.generated.map(({ line }) => {
+      const info = meta.get(line.employeeId);
+      const days = employeeReportDays({
+        dates: result.preview.dates, from: info?.hiredAt ? isoDay(info.hiredAt) : range.start, today,
+        scheduleByWeekday: (info?.scheduleId ? scheduleDays.get(info.scheduleId) : undefined) ?? {},
+        holidays: holidaySet, punches: perEmployee.get(line.employeeId) ?? [], codes: line.dayCodes,
+      });
+      const sum = (pick: (day: (typeof days)[number]) => number) => days.reduce((total, day) => total + pick(day), 0);
+      return {
+        employeeId: line.employeeId, number: line.employeeNumber, name: line.employeeName,
+        expectedMinutes: sum((day) => day.expectedMinutes), workedMinutes: sum((day) => day.workedMinutes), missingMinutes: sum((day) => day.missingMinutes),
+        absences: line.effectiveAbsences, lates: line.lates, earlyLeaveMinutes: line.earlyLeaveMinutes,
+        overtimeHours: Math.round((line.overtimeDoubleHours + line.overtimeTripleHours) * 100) / 100, days,
+      };
+    }).sort((a, b) => b.missingMinutes - a.missingMinutes || a.name.localeCompare(b.name, 'es'));
+    return reply.header('Cache-Control', 'no-store').send({
+      company: result.companyName, start: range.start, end: range.end, rows,
+      skipped: employees.length - rows.length,
+    });
   });
 
   app.get('/hours/statements', { preHandler: hr, schema: { querystring: rangeSchema } }, async (req) => {

@@ -112,7 +112,7 @@ section { position: relative; padding: 96px 0 0; }
 .queue-title { display: flex; justify-content: space-between; color: #9a927e; margin-bottom: 12px; }
 .q-item { display: flex; justify-content: space-between; align-items: center; padding: 11px 12px; border-radius: 10px; background: #2b271f; margin-bottom: 8px; }
 .q-item b { font-weight: 600; }
-.q-item .st { color: #ffb48f; }
+.q-item .st { color: #9ee6c3; }
 .q-item.ok .st { color: #7fe0b5; }
 .q-item.ok { animation: flash 1s; }
 @keyframes flash { from { background: #1f5a44; } to { background: #2b271f; } }

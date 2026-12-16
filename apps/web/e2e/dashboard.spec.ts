@@ -75,3 +75,28 @@ test('el calendario muestra semana, quincena y mes, con el detalle del día', as
   await expect(calendar.getByRole('button', { name: /16 de diciembre/ })).toContainText('Retardo');
   expect(await fits(page)).toBe(true);
 });
+
+test('el reporte de horas muestra quién debe horas y abre la hoja para imprimir y firmar', async ({ page }) => {
+  await openPanel(page);
+  const days = (worked: number) => ['2026-12-14', '2026-12-15'].map((date) => ({ date, code: worked ? 'A' : 'F', expectedMinutes: 480,
+    in: worked ? '09:00' : null, out: worked ? '18:00' : null, breakMinutes: worked ? 60 : 0, workedMinutes: worked, missingMinutes: 480 - worked }));
+  await page.route('**/api/v1/hours/report?**', (route) => route.fulfill({ json: { company: 'Empresa de prueba', start: '2026-12-14', end: '2026-12-15', skipped: 1, rows: [
+    { employeeId: 'b', number: '2', name: 'Beto Faltista', expectedMinutes: 960, workedMinutes: 0, missingMinutes: 960, absences: 2, lates: 0, earlyLeaveMinutes: 0, overtimeHours: 0, days: days(0) },
+    { employeeId: 'a', number: '1', name: 'Ana Cumplida', expectedMinutes: 960, workedMinutes: 960, missingMinutes: 0, absences: 0, lates: 0, earlyLeaveMinutes: 0, overtimeHours: 0, days: days(480) },
+  ] } }));
+  await page.evaluate(() => { (window as unknown as { printed: number }).printed = 0; window.print = () => { (window as unknown as { printed: number }).printed += 1; }; });
+  await page.getByRole('button', { name: 'Inicio', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Inicio' }).getByRole('button', { name: 'Horas por empleado' }).click();
+  await expect(page.getByRole('heading', { name: 'Horas por empleado' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Resumen del periodo' })).toContainText('16 h 00 min');
+  await expect(page.getByRole('list').filter({ hasText: 'Beto Faltista' }).first()).toContainText('16 h 00 min');
+  await expect(page.getByText('1 empleado(s) no aparecen')).toBeVisible();
+  await page.getByRole('row').filter({ hasText: 'Ana Cumplida' }).getByRole('button', { name: 'Imprimir para firmar' }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+  const sheet = page.locator('.print-sheet');
+  await expect(sheet).toHaveCount(1);
+  await expect(sheet).toContainText('Empresa de prueba');
+  await expect(sheet).toContainText('Ana Cumplida');
+  await expect(sheet).toContainText('Firma del empleado');
+  expect(await fits(page)).toBe(true);
+});
