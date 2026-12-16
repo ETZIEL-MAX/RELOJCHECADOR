@@ -13,7 +13,8 @@ import type { AuthService } from './auth.service.js';
 import { generateDeviceToken } from './device-token.js';
 import { hashPassword } from './password.js';
 
-const SESSION_DAYS = 90;
+/** Sesión del teléfono de un empleado: no vence (10 años). Se corta solo si RH revoca la clave o da de baja al empleado. */
+const SESSION_DAYS = 3650;
 const params = z.object({ id: z.uuid() });
 
 export interface AccessRoutesOptions {
