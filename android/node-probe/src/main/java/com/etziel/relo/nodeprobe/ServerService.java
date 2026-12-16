@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.net.wifi.WifiManager;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import com.etziel.relo.webshell.DirectoryApi;
@@ -231,12 +232,19 @@ public final class ServerService extends Service {
             {"PENDING_ADMIN_FILE", new File(getFilesDir(), PENDING_ADMIN_FILE).getAbsolutePath()},
             {"RH_READY_FILE", new File(getFilesDir(), RH_READY_FILE).getAbsolutePath()},
             {"TMPDIR", getCacheDir().getAbsolutePath()}, {"HOME", getFilesDir().getAbsolutePath()},
-            {"DIRECTORY_COMPANY", company.empresa}, {"DIRECTORY_URL", directory.url()},
+            {"PUBLIC_URL", publicUrl(company.empresa)}, {"DIRECTORY_COMPANY", company.empresa}, {"DIRECTORY_URL", directory.url()},
             {"DIRECTORY_FINGERPRINT", directory.fingerprint()}, {"DIRECTORY_TOKEN", company.deviceToken},
             {"WEB_DIR", new File(app, "web").getAbsolutePath()}, {"ALLOW_SAME_HOST_ORIGIN", "true"},
             {"RELO_LOG", new File(getFilesDir(), "server.log").getAbsolutePath()},
         };
         for (String[] pair : environment) Os.setenv(pair[0], pair[1], true);
+    }
+
+    /** https://<empresa>.<dominio del portal>: así los enlaces para empleados usan un nombre y no la IP de la tablet. */
+    private String publicUrl(String empresa) {
+        String portal = getString(getResources().getIdentifier("relo_portal_url", "string", getPackageName()));
+        String host = Uri.parse(portal).getHost();
+        return host == null || host.isEmpty() ? "" : "https://" + empresa + "." + host;
     }
 
     private static String secret(SharedPreferences preferences, String name, int bytes) throws IOException {

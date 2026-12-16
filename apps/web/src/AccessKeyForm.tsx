@@ -32,6 +32,8 @@ export function AccessKeyForm({ token, target, name, close }: Props) {
   const current = keys.value?.find((key) => key.kind === target.kind &&
     (target.kind === 'EMPLOYEE' ? key.employeeId === target.employeeId : key.branchId === target.branchId));
   const employee = target.kind === 'EMPLOYEE';
+  // El enlace lleva el dominio de la empresa, no la dirección numérica de la tablet.
+  const origin = info.value?.publicUrl ?? window.location.origin;
   return <div className="inline-form stack">
     <h3>{employee ? `Clave del teléfono de ${name}` : `Clave de la tablet de ${name}`}</h3>
     <Feedback error={action.error || keys.error} />
@@ -40,9 +42,9 @@ export function AccessKeyForm({ token, target, name, close }: Props) {
       <p>Entrega esta clave {employee ? 'al empleado' : 'a quien instala la tablet'} en privado. Solo se muestra ahora.</p>
       <label>Empresa<input value={info.value?.empresa ?? ''} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
       <label>Clave<input className="access-key" value={issued.key} readOnly autoComplete="off" onFocus={(event) => event.currentTarget.select()} /></label>
-      {employee && <label>Enlace de un solo uso (iPhone o cualquier navegador)<input value={accessLink(window.location.origin, issued.key)} readOnly autoComplete="off" onFocus={(event) => event.currentTarget.select()} /></label>}
+      {employee && <label>Enlace de un solo uso (iPhone o cualquier navegador)<input value={accessLink(origin, issued.key)} readOnly autoComplete="off" onFocus={(event) => event.currentTarget.select()} /></label>}
       {employee && <div className="toolbar">
-        <button className="btn" onClick={() => void navigator.clipboard?.writeText(accessLink(window.location.origin, issued.key)).then(() => setCopied(true), () => setCopied(false))}>{copied ? 'Enlace copiado' : 'Copiar enlace'}</button>
+        <button className="btn" onClick={() => void navigator.clipboard?.writeText(accessLink(origin, issued.key)).then(() => setCopied(true), () => setCopied(false))}>{copied ? 'Enlace copiado' : 'Copiar enlace'}</button>
       </div>}
       {employee && issued.pin && <label>PIN de 6 dígitos (dáselo aparte, por llamada o en persona)<input className="access-key" value={issued.pin} readOnly autoComplete="off" inputMode="numeric" onFocus={(event) => event.currentTarget.select()} /></label>}
       {employee && <p className="muted">Sin instalar nada: el empleado abre el enlace en su teléfono, permite la cámara y la ubicación, y lo agrega a su pantalla de inicio. {expiryText(issued.expiresAt)} En cuanto un teléfono lo abre queda guardado ahí y el enlace ya no sirve en otro equipo.</p>}

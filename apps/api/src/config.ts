@@ -16,6 +16,8 @@ const ConfigSchema = z.object({
   MFA_KEY: z.base64url().length(43).optional(),
   /** Nombre de esta empresa en el directorio del VPS. */
   DIRECTORY_COMPANY: z.string().default('local'),
+  /** Dirección pública de esta empresa (https://<empresa>.reloj.bitcomes.com): la que llevan los enlaces para empleados. */
+  PUBLIC_URL: z.preprocess((value) => value === '' ? undefined : value, z.url().optional()),
   DIRECTORY_URL: z.url().optional(),
   DIRECTORY_FINGERPRINT: z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
   DIRECTORY_TOKEN: z.string().min(16).optional(),

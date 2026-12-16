@@ -116,7 +116,7 @@ export async function buildApp({ config, users, db, readiness, biometrics, https
     await app.register(mobileAccountRoutes, { prefix: '/api/v1', db });
     await app.register(accessRoutes, {
       prefix: '/api/v1', db, service: new AuthService(users), production, allowedOrigins,
-      company: config.DIRECTORY_COMPANY, directory,
+      company: config.DIRECTORY_COMPANY, publicUrl: config.PUBLIC_URL, directory,
     });
   }
 

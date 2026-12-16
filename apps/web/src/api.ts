@@ -213,7 +213,7 @@ export const api = {
   updateBranch: (token: string, id: string, input: UpdateBranchInput) =>
     request<BranchDto>(`/branches/${encodeURIComponent(id)}`, json('PATCH', input, token)),
   employees: (token: string, signal?: AbortSignal) => request<EmployeeDto[]>('/employees', { token, signal }),
-  accessInfo: (token: string, signal?: AbortSignal) => request<{ empresa: string }>('/access-info', { token, signal }),
+  accessInfo: (token: string, signal?: AbortSignal) => request<{ empresa: string; publicUrl: string | null }>('/access-info', { token, signal }),
   accessKeys: (token: string, signal?: AbortSignal) => request<AccessKey[]>('/access-keys', { token, signal }),
   issueAccessKey: (token: string, target: { kind: 'EMPLOYEE'; employeeId: string; withPin?: boolean } | { kind: 'BRANCH'; branchId: string }) =>
     request<IssuedAccessKey>('/access-keys', json('POST', target, token)),

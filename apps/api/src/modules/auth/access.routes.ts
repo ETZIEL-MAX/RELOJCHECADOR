@@ -23,6 +23,7 @@ export interface AccessRoutesOptions {
   allowedOrigins: OriginPolicy;
   /** Nombre de la empresa en el directorio del VPS (entra en la huella de cada clave). */
   company: string;
+  publicUrl?: string | undefined;
   directory?: DirectoryClient | undefined;
 }
 
@@ -40,7 +41,7 @@ export async function currentDirectoryKeys(db: PrismaClient, company: string): P
   }));
 }
 
-export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (app, { db, service, production, allowedOrigins, company, directory }) => {
+export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (app, { db, service, production, allowedOrigins, company, publicUrl, directory }) => {
   const hr = [app.authenticate, app.requireRole('HR')];
   const { name: cookieName, options: cookieOptions } = sessionCookie(production);
 
@@ -63,7 +64,7 @@ export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (a
   }
 
   // Con esto RH sabe qué empresa debe escribir el empleado junto con su clave.
-  app.get('/access-info', { preHandler: hr, schema: { response: { 200: z.object({ empresa: z.string() }) } } }, async () => ({ empresa: company }));
+  app.get('/access-info', { preHandler: hr, schema: { response: { 200: z.object({ empresa: z.string(), publicUrl: z.string().nullable() }) } } }, async () => ({ empresa: company, publicUrl: publicUrl?.replace(/\/$/, '') ?? null }));
 
   app.get('/access-keys', { preHandler: hr, schema: { response: { 200: z.array(AccessKeySchema) } } }, async (req, reply) => {
     const rows = await db.accessKey.findMany({ where: { companyId: req.user.companyId, revokedAt: null }, orderBy: { label: 'asc' } });

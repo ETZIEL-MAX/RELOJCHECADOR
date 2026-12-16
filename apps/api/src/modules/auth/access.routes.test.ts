@@ -61,7 +61,7 @@ describe('claves de acceso de empleados y sucursales', () => {
   });
 
   it('RH ve el nombre de la empresa que debe escribir el empleado', async () => {
-    expect((await app.inject({ url: '/api/v1/access-info', headers: hr })).json()).toEqual({ empresa: 'test' });
+    expect((await app.inject({ url: '/api/v1/access-info', headers: hr })).json()).toEqual({ empresa: 'test', publicUrl: null });
   });
 
   it('RH genera la clave de un empleado, se muestra una sola vez y se publica en el directorio', async () => {
