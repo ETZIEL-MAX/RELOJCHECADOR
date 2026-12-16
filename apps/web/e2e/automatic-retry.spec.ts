@@ -19,8 +19,9 @@ test('reintenta la misma checada automática cuando se pierde la respuesta', asy
     return route.fulfill({ status: 200, json: { id: crypto.randomUUID(), type: 'IN', status: 'OK',
       at: new Date().toISOString(), employeeName: 'Ana', reason: null } });
   });
+  // Solo checa un equipo ya vinculado por RH: se simula con su código guardado.
+  await context.addInitScript(() => localStorage.setItem('relochecador.device', 'a'.repeat(43)));
   await page.goto('/checar');
-  await page.getByRole('button', { name: 'Usar mi teléfono' }).click();
   await page.getByRole('button', { name: 'Abrir cámara' }).click();
   await expect(page.getByText('Checada registrada')).toBeVisible({ timeout: 25_000 });
   expect(attempts).toHaveLength(2);

@@ -21,6 +21,14 @@ Las posiciones siguientes son **desde 1** y corresponden al ejemplo del manual, 
 
 El ejercicio indica dejar los demás datos como estén en el CFG. Por eso, la tabla no basta para deducir con seguridad todos los separadores, marcadores, codificación concreta, formatos de fecha y decimales ni las descripciones de incidencia de una instalación distinta. El ejemplo del manual usa datos de un ejercicio antiguo y debe contrastarse con la versión real.
 
+## Ya integrado en el panel
+
+En **Configuración → Exportación → CONTPAQi: importar y exportar** (solo RH):
+
+- **Importar empleados:** se sube el Excel (.xlsx) o CSV de empleados exportado de CONTPAQi. Se detectan las columnas por su encabezado («Código» o «Clave», «Nombre» o nombre + apellidos, «Sueldo diario» opcional), se muestra una vista previa y solo se crean los empleados que no existen (a los existentes no se les cambia nada). Máximo 500 por archivo.
+- **Exportar el TXT de Interfaz → Reloj checador:** de un periodo ya cerrado, con los datos de la instalación capturados en el panel (ejercicio, tipo y número de periodo, formato de fecha y decimales, marcadores y nombre de cada tipo de incidencia). Se guardan en el navegador. Endpoint: `POST /payroll/periods/:id/contpaqi-reloj.txt`.
+- El formato sigue el ejemplo del manual y **sigue sin validarse contra una instalación real**: probar siempre en una empresa de prueba de CONTPAQi.
+
 ## Avance implementado
 
 `buildContpaqiClockDraft` en `apps/api/src/modules/reports/contpaqi-clock-draft.ts` construye **un borrador técnico**, sin integrarlo al cierre ni al panel. Coloca los campos documentados, no recorta datos que no caben y rechaza caracteres fuera de ASCII. Exige que el llamador indique los marcadores y los textos de fecha y cantidad: no decide por su cuenta las claves o importes de nómina. La implementación considera 17 y 122 caracteres **sin contar CRLF**, una interpretación que debe confirmarse con el CFG y una importación real. Las pruebas automáticas comprueban posiciones, longitudes y validaciones, pero no ejecutan CONTPAQi.

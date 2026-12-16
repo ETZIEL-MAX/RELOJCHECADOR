@@ -1,12 +1,14 @@
 :root {
   color-scheme: light;
-  --bg: #f3f4ec;
+  --bg: #f4f3ec;
   --card: #fffef8;
   --line: #c8d0c3;
   --text: #132c21;
   --muted: #45594e;
-  --accent: #176041;
-  --accent-wash: #e5efde;
+  --accent: #0f5b46;
+  --accent-dark: #0a3d2f;
+  --orange: #ff5a1f;
+  --accent-wash: #e1efe8;
   --danger: #902b23;
   font-family: 'Aptos', 'Segoe UI', sans-serif;
   background: var(--bg);
@@ -278,3 +280,25 @@ input, select, textarea { font-size: max(1rem, 16px); } /* menos de 16 px hace q
 .back-button { min-height: 48px; padding-inline: 1.1rem; font-size: 1.05rem; font-weight: 700; justify-self: start; width: fit-content; }
 .panel-page > .back-button { margin-bottom: .6rem; }
 .home-choices { gap: 1.1rem; } .home-choices p { font-size: .95rem; margin-top: -.35rem; }
+
+/* Tema del Checador: mismo verde, naranja y fondo oscuro que la app del teléfono */
+.entry-page, .station {
+  background: radial-gradient(120% 70% at 12% 100%, #6b3a1c55 0, transparent 60%), radial-gradient(90% 60% at 90% 0, #1f6f6a66 0, transparent 60%), linear-gradient(160deg, #0b1f1c, #102f2a 55%, #0d2420);
+  background-attachment: fixed;
+}
+.entry-page .card, .station .card { border: 0; box-shadow: 0 18px 50px #0008; }
+.entry-page .wordmark, .station .wordmark { color: var(--accent-dark); }
+.entry-page > .muted, .station > .muted { color: #cfe3da; }
+.btn.primary { background: var(--accent); border-color: var(--accent); }
+.btn.primary:not(:disabled):hover { background: var(--accent-dark); box-shadow: none; }
+.btn.primary.cta, .home-choices .btn.primary { background: var(--orange); border-color: var(--orange); color: #1a0b03; }
+.home-choices .btn.primary:not(:disabled):hover { background: #e84a10; }
+.bar { background: var(--accent-dark); color: #fff; padding: .8rem 1rem; border-radius: 14px; border-bottom: 0; }
+.bar .wordmark { color: #fff; }
+.bar .muted { color: #cfe3da; }
+.bar .btn { background: #ffffff1c; color: #fff; border-color: #ffffff40; }
+.bar .btn:not(:disabled):hover { background: #ffffff2e; box-shadow: none; }
+.panel-nav button[aria-current="page"] { background: var(--accent); }
+.back-button { background: transparent; }
+.entry-page .back-bar .btn, .station .back-bar .btn { background: #ffffff1c; color: #fff; border-color: #ffffff40; }
+.card h1::after { content: ""; display: block; width: 2.6rem; height: 4px; margin-top: .5rem; border-radius: 4px; background: var(--orange); }

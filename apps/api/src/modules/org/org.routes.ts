@@ -4,12 +4,14 @@ import {
   CompanyProfileSchema, UpdateCompanyProfileSchema,
   EmployeeSchema, CreateEmployeeSchema, UpdateEmployeeSchema,
   CompanySettingsSchema, OptionalModulesSchema, UpdateCompanySettingsSchema,
+  EmployeeImportRequestSchema, EmployeeImportResultSchema, type EmployeeImportResult,
 } from '@relochecador/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { PrismaClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { employeeBranchIds } from './employee-branches.js';
+import { parseEmployeeFile } from './employee-import.js';
 
 const idParams = z.object({ id: z.uuid() });
 const employeeReferences = {
@@ -275,6 +277,52 @@ export const orgRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app
       }
       throw error;
     }
+  });
+
+  // Importa empleados desde el Excel o CSV de CONTPAQi Nóminas. Solo crea a los que faltan; nunca cambia a los existentes.
+  app.post('/employees/import', {
+    preHandler: write,
+    bodyLimit: 2_000_000,
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    schema: { body: EmployeeImportRequestSchema.extend({ branchId: z.uuid() }), response: { 200: EmployeeImportResultSchema } },
+  }, async (req) => {
+    const { companyId } = req.user;
+    const { branchId, defaultSalary, apply } = req.body;
+    let parsed;
+    try { parsed = await parseEmployeeFile(req.body.fileName, Buffer.from(req.body.file, 'base64')); }
+    catch (error) { throw app.httpErrors.badRequest(error instanceof Error ? error.message : 'No se pudo leer el archivo'); }
+    const result = await db.$transaction(async (tx): Promise<EmployeeImportResult> => {
+      if (!await referencesExist(tx, companyId, { branchId })) throw app.httpErrors.badRequest('La sucursal no es válida');
+      const existing = new Set((await tx.employee.findMany({ where: { companyId }, select: { number: true } })).map((row) => row.number));
+      const seen = new Set<string>();
+      const rows: EmployeeImportResult['rows'] = [];
+      let created = 0;
+      for (const item of parsed) {
+        const salary = item.dailySalary ?? defaultSalary ?? null;
+        const base = { line: item.line, number: item.number, name: item.name, dailySalary: salary };
+        let problem: string | null = null;
+        if (!item.number || item.number.length > 30) problem = 'Falta la clave del empleado (o tiene más de 30 caracteres)';
+        else if (!item.name || item.name.length > 120) problem = 'Falta el nombre (o tiene más de 120 caracteres)';
+        else if (seen.has(item.number)) problem = 'La clave se repite en el archivo';
+        else if (salary === null) problem = 'Falta el sueldo diario: agrégalo en el archivo o escribe uno general';
+        seen.add(item.number);
+        if (problem) { rows.push({ ...base, status: 'ERROR', message: problem }); continue; }
+        if (existing.has(item.number)) { rows.push({ ...base, status: 'EXISTS', message: 'Ya existe; no se modifica' }); continue; }
+        if (apply) {
+          const row = await tx.employee.create({ data: { companyId, branchId, number: item.number, name: item.name, dailySalary: salary! } });
+          await tx.outboxEvent.create({ data: { companyId, type: 'employee.created', payload: { employeeId: row.id } } });
+          created++;
+        }
+        rows.push({ ...base, status: 'NEW', message: null });
+      }
+      if (apply) {
+        await tx.auditLog.create({
+          data: { companyId, actorId: req.user.sub, ip: req.ip, action: 'employees.imported', entity: 'Employee', entityId: branchId, data: { created, file: req.body.fileName } },
+        });
+      }
+      return { applied: apply, created, rows };
+    });
+    return result;
   });
 
   app.patch('/employees/:id', {

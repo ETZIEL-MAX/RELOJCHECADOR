@@ -279,6 +279,23 @@ describe('Flujo integral: org → schedules → devices → punches → incident
     expect(rows.latesPerAbsence).toBe(3);
     expect(outboxEvents.some(({ type }) => type === 'payroll.closed')).toBe(true);
 
+    // Archivo de texto para CONTPAQi (Interfaz → Reloj checador).
+    const txtUrl = `/api/v1/payroll/periods/${id}/contpaqi-reloj.txt`;
+    const described = (description: string) => ({ description, value: 'quantity' as const });
+    const txtSettings = { employeePrefix: 'E', movementPrefix: 'M', year: '2026', periodType: 'Semanal', periodNumber: '49',
+      dateFormat: 'DD/MM/YYYY', decimalSeparator: '.', decimals: 2,
+      concepts: { ABSENCE: described('Faltas'), LATE_CONVERSION: described('Faltas'), SEVENTH_DAY: described('Septimo dia'),
+        EARLY_LEAVE: described('Salida anticipada'), OVERTIME_DOUBLE: described('Horas extra dobles'),
+        OVERTIME_TRIPLE: described('Horas extra triples'), HOLIDAY: described('Festivo trabajado') } };
+    expect((await app.inject({ method: 'POST', url: txtUrl, headers: other, payload: txtSettings })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: txtUrl, headers, payload: { ...txtSettings, year: '26' } })).statusCode).toBe(400);
+    const txt = await app.inject({ method: 'POST', url: txtUrl, headers, payload: txtSettings });
+    expect(txt.statusCode, txt.body).toBe(200);
+    expect(txt.headers['content-disposition']).toContain('contpaqi_reloj_2026-11-30_2026-12-06.txt');
+    const txtLines = txt.body.split('\r\n').filter(Boolean);
+    expect(txtLines.length).toBeGreaterThan(1);
+    expect(txtLines.every((line) => line.length === 17 || line.length === 122)).toBe(true);
+
     const reopen = await app.inject({
       method: 'POST', url: `/api/v1/payroll/periods/${id}/reopen`, headers, payload: { reason: 'Corregir una falta' },
     });
@@ -424,6 +441,33 @@ describe('Flujo integral: org → schedules → devices → punches → incident
     });
     expect(savedSettings.statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: settingsUrl, headers: auth })).json().defaultPayFrequency).toBe('BIWEEKLY');
+  });
+
+  it('importa empleados desde el CSV de CONTPAQi: vista previa, creación, existentes y errores', async () => {
+    const auth = { authorization: `Bearer ${await tokenFor('rh@demo.mx')}` };
+    const branch = (await app.inject({ method: 'POST', url: '/api/v1/branches', headers: auth,
+      payload: { name: 'Sucursal Importación', lat: 19.4, lng: -99.1, radiusMeters: 100, maxAccuracyMeters: 80 } })).json();
+    const csv = 'Código;Nombre;Sueldo diario\nIMP1;Ana Ruiz;500\nIMP2;Beto Díaz;\nIMP1;Repetida;300\n;Sin clave;100\n';
+    const send = (apply: boolean, extra: object = {}, name = 'lista.csv') => app.inject({ method: 'POST', url: '/api/v1/employees/import', headers: auth,
+      payload: { fileName: name, file: Buffer.from(csv, 'utf8').toString('base64'), branchId: branch.id, apply, ...extra } });
+    const preview = await send(false);
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json()).toMatchObject({ applied: false, created: 0 });
+    expect(preview.json().rows.map((row: { number: string; status: string }) => `${row.number}:${row.status}`)).toEqual(['IMP1:NEW', 'IMP2:ERROR', 'IMP1:ERROR', ':ERROR']);
+    const before = (await app.inject({ method: 'GET', url: '/api/v1/employees', headers: auth })).json().length;
+    const applied = await send(true, { defaultSalary: 400 });
+    expect(applied.json()).toMatchObject({ applied: true, created: 2 });
+    const after = (await app.inject({ method: 'GET', url: '/api/v1/employees', headers: auth })).json();
+    expect(after.length).toBe(before + 2);
+    expect(after.find((row: { number: string }) => row.number === 'IMP2')).toMatchObject({ name: 'Beto Díaz', dailySalary: 400 });
+    const again = await send(true, { defaultSalary: 400 });
+    expect(again.json().rows.filter((row: { status: string }) => row.status === 'EXISTS')).toHaveLength(2);
+    expect(again.json().created).toBe(0);
+    expect((await send(false, {}, 'lista.pdf')).statusCode).toBe(400);
+    const foreign = { authorization: `Bearer ${await tokenFor('otra@demo.mx')}` };
+    const stolen = await app.inject({ method: 'POST', url: '/api/v1/employees/import', headers: foreign,
+      payload: { fileName: 'a.csv', file: Buffer.from(csv).toString('base64'), branchId: branch.id, apply: true } });
+    expect(stolen.statusCode).toBe(400);
   });
 
   it('valida checada 1:1 de empleado y checada en modo tablet con geocerca y antiduplicados', async () => {

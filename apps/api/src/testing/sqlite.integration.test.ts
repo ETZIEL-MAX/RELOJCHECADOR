@@ -227,7 +227,10 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       expect(review.statusCode).toBe(409);
       await db.punch.deleteMany({ where: { id: { in: [localA.json<{ punch: { id: string } }>().punch.id, noLocation.json<{ punch: { id: string } }>().punch.id, outsideLocal.json<{ punch: { id: string } }>().punch.id] } } });
 
-      const mobileHeaders = { 'x-mobile-station': '1' };
+      // El modo anónimo «x-mobile-station» ya no existe: se prueba con el equipo vinculado.
+      const mobileHeaders = headers;
+      const anonymousPhone = await station.inject({ method: 'POST', url: '/api/v1/punches/challenge', headers: { 'x-mobile-station': '1' }, payload: {} });
+      expect(anonymousPhone.statusCode).toBe(401);
       const mobileChallenge = async () => {
         const response = await station.inject({ method: 'POST', url: '/api/v1/punches/challenge', headers: mobileHeaders, payload: {} });
         expect(response.statusCode, response.body).toBe(200);
@@ -273,7 +276,6 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       expect(autoRetry.statusCode, autoRetry.body).toBe(200);
       expect(autoRetry.json().id).toBe(autoResult.json().id);
       expect((await auto({ ...autoPayload, attemptId, lat: 20 })).statusCode).toBe(409);
-      expect((await auto({ ...autoPayload, attemptId }, headers)).statusCode).toBe(409);
       expect((await auto(autoPayload)).statusCode).toBe(409);
       const beforeHundred = await db.punch.count({ where: { companyId: company.id, employeeId: stationEmployee.id, status: 'OK' } });
       const historical = Array.from({ length: 99 - beforeHundred }, () => ({ companyId: company.id, employeeId: stationEmployee.id,

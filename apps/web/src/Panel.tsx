@@ -29,9 +29,11 @@ const mainGroups = [
   { title: 'Inicio', sections: ['Resumen', 'Checadas'] },
   { title: 'Calendario', sections: ['Calendario'] },
   { title: 'Nómina', sections: ['Incidencias', 'Prenómina', 'Confirmación de horas'] },
+  { title: 'Agregar dispositivo', sections: ['Tablets', 'Enlaces para checar'] },
 ] as const;
+const sectionNames: Partial<Record<string, string>> = { Tablets: 'Tablet de sucursal', 'Enlaces para checar': 'Teléfono de un empleado' };
 const settingsGroups = [
-  { title: 'Empresa y lugares de trabajo', sections: ['Empresa', 'Sucursales', 'Horarios', 'Reglamento', 'Tablets', 'Enlaces para checar'] },
+  { title: 'Empresa y lugares de trabajo', sections: ['Empresa', 'Sucursales', 'Horarios', 'Reglamento'] },
   { title: 'Ajustes de nómina', sections: ['Reglas', 'Exportación', 'Tablas fiscales'] },
 ] as const;
 type Section = 'Empleados' | (typeof mainGroups)[number]['sections'][number] | (typeof settingsGroups)[number]['sections'][number];
@@ -126,7 +128,7 @@ export function Panel() {
     setSection(next);
   };
   const sectionButton = (item: Section) => (
-    <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => open(item)}>{item}</button>
+    <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => open(item)}>{sectionNames[item] ?? item}</button>
   );
   const group = mainGroups.find((item) => (item.sections as readonly Section[]).includes(section));
   const groupSections = (group?.sections ?? []).filter((item) => hr || (item !== 'Prenómina' && item !== 'Confirmación de horas'));
@@ -152,11 +154,18 @@ export function Panel() {
       <nav className="panel-nav" aria-label="Secciones del panel">
         {mainButton(mainGroups[0])}
         {mainButton(mainGroups[1])}
+        {hr && mainButton(mainGroups[3])}
         {hr && sectionButton('Empleados')}
         {mainButton(mainGroups[2])}
         {hr && <button className="settings-toggle" type="button" aria-expanded={showSettings} aria-controls="panel-settings"
           onClick={() => setShowSettings((value) => !value)}>Configuración</button>}
       </nav>
+      {hr && group?.title === 'Agregar dispositivo' && <section className="card stack add-device" aria-label="Cómo agregar un dispositivo">
+        <h2>¿Qué dispositivo quieres agregar?</h2>
+        <p><b>Tablet de sucursal:</b> una tablet fija en la entrada. Registras la tablet, copias su código y lo pegas una sola vez en esa tablet.</p>
+        <p><b>Teléfono de un empleado:</b> generas un enlace con PIN de 6 dígitos y se lo mandas por WhatsApp. Al abrirlo, ese teléfono queda guardado y solo él puede checar.</p>
+        <p className="muted">Nadie puede checar desde un equipo que no hayas agregado aquí.</p>
+      </section>}
       {groupSections.length > 1 && <nav className="sub-nav" aria-label={group!.title}>{groupSections.map(sectionButton)}</nav>}
       {hr && <nav id="panel-settings" className="panel-settings" hidden={!showSettings} aria-label="Configuración">
         {settingsGroups.map((group) => <section className="stack" key={group.title}>

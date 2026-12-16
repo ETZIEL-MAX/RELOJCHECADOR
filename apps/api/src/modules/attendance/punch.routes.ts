@@ -51,8 +51,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     reviewImages.set(imageKey(companyId, punchId), { sealed, expiresAt: Date.now() + 7 * 24 * 60 * 60_000 });
   }
   const authenticatePunch: preHandlerAsyncHookHandler = async (req, reply) => {
-    const mobileRoute = req.method === 'POST' && ['/api/v1/punches', '/api/v1/punches/challenge'].includes(req.routeOptions.url ?? '');
-    if (req.headers['x-device-token'] === undefined && !(mobileRoute && req.headers['x-mobile-station'] === '1')) await app.authenticate(req, reply);
+    // Nadie checa sin un equipo vinculado (código de dispositivo) o una cuenta de empleado (enlace de RH).
+    if (req.headers['x-device-token'] === undefined) await app.authenticate(req, reply);
   };
 
   function deviceAllowsEmployee(
@@ -103,12 +103,6 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       deviceId = located.device.id;
       deviceMode = located.device.locationMode;
       subject = located.subject;
-    } else if (req.headers['x-mobile-station'] === '1') {
-      if (!identifiedId) throw app.httpErrors.unauthorized('Completa la identificación facial');
-      const company = await tx.company.findUnique({ where: { instanceSlot: 1 }, select: { id: true } });
-      if (!company) throw app.httpErrors.notFound('Empresa no disponible');
-      employee = await tx.employee.findFirst({ where: { id: identifiedId, companyId: company.id, active: true }, include: { branch: true } });
-      subject = `mobile:${company.id}`;
     } else {
       const account = await tx.user.findUnique({
         where: {
@@ -278,16 +272,13 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     schema: { body: FaceChallengeRequestSchema, response: { 200: FaceChallengeSchema } },
   }, async (req, reply) => {
     if (!biometrics) throw app.httpErrors.serviceUnavailable('La biometría no está habilitada');
-    const mobile = req.headers['x-mobile-station'] === '1' && req.headers['x-device-token'] === undefined;
-    const isDevice1toN = (req.headers['x-device-token'] !== undefined || mobile) && !req.body.employeeNumber;
+    const isDevice1toN = req.headers['x-device-token'] !== undefined && !req.body.employeeNumber;
     const turn = randomInt(2) ? 'LEFT' : 'RIGHT';
     const expiresAt = new Date(Date.now() + 90_000);
     if (isDevice1toN) {
-      const located = mobile ? null : await locateDevice(db, req);
-      const company = mobile ? await db.company.findUnique({ where: { instanceSlot: 1 }, select: { id: true } }) : null;
-      const companyId = located?.device.companyId ?? company?.id;
-      if (!companyId) throw app.httpErrors.notFound('Empresa no disponible');
-      const subject = located?.subject ?? `mobile:${companyId}`;
+      const located = await locateDevice(db, req);
+      const companyId = located.device.companyId;
+      const subject = located.subject;
       const profiles = await db.faceProfile.findMany({
         where: { companyId, model: faceModel },
         select: { id: true },
@@ -319,7 +310,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
 
   /** En el celular de cada persona, si la empresa publicó su reglamento hay que aceptarlo antes de checar. */
   async function requireRulesAccepted(req: FastifyRequest, employee: { companyId: string; id: string }) {
-    if (req.headers['x-device-token'] !== undefined || req.headers['x-mobile-station'] === '1') return;
+    if (req.headers['x-device-token'] !== undefined) return;
     const rules = await db.companyRules?.findUnique?.({ where: { companyId: employee.companyId }, select: { version: true } });
     if (!rules) return;
     const accepted = await db.rulesAcceptance.findUnique({
@@ -626,12 +617,9 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
   }, async (req, reply) => {
     if (!biometrics) throw app.httpErrors.serviceUnavailable('La biometría no está habilitada');
     const token = req.headers['x-device-token'];
-    const mobile = token === undefined && req.headers['x-mobile-station'] === '1';
-    if (!mobile && token === undefined) throw app.httpErrors.unauthorized('Acceso al checador no válido');
-    const located = mobile ? null : await locateDevice(db, req);
-    const company = mobile ? await db.company.findUnique({ where: { instanceSlot: 1 }, select: { id: true } }) : null;
-    const companyId = located?.device.companyId ?? company?.id;
-    if (!companyId) throw app.httpErrors.notFound('Empresa no disponible');
+    if (token === undefined) throw app.httpErrors.unauthorized('Acceso al checador no válido');
+    const located = await locateDevice(db, req);
+    const companyId = located.device.companyId;
     const findAttempt = async (tx: Prisma.TransactionClient) => {
       if (!req.body.attemptId) return null;
       const prior = await tx.punch.findUnique({ where: { companyId_offlineId: { companyId, offlineId: req.body.attemptId } } });
@@ -677,7 +665,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     if (count % 100 === 99) {
       const turn = randomInt(2) ? 'LEFT' : 'RIGHT';
       const expiresAt = new Date(Date.now() + 90_000);
-      const subject = located?.subject ?? `mobile:${companyId}`;
+      const subject = located.subject;
       const challenge = await db.faceChallenge.create({ data: { companyId, employeeId: null, profileId: null, subject, turn, expiresAt } });
       return reply.code(428).header('Cache-Control', 'no-store').send({
         message: 'Para esta checada, sigue mirando de frente un momento.',
@@ -753,9 +741,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     if (!isVisit && (clientSiteId || note)) throw app.httpErrors.badRequest('El cliente y la nota requieren una checada de visita');
     const location = { type: requestedType, lat, lng, accuracy };
     const isDevice = req.headers['x-device-token'] !== undefined;
-    const mobile = !isDevice && req.headers['x-mobile-station'] === '1';
-    const isDevice1toN = (isDevice || mobile) && !employeeNumber;
-    if (mobile && (!faceProof || offlineFaceProof || offlineCapturedAt)) throw app.httpErrors.badRequest('El teléfono requiere conexión y verificación facial');
+    const isDevice1toN = isDevice && !employeeNumber;
     if ((automatic || offlineFaceProof) && (!isDevice1toN || !biometrics)) {
       throw app.httpErrors.badRequest('Este flujo requiere un dispositivo vinculado y verificación facial');
     }
@@ -770,10 +756,6 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
         const { device } = await locateDevice(tx, req);
         companyId = device.companyId;
         deviceId = device.id;
-      } else if (mobile) {
-        const company = await tx.company.findUnique({ where: { instanceSlot: 1 }, select: { id: true } });
-        if (!company) throw app.httpErrors.notFound('Empresa no disponible');
-        companyId = company.id;
       } else {
         const { employee } = await locateEmployee(tx, req);
         companyId = employee.companyId;
@@ -781,7 +763,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       }
       const row = await tx.punch.findUnique({ where: { companyId_offlineId: { companyId, offlineId } } });
       if (!row) return null;
-      if ((deviceId && row.deviceId !== deviceId) || (mobile && row.deviceId !== null) || (employeeId && (row.employeeId !== employeeId || row.deviceId !== null)) ||
+      if ((deviceId && row.deviceId !== deviceId) || (employeeId && (row.employeeId !== employeeId || row.deviceId !== null)) ||
           row.lat?.toNumber() !== lat || row.lng?.toNumber() !== lng || row.accuracy !== accuracy ||
           row.clientSiteId !== (clientSiteId ?? null) || row.note !== (note ?? null) ||
           (!automatic && row.type !== requestedType) ||
@@ -810,12 +792,9 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       if (isDevice1toN) {
         const proof = faceProof ?? offlineFaceProof;
         if (!proof) throw app.httpErrors.badRequest('Completa la verificación facial');
-        const located = mobile ? null : await locateDevice(db, req);
-        const company = mobile ? await db.company.findUnique({ where: { instanceSlot: 1 }, select: { id: true } }) : null;
-        const companyId = located?.device.companyId ?? company?.id;
-        if (!companyId) throw app.httpErrors.notFound('Empresa no disponible');
-        const device = located?.device ?? { companyId, locationMode: 'MOBILE' as const, branchId: null };
-        const subject = located?.subject ?? `mobile:${companyId}`;
+        const located = await locateDevice(db, req);
+        const device = located.device;
+        const subject = located.subject;
         if (faceProof) {
           verifiedChallenge = { id: faceProof.challengeId, companyId: device.companyId, subject, employeeId: null };
           const challenge = await db.faceChallenge.findFirst({

@@ -15,8 +15,6 @@ import {
 
 const messageFor = (error: unknown) => error instanceof Error ? error.message : 'No se pudo completar la checada.';
 
-const ownPhoneKey = 'relo.ownPhone';
-
 /** Hora y fecha grandes: lo primero que se ve y confirma que el equipo tiene la hora correcta. */
 function Clock() {
   const [now, setNow] = useState(() => new Date());
@@ -38,12 +36,6 @@ export function FaceStation() {
     if (token) return;
     void recoverNativeAccess('BRANCH').then((result) => { if (result?.kind === 'BRANCH') setToken(result.deviceToken); });
   }, [token]);
-  // «Es mi teléfono» se recuerda: la próxima vez se abre directo en el botón de checar.
-  const [mobile, setMobileState] = useState(() => localStorage.getItem(ownPhoneKey) === '1');
-  const setMobile = (value: boolean) => {
-    setMobileState(value);
-    if (value) localStorage.setItem(ownPhoneKey, '1'); else localStorage.removeItem(ownPhoneKey);
-  };
   // Si este servidor no tiene reconocimiento facial (por ejemplo, el de la tablet), se checa con ubicación.
   useEffect(() => {
     const abort = new AbortController();
@@ -187,7 +179,13 @@ export function FaceStation() {
       <section className="card station-card stack">
         <h1>Checar con cámara</h1>
         <Clock />
-        {!token && !mobile ? <div className="stack"><button type="button" className="btn primary" onClick={() => setMobile(true)}>Usar mi teléfono</button>
+        {!token ? <div className="stack">
+          <p>Para checar, este equipo debe estar agregado por RH. Así nadie más puede checar desde otro lugar.</p>
+          <ol className="how-to">
+            <li><b>En tu teléfono:</b> pide a RH tu enlace con PIN y ábrelo. Se hace una sola vez.</li>
+            <li><b>Tablet de sucursal:</b> RH te da un código de dispositivo para vincularla.</li>
+          </ol>
+          <Link className="btn primary" to="/entrar">Tengo un enlace o clave de RH</Link>
           <details><summary>Vincular equipo fijo de la sucursal</summary><form className="stack" onSubmit={(event) => void pair(event)}>
           <p>RH vincula este equipo una sola vez con el código del dispositivo.</p>
           <label>Código del dispositivo<input type="password" name="token" required autoComplete="off" /></label>
@@ -197,7 +195,6 @@ export function FaceStation() {
         </form></details></div> : <button type="button" className="btn primary check-button" disabled={busy} onClick={() => void start()}>
             {busy ? 'Preparando checada…' : 'Abrir cámara'}
           </button>}
-        {mobile && !token && <button type="button" className="text-button" onClick={() => setMobile(false)}>Este no es mi teléfono</button>}
         {result && <div className={`result-screen status-${result.status.toLowerCase()}`} role="status">
           <span className="result-mark" aria-hidden="true">{result.status === 'OK' ? '✓' : result.status === 'REVIEW' ? '!' : '✕'}</span>
           <strong>{result.status === 'OK' ? 'Checada registrada' : result.status === 'REVIEW' ? 'Checada recibida para revisión' : 'Checada rechazada'}</strong>
@@ -231,7 +228,6 @@ export function FaceStation() {
               sessionStorage.removeItem(deviceKey);
               void clearPunchSync('station').catch(() => undefined);
               setToken('');
-              setMobile(false);
               setResult(undefined);
               setError('');
             }}>Desvincular dispositivo</button>
@@ -281,7 +277,7 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
               positionAt = Date.now();
               if (!active) return;
             }
-            const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(token ? { 'x-device-token': token } : { 'x-mobile-station': '1' }) };
+            const headers: Record<string, string> = { 'Content-Type': 'application/json', 'x-device-token': token };
             const attemptId = crypto.randomUUID();
             const payload = JSON.stringify({ photo, lat: latestPosition.latitude, lng: latestPosition.longitude, accuracy: latestPosition.accuracy, attemptId });
             const { response, result } = await retryPunch(async () => {
@@ -307,7 +303,7 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
               if (!front) throw new Error('No se pudo tomar la imagen.');
               latestPosition = await currentLocation('Permite usar tu ubicación para registrar la checada.');
               if (!active) return;
-              const credentials = token ? { deviceToken: token } : { mobileStation: true as const };
+              const credentials = { deviceToken: token };
               const challengePayload = { type: 'IN' as const, automatic: true as const, lat: latestPosition.latitude, lng: latestPosition.longitude,
                 accuracy: latestPosition.accuracy, offlineId: attemptId, faceProof: { challengeId: challenge.id, frames: [photo, second, front] as [string, string, string] } };
               const receipt = await retryPunch(() => api.punch(challengePayload, credentials, controller.signal), () => delay(800));

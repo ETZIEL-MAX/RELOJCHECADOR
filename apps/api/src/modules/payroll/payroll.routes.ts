@@ -5,7 +5,7 @@ import {
   ExportTemplateSchema, ExportTemplateInputSchema, ExternalPayrollTargetSchema,
   FiscalConfigSchema, FiscalTableSchema, FiscalPreviewRequestSchema, FiscalPreviewSchema, FiscalCloseInputSchema,
   BankDestinationsSchema, BankLayoutInputSchema, BankLayoutSchema,
-  AccountingLayoutInputSchema, AccountingLayoutSchema,
+  AccountingLayoutInputSchema, AccountingLayoutSchema, ContpaqiTxtSettingsSchema,
   type IncidentDto, type PayFrequency, type PayrollPeriodSnapshot,
   type FiscalEmployeeInput,
 } from '@relochecador/shared';
@@ -21,6 +21,7 @@ import { buildAccountingWorkbook, buildFiscalWorkbook, buildPrenominaWorkbook } 
 import { calculate, refreshIncidents, rulesDto } from './attendance-calculation.js';
 import { payrollPostings } from '../reports/payroll-accounting.js';
 import { buildBankCsv } from '../reports/bank-export.js';
+import { buildContpaqiSnapshotDraft } from '../reports/contpaqi-snapshot-draft.js';
 import { buildPayslipPdf } from '../reports/payslip-pdf.js';
 import { buildExternalPayrollWorkbook, templateSampleBytes, validateExportMovements, validateExportSample } from '../reports/payroll-export.js';
 
@@ -522,6 +523,23 @@ export const payrollRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async 
     return reply.header('Cache-Control', 'no-store')
       .header('Content-Disposition', `attachment; filename="movimientos_${target}_${start}_${end}.xlsx"`)
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(workbook);
+  });
+
+  // Archivo de texto para CONTPAQi Nóminas: Interfaz → Reloj checador. Las claves y formatos las da la instalación del cliente.
+  app.post('/payroll/periods/:id/contpaqi-reloj.txt', {
+    preHandler: hr, schema: { params: periodId, body: ContpaqiTxtSettingsSchema },
+  }, async (req, reply) => {
+    const row = await db.payPeriod.findFirst({ where: { id: req.params.id, companyId: req.user.companyId, status: 'CLOSED' } });
+    if (!row?.snapshot) throw app.httpErrors.notFound('Cierre no encontrado');
+    const snapshot = PayrollPeriodSnapshotSchema.parse(row.snapshot);
+    let txt: Buffer;
+    try { txt = buildContpaqiSnapshotDraft(snapshot, req.body); }
+    catch (error) { throw app.httpErrors.badRequest(error instanceof Error ? error.message : 'No se pudo generar el archivo'); }
+    const { start, end } = snapshot.preview;
+    await auditDownload(req, 'contpaqi-reloj', req.params.id, { year: req.body.year, period: req.body.periodNumber });
+    return reply.header('Cache-Control', 'no-store')
+      .header('Content-Disposition', `attachment; filename="contpaqi_reloj_${start}_${end}.txt"`)
+      .type('text/plain; charset=us-ascii').send(txt);
   });
 
   async function closedFiscalSnapshot(id: string, companyId: string) {

@@ -89,21 +89,18 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.route('**/api/v1/punches', async (route) => route.fulfill({ status: 201, json: {
     id: crypto.randomUUID(), status: 'OK', type: 'IN', at: new Date().toISOString(), employeeName: 'Ana', reason: null,
   } }));
+  // Sin un equipo vinculado nadie puede checar: se pide el enlace de RH.
   await page.goto('/checar');
-  await page.getByRole('button', { name: 'Usar mi teléfono' }).click();
+  await expect(page.getByRole('button', { name: 'Abrir cámara' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Tengo un enlace o clave de RH' })).toBeVisible();
+  await page.evaluate(() => localStorage.setItem('relochecador.device', 'a'.repeat(43)));
+  await page.goto('/checar');
   await page.getByRole('button', { name: 'Abrir cámara' }).click();
   await expect(page.getByText('Sigue mirando de frente…')).toBeVisible();
   await expect(page.getByText('Checada registrada')).toBeVisible();
   await page.unroute('**/api/v1/punches/automatic-face');
   await page.unroute('**/api/v1/punches');
 
-  await context.setGeolocation(outside);
-  await page.goto('/checar');
-  // Ya se eligió «Usar mi teléfono» en la visita anterior: se recuerda y abre directo.
-  await expect(page.getByRole('button', { name: 'Usar mi teléfono' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Abrir cámara' }).click();
-  await expect(page.getByRole('status')).toContainText('validar la ubicación', { timeout: 15_000 });
-  await context.setGeolocation(inside);
   await page.goto('/panel');
 
   await openSetting(page, 'Tablets');
@@ -112,6 +109,14 @@ test('RH registra y revoca un rostro. Cámara y geocerca verifican checadas móv
   await page.getByRole('button', { name: 'Registrar tablet' }).click();
   const deviceToken = await page.getByLabel('Copia el token para vincular la tablet').inputValue();
   await page.getByRole('button', { name: 'Vincular este navegador' }).click();
+  await expect(page.getByRole('button', { name: 'Abrir cámara' })).toBeVisible();
+  // El equipo vinculado se recuerda: fuera de la sucursal la cámara no deja checar.
+  await context.setGeolocation(outside);
+  await page.goto('/checar');
+  await page.getByRole('button', { name: 'Abrir cámara' }).click();
+  await expect(page.getByRole('status')).toContainText('validar la ubicación', { timeout: 15_000 });
+  await context.setGeolocation(inside);
+  await page.goto('/checar');
   await expect(page.getByRole('button', { name: 'Abrir cámara' })).toBeVisible();
   await page.getByText('Opciones de RH').click();
   await page.getByRole('button', { name: 'Desvincular dispositivo' }).click();

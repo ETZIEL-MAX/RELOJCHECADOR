@@ -6,7 +6,7 @@ export const templateSampleBytes = 1_000_000;
 const expandedLimit = 12_000_000;
 
 /** Valida la expansión real antes de entregar un XLSX subido al lector de Excel. */
-function checkArchive(buffer: Buffer) {
+export function checkArchive(buffer: Buffer) {
   const invalid = () => new Error('Usa un archivo XLSX estándar sin contraseña y de hasta 1 MB');
   if (buffer.length < 22 || buffer.length > templateSampleBytes) throw invalid();
   const end = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));

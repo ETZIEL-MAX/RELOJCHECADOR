@@ -7,6 +7,7 @@ import { api } from './api.js';
 import { Feedback, useAction, useRows } from './PanelUi.js';
 import { BankLayoutPanel } from './BankPayroll.js';
 import { AccountingLayoutPanel } from './AccountingPayroll.js';
+import { ContpaqiTools } from './ContpaqiTools.js';
 
 export const payrollOutputLabels = { INTERNAL: 'Prenómina interna', CONTPAQI: 'CONTPAQi Nóminas', NOI: 'Aspel NOI' } as const;
 const conceptLabels = {
@@ -54,6 +55,7 @@ export function PayrollExport({ token }: { token: string }) {
         <button className="btn" disabled={action.pending}>Guardar modo de salida</button>
       </form>}
     </section>
+    <ContpaqiTools token={token} />
     <section className="card workspace">
       <div className="panel-title"><h2>Plantilla de movimientos</h2>
         <label>Sistema<select value={target} onChange={(e) => setTarget(e.target.value === 'NOI' ? 'NOI' : 'CONTPAQI')}>

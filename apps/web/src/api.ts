@@ -11,7 +11,7 @@ import type {
   ClientSiteDto, CreateClientSiteInput, UpdateClientSiteInput, OptionalModulesDto, DeviceLocationMode,
   AcceptPrivacyConsentInput, PrivacyConsentDto, PunchEvidenceDto, TodayPunchesResponse,
   OfflineLocalPunch, OfflineLocalReceipt,
-  RulesAcceptancesDto, RulesDto, UpdateRulesInput,
+  RulesAcceptancesDto, RulesDto, UpdateRulesInput, ContpaqiTxtSettings, EmployeeImportRequest, EmployeeImportResult,
 } from '@relochecador/shared';
 
 export interface Device {
@@ -22,7 +22,7 @@ export interface Device {
   active: boolean;
   lastSeenAt: string | null;
 }
-export type PunchCredentials = { token: string } | { deviceToken: string } | { mobileStation: true };
+export type PunchCredentials = { token: string } | { deviceToken: string };
 export const browserSession = 'cookie';
 
 export interface HoursDay { date: string; code: string | null; in: string | null; out: string | null; breakMinutes: number; workedMinutes: number | null }
@@ -70,7 +70,7 @@ const query = (range: PeriodRangeQuery) => new URLSearchParams(range).toString()
 const json = (method: string, body: object, token?: string | null) => ({ method, body: JSON.stringify(body), token });
 const punchAuth = (credentials: PunchCredentials): { token?: string; headers?: HeadersInit } => 'token' in credentials
   ? { token: credentials.token } : 'deviceToken' in credentials
-    ? { headers: { 'x-device-token': credentials.deviceToken } } : { headers: { 'x-mobile-station': '1' } };
+    ? { headers: { 'x-device-token': credentials.deviceToken } } : {};
 
 export const api = {
   login: (email: string, password: string) =>
@@ -246,6 +246,12 @@ export const api = {
     token, `/payroll/periods/${encodeURIComponent(period.id)}/recibos/${encodeURIComponent(employeeId)}`,
     `recibo_${number.replace(/[^a-zA-Z0-9_-]/g, '_')}_${period.end}.pdf`,
   ),
+  downloadContpaqiTxt: (token: string, period: PayPeriodDto, settings: ContpaqiTxtSettings) => downloadFile(
+    token, `/payroll/periods/${encodeURIComponent(period.id)}/contpaqi-reloj.txt`,
+    `contpaqi_reloj_${period.start}_${period.end}.txt`, json('POST', settings, token),
+  ),
+  importEmployees: (token: string, body: EmployeeImportRequest) =>
+    request<EmployeeImportResult>('/employees/import', json('POST', body, token)),
   downloadBankCsv: (token: string, period: PayPeriodDto, destinations: BankDestination[]) => downloadFile(
     token, `/payroll/periods/${encodeURIComponent(period.id)}/dispersion.csv`,
     `dispersion_${period.start}_${period.end}.csv`, json('POST', { destinations }, token),

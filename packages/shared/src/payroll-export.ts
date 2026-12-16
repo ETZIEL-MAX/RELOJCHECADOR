@@ -57,3 +57,41 @@ export const EXPORT_PRESETS: Record<ExternalPayrollTarget, ExportTemplateInput> 
     concepts: {},
   },
 };
+
+const asciiText = (max: number) => z.string().max(max).regex(/^[\x20-\x7e]*$/, 'Usa solo letras sin acentos, números y signos comunes');
+
+/** Datos que dependen de la instalación de CONTPAQi (Interfaz → Reloj checador). Se capturan en el panel. */
+export const ContpaqiTxtSettingsSchema = z.object({
+  employeePrefix: asciiText(6),
+  movementPrefix: asciiText(2),
+  year: z.string().regex(/^\d{4}$/, 'Escribe el ejercicio con cuatro dígitos, por ejemplo 2026'),
+  periodType: asciiText(9).refine((value) => value.trim().length > 0, 'Escribe el tipo de periodo, por ejemplo Semanal'),
+  periodNumber: z.string().regex(/^\d{1,3}$/, 'Escribe el número del periodo, por ejemplo 12'),
+  dateFormat: z.enum(['DD/MM/YYYY', 'YYYY-MM-DD']),
+  decimalSeparator: z.enum(['.', ',']),
+  decimals: z.union([z.literal(0), z.literal(2)]),
+  concepts: z.partialRecord(ExportConceptSchema, z.object({
+    description: asciiText(33).refine((value) => value.trim().length > 0, 'Escribe el nombre del tipo de incidencia'),
+    value: z.enum(['quantity', 'amount']),
+  })),
+});
+export type ContpaqiTxtSettings = z.infer<typeof ContpaqiTxtSettingsSchema>;
+
+/** Importar empleados desde un Excel o CSV exportado de CONTPAQi Nóminas (clave, nombre y sueldo diario). */
+export const EmployeeImportRequestSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  file: z.base64().min(4).max(1_400_000),
+  branchId: z.string().min(1),
+  defaultSalary: z.number().positive().max(1_000_000).optional(),
+  apply: z.boolean(),
+});
+export type EmployeeImportRequest = z.infer<typeof EmployeeImportRequestSchema>;
+export const EmployeeImportResultSchema = z.object({
+  applied: z.boolean(),
+  created: z.number().int(),
+  rows: z.array(z.object({
+    line: z.number().int(), number: z.string(), name: z.string(),
+    dailySalary: z.number().nullable(), status: z.enum(['NEW', 'EXISTS', 'ERROR']), message: z.string().nullable(),
+  })),
+});
+export type EmployeeImportResult = z.infer<typeof EmployeeImportResultSchema>;
