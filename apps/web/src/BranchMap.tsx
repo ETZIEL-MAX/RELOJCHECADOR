@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { isStandalone } from './offline-mode.js';
 
 const mexicoCity: L.LatLngTuple = [19.432608, -99.133209];
 const tiles = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -27,7 +28,9 @@ export default function BranchMap({ lat, lng, radius, onPick }: MapProps) {
     });
     map.current = instance;
     instance.setView(mexicoCity, 13);
-    L.tileLayer(tiles, {
+    // Sin internet (versión independiente) no se piden mosaicos: el mapa queda en blanco, solo con el círculo y los puntos.
+    if (isStandalone()) container.current.classList.add('no-tiles');
+    else L.tileLayer(tiles, {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(instance);

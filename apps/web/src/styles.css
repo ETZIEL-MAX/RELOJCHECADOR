@@ -336,3 +336,8 @@ input, select, textarea { font-size: max(1rem, 16px); } /* menos de 16 px hace q
 .toast-mark { display: grid; place-items: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: rgba(255, 255, 255, .22); }
 .toast-close { margin-left: auto; flex: none; background: transparent; border: 0; color: inherit; font-size: 1.4rem; line-height: 1; cursor: pointer; padding: 0 .3rem; }
 @media print { .toasts { display: none; } }
+
+/* Versión independiente: mapa sin mosaicos (no usa internet) */
+.no-tiles { background: repeating-linear-gradient(0deg, #eef2ea, #eef2ea 38px, #e1e8dc 39px), #eef2ea; position: relative; }
+.no-tiles::after { content: 'Sin mapa: esta versión no usa internet. Escribe las coordenadas o usa tu ubicación.'; position: absolute; left: .6rem; bottom: .6rem;
+  z-index: 500; max-width: 70%; padding: .3rem .55rem; border-radius: 6px; background: rgba(255, 255, 255, .92); font-size: .8rem; color: var(--muted); pointer-events: none; }

@@ -47,6 +47,8 @@ export interface HoursReportRow {
 }
 export interface HoursReport { company: string; start: string; end: string; rows: HoursReportRow[]; skipped: number }
 
+import { setStandalone } from './offline-mode.js';
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -117,7 +119,8 @@ export const api = {
   syncOfflineLocalPunch: (input: OfflineLocalPunch, deviceToken: string, signal?: AbortSignal) =>
     request<OfflineLocalReceipt>('/punches/offline-local', { ...json('POST', input), headers: { 'x-device-token': deviceToken }, signal }),
   punchCapabilities: (signal?: AbortSignal) =>
-    request<{ faceRequired: boolean; standalone?: boolean }>('/punches/capabilities', { signal, cache: 'no-store' }),
+    request<{ faceRequired: boolean; standalone?: boolean }>('/punches/capabilities', { signal, cache: 'no-store' })
+      .then((capabilities) => { setStandalone(capabilities.standalone === true); return capabilities; }),
   mobilePunchOptions: (credentials: PunchCredentials, signal?: AbortSignal) =>
     request<{ fieldVisits: boolean; offlineQueue: boolean; clientSites: ClientSiteDto[] }>('/punches/mobile-options', {
       ...punchAuth(credentials), signal, cache: 'no-store',

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { PunchDto } from '@relochecador/shared';
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { isStandalone } from './offline-mode.js';
 
 const mexicoCity: L.LatLngTuple = [19.432608, -99.133209];
 const tiles = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -25,7 +26,9 @@ export default function PunchRouteMap({ punches, labels, statusLabels }: RouteMa
     });
     map.current = instance;
     instance.setView(mexicoCity, 12);
-    L.tileLayer(tiles, {
+    // Sin internet (versión independiente) no se piden mosaicos: el mapa queda en blanco, solo con el círculo y los puntos.
+    if (isStandalone()) container.current.classList.add('no-tiles');
+    else L.tileLayer(tiles, {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(instance);
