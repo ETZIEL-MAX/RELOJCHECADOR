@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { lockedScreen } from './native-access.js';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { hasRole, type LoginResponse, type MfaChallenge, type PublicUser, type Role } from '@relochecador/shared';
 import { useAuth } from './auth.js';
@@ -18,25 +19,31 @@ function BackArrow() {
   return <div className="back-bar"><button type="button" className="btn back-button" onClick={() => navigate(-1)}>← Atrás</button></div>;
 }
 
+/** En un equipo que entró con clave de RH no se ve nada más que el checador: ni nómina, ni panel, ni horas. */
+function Open({ children }: { children: ReactNode }) {
+  const locked = lockedScreen();
+  return locked ? <Navigate to={locked} replace /> : <>{children}</>;
+}
+
 export function App() {
   return (
     <>
     <BackArrow />
     <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/login" element={<Login />} />
-      <Route path="/contrasena" element={<PasswordPage />} />
+      <Route path="/" element={<Open><Home /></Open>} />
+      <Route path="/login" element={<Open><Login /></Open>} />
+      <Route path="/contrasena" element={<Open><PasswordPage /></Open>} />
       <Route path="/checador" element={<Checador />} />
       <Route path="/checar" element={<FaceStation />} />
       <Route path="/entrar" element={<EntrarPage />} />
-      <Route path="/horas" element={<HoursPage />} />
+      <Route path="/horas" element={<Open><HoursPage /></Open>} />
       <Route path="/privacidad" element={<PrivacyPage />} />
       <Route
         path="/panel"
         element={
-          <RequireRole roles={['HR', 'SUPERVISOR']}>
+          <Open><RequireRole roles={['HR', 'SUPERVISOR']}>
             <Panel />
-          </RequireRole>
+          </RequireRole></Open>
         }
       />
       <Route path="*" element={<Navigate to="/" replace />} />

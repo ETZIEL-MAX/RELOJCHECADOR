@@ -104,3 +104,16 @@ test('el reporte de horas muestra quién debe horas y abre la hoja para imprimir
   await expect(sheet).toContainText('Firma del empleado');
   expect(await fits(page)).toBe(true);
 });
+
+test('un equipo que entró con clave de RH solo ve el checador, sin panel, nómina ni horas', async ({ page }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem('relochecador.access')) localStorage.setItem('relochecador.access', JSON.stringify({ key: 'ABCD-EFGH', deviceId: 'd1', kind: 'EMPLOYEE' })); });
+  for (const path of ['/', '/panel', '/login', '/horas', '/contrasena']) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/checador$/);
+  }
+  await expect(page.getByRole('link', { name: 'RELOchecador' })).toHaveCount(0);
+  await expect(page.getByText(/nómina|prenómina/i)).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem('relochecador.access', JSON.stringify({ key: 'ABCD-EFGH', deviceId: 'd1', kind: 'BRANCH' })));
+  await page.goto('/panel');
+  await expect(page).toHaveURL(/\/checar$/);
+});

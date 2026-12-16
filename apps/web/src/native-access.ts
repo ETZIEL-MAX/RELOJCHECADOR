@@ -23,6 +23,15 @@ export function nativeAccess(): NativeAccess | null {
 }
 
 /**
+ * Pantalla única de un equipo que entró con la clave de RH: el teléfono de un empleado solo checa
+ * y la tablet de sucursal solo muestra su checador. null: equipo normal (RH, supervisor o visitante).
+ */
+export function lockedScreen(): '/checador' | '/checar' | null {
+  const access = nativeAccess();
+  return !access ? null : access.kind === 'BRANCH' ? '/checar' : '/checador';
+}
+
+/**
  * Vuelve a entrar con la clave recordada por la app: sesión de empleado o pase de la tablet de sucursal.
  * Así nadie tiene que iniciar sesión otra vez cuando vence la sesión o se borran los datos de la página.
  */

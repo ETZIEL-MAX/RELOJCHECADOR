@@ -18,6 +18,7 @@ import { punchAnnouncement, signal, speak } from './feedback.js';
 import { useRows } from './PanelUi.js';
 import { listOfflinePunches, removeOfflinePunch, saveOfflinePunch, schedulePunchSync } from './offline-punches.js';
 import { currentLocation } from './location.js';
+import { lockedScreen } from './native-access.js';
 
 const deviceKey = 'relochecador.device';
 export const punchLabels: Record<PunchType, string> = {
@@ -339,7 +340,7 @@ export function Checador() {
   return (
     !tablet && user?.passwordChangeRequired ? <Navigate to="/contrasena" replace /> : <main className="center station">
       <div className="station-wrap">
-        <Link className="wordmark" to="/">RELOchecador</Link>
+        {lockedScreen() ? <span className="wordmark">RELOchecador</span> : <Link className="wordmark" to="/">RELOchecador</Link>}
         <section className="card station-card">
           <header className="station-heading">
             <h1>Registrar checada</h1>
@@ -456,7 +457,7 @@ export function Checador() {
                 {tablet
                   ? <button type="button" className="text-button" disabled={busy} onClick={unpair}>Desvincular tablet</button>
                   : <div className="toolbar">
-                    {!busy && <Link to="/contrasena">Cambiar contraseña</Link>}
+                    {!busy && !lockedScreen() && <Link to="/contrasena">Cambiar contraseña</Link>}
                     <button type="button" className="text-button" disabled={busy || signingOut} onClick={() => { void logout(); setResult(null); }}>Cerrar sesión</button>
                   </div>}
               </form>
