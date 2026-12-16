@@ -4,7 +4,7 @@ import type * as QueueModule from '../src/offline-punches.js';
 test('conserva cifrada una checada sin foto y la reenvía sin duplicarla si se pierde la respuesta', async ({ page }) => {
   const token = Buffer.alloc(32, 47).toString('base64url');
   const event = { offlineId: crypto.randomUUID(), employeeId: crypto.randomUUID(), type: 'IN' as const,
-    capturedAt: new Date().toISOString(), location: { lat: 19.43262, lng: -99.13321, accuracy: 14 } };
+    capturedAt: new Date().toISOString() };
   let requests = 0;
   await page.route('**/api/v1/punches/offline-local', async (route) => {
     requests++;
@@ -12,7 +12,7 @@ test('conserva cifrada una checada sin foto y la reenvía sin duplicarla si se p
     await route.fulfill({ status: 200, json: { eventId: event.offlineId, punch: {
       id: crypto.randomUUID(), companyId: crypto.randomUUID(), employeeId: event.employeeId, branchId: crypto.randomUUID(),
       deviceId: crypto.randomUUID(), type: event.type, at: new Date().toISOString(), offlineCapturedAt: event.capturedAt,
-      lat: event.location.lat, lng: event.location.lng, accuracy: event.location.accuracy, distanceM: 5,
+      lat: null, lng: null, accuracy: null, distanceM: null,
       status: 'REVIEW', reason: 'OFFLINE_UNVERIFIED',
     } } });
   });
@@ -43,7 +43,6 @@ test('conserva cifrada una checada sin foto y la reenvía sin duplicarla si se p
     db.close(); return JSON.stringify(entries);
   });
   expect(raw).not.toContain(event.employeeId);
-  expect(raw).not.toContain(String(event.location.lat));
   await page.reload();
   const pendingAfterFailure = await page.evaluate(async (token) => {
     const path = '/src/offline-punches.ts';

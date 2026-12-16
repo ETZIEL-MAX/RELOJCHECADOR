@@ -6,7 +6,6 @@ import { punchLabels, punchReason } from './Checador.js';
 import { punchAnnouncement, signal, speak } from './feedback.js';
 import { recoverNativeAccess } from './native-access.js';
 import { FaceFrame, readGuide, type FaceGuide } from './face-guide.js';
-import { currentLocation } from './location.js';
 import { PunchUnconfirmedError, retryPunch } from './punch-retry.js';
 import {
   clearPunchSync, exportStationPunches, importStationPunches, listStationPunches, removeOfflinePunch,
@@ -46,7 +45,7 @@ export function FaceStation() {
   }, [navigate]);
   const [pending, setPending] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [capture, setCapture] = useState<GeolocationCoordinates>();
+  const [capture, setCapture] = useState(false);
   const [result, setResult] = useState<PunchDto>();
   // La tablet dice en voz alta si fue entrada o salida y el nombre de quien checó.
   useEffect(() => {
@@ -153,7 +152,7 @@ export function FaceStation() {
     setMessage('');
     try {
       if (!navigator.onLine) throw new Error('Necesitas conexión a internet para checar con la cámara.');
-      setCapture(await currentLocation('Permite usar tu ubicación para registrar la checada.'));
+      setCapture(true);
     } catch (failure) {
       setError(messageFor(failure));
     } finally {
@@ -172,10 +171,8 @@ export function FaceStation() {
     setError('');
     try {
       if (!navigator.onLine) throw new Error('Necesitas conexión a internet para checar con PIN.');
-      const where = await currentLocation('Permite usar tu ubicación para registrar la checada.');
       const credentials = { deviceToken: token };
-      const input = { type: 'IN' as const, automatic: true as const, pin, lat: where.latitude, lng: where.longitude,
-        accuracy: where.accuracy, offlineId: crypto.randomUUID() };
+      const input = { type: 'IN' as const, automatic: true as const, pin, offlineId: crypto.randomUUID() };
       setResult(await retryPunch(() => api.punch(input, credentials, AbortSignal.timeout(30_000)), () => new Promise<void>((resolve) => setTimeout(resolve, 800))));
       form.reset();
     } catch (failure) {
@@ -194,8 +191,8 @@ export function FaceStation() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }
 
-  if (capture) return <AutomaticCamera position={capture} token={token} onCancel={() => setCapture(undefined)} onRecognized={(receipt) => {
-    setResult(receipt); setCapture(undefined);
+  if (capture) return <AutomaticCamera token={token} onCancel={() => setCapture(false)} onRecognized={(receipt) => {
+    setResult(receipt); setCapture(false);
   }} />;
 
   return <main className="center station">
@@ -274,8 +271,8 @@ export function FaceStation() {
   </main>;
 }
 
-function AutomaticCamera({ position, token, onCancel, onRecognized }: {
-  position: GeolocationCoordinates; token: string; onCancel: () => void; onRecognized: (receipt: PunchDto) => void;
+function AutomaticCamera({ token, onCancel, onRecognized }: {
+  token: string; onCancel: () => void; onRecognized: (receipt: PunchDto) => void;
 }) {
   const preview = useRef<HTMLVideoElement>(null);
   const [message, setMessage] = useState('Abriendo cámara…');
@@ -284,8 +281,6 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
     let active = true;
     let camera: MediaStream | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let latestPosition = position;
-    let positionAt = Date.now();
     let tries = 0;
     const controller = new AbortController();
     const delay = (ms: number) => new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); });
@@ -308,14 +303,9 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
           const photo = [.82, .62, .48].map((quality) => canvas.toDataURL('image/jpeg', quality).split(',')[1])
             .find((image) => image && image.length <= 240_000);
           if (photo) try {
-            if (Date.now() - positionAt > 20_000) {
-              latestPosition = await currentLocation('Permite usar tu ubicación para registrar la checada.');
-              positionAt = Date.now();
-              if (!active) return;
-            }
             const headers: Record<string, string> = { 'Content-Type': 'application/json', 'x-device-token': token };
             const attemptId = crypto.randomUUID();
-            const payload = JSON.stringify({ photo, lat: latestPosition.latitude, lng: latestPosition.longitude, accuracy: latestPosition.accuracy, attemptId });
+            const payload = JSON.stringify({ photo, attemptId });
             const { response, result } = await retryPunch(async () => {
               const response = await fetch('/api/v1/punches/automatic-face', { method: 'POST', headers, body: payload, signal: controller.signal });
               if (response.status >= 500 || response.status === 429) throw new ApiError(response.status, 'El servidor no respondió.');
@@ -337,11 +327,8 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
               const front = [.82, .62, .48].map((quality) => canvas.toDataURL('image/jpeg', quality).split(',')[1])
                 .find((image) => image && image.length <= 240_000);
               if (!front) throw new Error('No se pudo tomar la imagen.');
-              latestPosition = await currentLocation('Permite usar tu ubicación para registrar la checada.');
-              if (!active) return;
               const credentials = { deviceToken: token };
-              const challengePayload = { type: 'IN' as const, automatic: true as const, lat: latestPosition.latitude, lng: latestPosition.longitude,
-                accuracy: latestPosition.accuracy, offlineId: attemptId, faceProof: { challengeId: challenge.id, frames: [photo, second, front] as [string, string, string] } };
+              const challengePayload = { type: 'IN' as const, automatic: true as const, offlineId: attemptId, faceProof: { challengeId: challenge.id, frames: [photo, second, front] as [string, string, string] } };
               const receipt = await retryPunch(() => api.punch(challengePayload, credentials, controller.signal), () => delay(800));
               if (active) onRecognized(receipt);
               return;
@@ -366,7 +353,7 @@ function AutomaticCamera({ position, token, onCancel, onRecognized }: {
     }
     void open();
     return () => { active = false; controller.abort(); if (timer) clearTimeout(timer); camera?.getTracks().forEach((track) => track.stop()); };
-  }, [onRecognized, position, token]);
+  }, [onRecognized, token]);
   return <main className="camera-screen"><section className="face-capture camera-fullscreen" aria-label="Reconocimiento facial">
     <div className="camera-guide" role="status"><strong>{message}</strong></div>
     <FaceFrame guide={guide}><video ref={preview} muted playsInline className="face-preview" aria-label="Vista previa de la cámara" /></FaceFrame>

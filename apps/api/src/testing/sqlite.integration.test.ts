@@ -188,7 +188,7 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       const challengeResponse = await station.inject({ method: 'POST', url: '/api/v1/punches/challenge', headers, payload: {} });
       expect(challengeResponse.statusCode, challengeResponse.body).toBe(200);
       const challenge = challengeResponse.json<{ id: string; turn: string }>();
-      const location = { type: 'IN', automatic: true, lat: 19.43262, lng: -99.13321, accuracy: 14 };
+      const location = { type: 'IN', automatic: true };
       const payload = { ...location, offlineId: randomUUID(),
         faceProof: { challengeId: challenge.id, frames: framesFor(challenge.turn) } };
       const send = (data: object) => station.inject({ method: 'POST', url: '/api/v1/punches', headers, payload: data });
@@ -199,8 +199,6 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       expect(replay.statusCode, replay.body).toBe(200);
       expect(replay.json()).toEqual(recorded.json());
       expect(await db.punch.count({ where: { deviceId: device.id } })).toBe(1);
-      const changed = await send({ ...payload, lat: 19.44 });
-      expect(changed.statusCode, changed.body).toBe(409);
       const secondToken = Buffer.alloc(32, 72).toString('base64url');
       await db.device.create({ data: { companyId: company.id, branchId: branch.id, name: 'Otra estación', locationMode: 'FIXED', tokenHash: hashDeviceToken(secondToken) } });
       const otherDevice = await station.inject({ method: 'POST', url: '/api/v1/punches', headers: { 'x-device-token': secondToken }, payload });
@@ -209,7 +207,7 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
         offlineId: payload.offlineId, type: 'IN', status: 'OK' } })).rejects.toThrow();
 
       const localEvent = { offlineId: randomUUID(), employeeId: stationEmployee.id, type: 'IN',
-        capturedAt: new Date(Date.now() - 3 * 86400_000).toISOString(), location: { lat: 19.43262, lng: -99.13321, accuracy: 14 } };
+        capturedAt: new Date(Date.now() - 3 * 86400_000).toISOString(), };
       const syncLocal = (data: object, auth: Record<string, string> = headers) => station.inject({ method: 'POST', url: '/api/v1/punches/offline-local', headers: auth, payload: data });
       expect((await syncLocal(localEvent, {})).statusCode).toBe(401);
       expect((await syncLocal({ ...localEvent, photo: frame(120) })).statusCode).toBe(400);
@@ -222,14 +220,11 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       expect((await syncLocal({ ...localEvent, offlineId: randomUUID(), capturedAt: new Date(Date.now() + 600_000).toISOString() })).statusCode).toBe(400);
       const noLocation = await syncLocal({ ...localEvent, offlineId: randomUUID(), location: null });
       expect(noLocation.statusCode, noLocation.body).toBe(201);
-      expect(noLocation.json()).toMatchObject({ punch: { status: 'REVIEW', reason: 'OFFLINE_LOCATION_UNAVAILABLE', lat: null } });
-      const outsideLocal = await syncLocal({ ...localEvent, offlineId: randomUUID(), location: { ...localEvent.location, lat: 20 } });
-      expect(outsideLocal.statusCode, outsideLocal.body).toBe(201);
-      expect(outsideLocal.json()).toMatchObject({ punch: { status: 'REJECTED', reason: 'OUTSIDE_GEOFENCE' } });
+      expect(noLocation.json()).toMatchObject({ punch: { status: 'OK', lat: null } });
       const review = await station.inject({ method: 'PATCH', url: '/api/v1/punches/offline-review', headers: { authorization: `Bearer ${accessToken}` },
         payload: { ids: [localA.json<{ punch: { id: string } }>().punch.id], note: 'Intento de aprobación masiva' } });
       expect(review.statusCode).toBe(409);
-      await db.punch.deleteMany({ where: { id: { in: [localA.json<{ punch: { id: string } }>().punch.id, noLocation.json<{ punch: { id: string } }>().punch.id, outsideLocal.json<{ punch: { id: string } }>().punch.id] } } });
+      await db.punch.deleteMany({ where: { id: { in: [localA.json<{ punch: { id: string } }>().punch.id, noLocation.json<{ punch: { id: string } }>().punch.id] } } });
 
       // El modo anónimo «x-mobile-station» ya no existe: se prueba con el equipo vinculado.
       const mobileHeaders = headers;
@@ -242,10 +237,10 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       };
       const outsideChallenge = await mobileChallenge();
       const mobileSend = (data: object) => station.inject({ method: 'POST', url: '/api/v1/punches', headers: mobileHeaders, payload: data });
-      const outside = await mobileSend({ ...location, lat: 20, offlineId: randomUUID(),
+      const outside = await mobileSend({ ...location, offlineId: randomUUID(),
         faceProof: { challengeId: outsideChallenge.id, frames: framesFor(outsideChallenge.turn) } });
       expect(outside.statusCode, outside.body).toBe(201);
-      expect(outside.json()).toMatchObject({ status: 'REJECTED', reason: 'OUTSIDE_GEOFENCE' });
+      expect(outside.json()).toMatchObject({ status: 'REJECTED', reason: 'DUPLICATE_PUNCH' });
       const reused = await mobileSend({ ...location, offlineId: randomUUID(),
         faceProof: { challengeId: outsideChallenge.id, frames: framesFor(outsideChallenge.turn) } });
       expect(reused.statusCode).toBe(409);
@@ -264,14 +259,12 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       const anonymous = await station.inject({ method: 'POST', url: '/api/v1/punches/challenge', payload: {} });
       expect(anonymous.statusCode).toBe(401);
 
-      const autoPayload = { photo: frame(120), lat: 19.43262, lng: -99.13321, accuracy: 14 };
+      const autoPayload = { photo: frame(120) };
       const auto = (data: object, auth: Record<string, string> = mobileHeaders) => station.inject({ method: 'POST', url: '/api/v1/punches/automatic-face', headers: auth, payload: data });
       expect((await auto(autoPayload, {})).statusCode).toBe(401);
       expect((await auto({ ...autoPayload, photo: frame(0) })).statusCode).toBe(409);
       expect((await auto({ ...autoPayload, photo: frame(12) })).statusCode).toBe(400);
       await db.punch.update({ where: { id: inside.json<{ id: string }>().id }, data: { at: new Date(Date.now() - 180_000) } });
-      const outOfRange = await auto({ ...autoPayload, lat: 20 });
-      expect(outOfRange.statusCode, outOfRange.body).toBe(403);
       const attemptId = randomUUID();
       const autoResult = await auto({ ...autoPayload, attemptId });
       expect(autoResult.statusCode, autoResult.body).toBe(201);
@@ -279,7 +272,6 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       const autoRetry = await auto({ ...autoPayload, attemptId });
       expect(autoRetry.statusCode, autoRetry.body).toBe(200);
       expect(autoRetry.json().id).toBe(autoResult.json().id);
-      expect((await auto({ ...autoPayload, attemptId, lat: 20 })).statusCode).toBe(409);
       expect((await auto(autoPayload)).statusCode).toBe(409);
       const beforeHundred = await db.punch.count({ where: { companyId: company.id, employeeId: stationEmployee.id, status: 'OK' } });
       const historical = Array.from({ length: 99 - beforeHundred }, () => ({ companyId: company.id, employeeId: stationEmployee.id,
@@ -314,30 +306,6 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
       await db.punch.delete({ where: { id: uncertain.json<{ id: string }>().id } });
       await db.faceProfile.delete({ where: { employeeId: employee.id } });
 
-      await db.companySettings.upsert({ where: { companyId: company.id }, create: { companyId: company.id, optionalModules: { fakeGpsHeuristics: true } }, update: { optionalModules: { fakeGpsHeuristics: true } } });
-      const offlineCapturedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
-      const offline = await send({ ...location, accuracy: 0, offlineId: randomUUID(), offlineCapturedAt,
-        offlineFaceProof: { turn: 'LEFT', frames: framesFor('LEFT') } });
-      expect(offline.statusCode, offline.body).toBe(201);
-      expect(offline.json()).toMatchObject({ status: 'REVIEW', reason: 'SUSPICIOUS_GPS', offlineCapturedAt, hasReviewPhoto: true });
-      const offlineId = offline.json<{ id: string }>().id;
-      expect((await db.punch.findUniqueOrThrow({ where: { id: offlineId } })).reviewPhoto).toBeNull();
-      const evidence = await station.inject({ url: `/api/v1/punches/${offlineId}/evidence`, headers: { authorization: `Bearer ${accessToken}` } });
-      expect(evidence.statusCode, evidence.body).toBe(200);
-      expect(evidence.json<{ reviewPhoto: string | null }>().reviewPhoto).toBeTruthy();
-      const restarted = await buildApp({ config, db, users: new PrismaUserRepository(db), biometrics: { vault,
-        analyzer: { async analyze() { return []; } } } });
-      try {
-        const afterRestart = await restarted.inject({ url: `/api/v1/punches/${offlineId}/evidence`, headers: { authorization: `Bearer ${accessToken}` } });
-        expect(afterRestart.statusCode, afterRestart.body).toBe(200);
-        expect(afterRestart.json()).toMatchObject({ reviewPhoto: null });
-      } finally { await restarted.close(); }
-      const approve = await station.inject({
-        method: 'PATCH', url: `/api/v1/punches/${offlineId}/review`, headers: { authorization: `Bearer ${accessToken}` },
-        payload: { status: 'OK', note: 'Ubicación validada en la estación' },
-      });
-      expect(approve.statusCode, approve.body).toBe(200);
-      expect(approve.json()).toMatchObject({ status: 'OK' });
     } finally {
       await station.close();
     }
@@ -347,7 +315,7 @@ it('guarda checadas y MFA en SQLite y limita cada archivo a una empresa', async 
     const restored = createPrisma(pathToFileURL(snapshot).href);
     try {
       expect(await restored.company.count()).toBe(1);
-      expect(await restored.punch.count()).toBe(6);
+      expect(await restored.punch.count()).toBe(5);
     } finally { await restored.$disconnect(); }
   } finally {
     await app.close();

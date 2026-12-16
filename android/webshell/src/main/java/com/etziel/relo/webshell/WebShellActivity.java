@@ -382,7 +382,7 @@ public abstract class WebShellActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
-        settings.setGeolocationEnabled(true);
+        settings.setGeolocationEnabled(false);
         web.addJavascriptInterface(new Downloads(), "ReloAndroid");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
@@ -503,14 +503,8 @@ public abstract class WebShellActivity extends Activity {
             }
         }
         @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-            if (!ServerAddress.sameOrigin(server, origin)) { callback.invoke(origin, false, false); return; }
-            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                callback.invoke(origin, true, false);
-            } else {
-                pendingGeoOrigin = origin;
-                pendingGeo = callback;
-                requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION }, PERMISSIONS + 1);
-            }
+            // Esta versión no usa ubicación: nunca se concede.
+            callback.invoke(origin, false, false);
         }
         @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
             if (fileCallback != null) fileCallback.onReceiveValue(null);

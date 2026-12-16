@@ -61,7 +61,7 @@ function Home() {
     <main className="center entry-page">
       <section className="card stack entry-card">
         <h1>RELOchecador</h1>
-        <p className="muted">Reloj checador con cámara y ubicación. Elige qué necesitas hacer:</p>
+        <p className="muted">Reloj checador con cámara. Elige qué necesitas hacer:</p>
         <nav className="stack home-choices" aria-label="Elige qué quieres hacer">
           <div className="stack"><Link className="btn primary" to="/checar">Checar con cámara</Link>
             <p className="muted">Para empleados: registra tu entrada, tu comida o tu salida con tu cara.</p></div>

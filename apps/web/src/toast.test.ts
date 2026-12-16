@@ -35,7 +35,7 @@ describe('avisos de guardado', () => {
   it('no avisa en consultas ni en checadas, que muestran su propio resultado', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => reply(200, [])));
     await api.employees('t');
-    await api.punch({ type: 'IN', lat: 1, lng: 1, accuracy: 1 }, { deviceToken: 'x' });
+    await api.punch({ type: 'IN' }, { deviceToken: 'x' });
     expect(seen).toEqual([]);
   });
 });

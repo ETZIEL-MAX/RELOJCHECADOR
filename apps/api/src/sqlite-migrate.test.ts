@@ -35,6 +35,9 @@ describe('migrate', () => {
       '20261215140000_reglamento_interno',
       '20261215180000_confirmacion_horas',
       '20261215220000_enlace_un_solo_uso',
+      '20261216090000_checada_con_pin',
+      '20261216120000_norma_asistencia_datos_y_sellos',
+      '20261216130000_correcciones_e_incidencias',
     ]);
     expect(query(database, "SELECT name FROM sqlite_master WHERE name = 'att_punches'")).toHaveLength(1);
   });

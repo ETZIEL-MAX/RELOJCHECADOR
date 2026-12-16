@@ -47,7 +47,7 @@ export function AccessKeyForm({ token, target, name, close }: Props) {
         <button className="btn" onClick={() => void navigator.clipboard?.writeText(accessLink(origin, issued.key)).then(() => setCopied(true), () => setCopied(false))}>{copied ? 'Enlace copiado' : 'Copiar enlace'}</button>
       </div>}
       {employee && issued.pin && <label>PIN de 6 dígitos (dáselo aparte, por llamada o en persona)<input className="access-key" value={issued.pin} readOnly autoComplete="off" inputMode="numeric" onFocus={(event) => event.currentTarget.select()} /></label>}
-      {employee && <p className="muted">Sin instalar nada: el empleado abre el enlace en su teléfono, permite la cámara y la ubicación, y lo agrega a su pantalla de inicio. {expiryText(issued.expiresAt)} En cuanto un teléfono lo abre queda guardado ahí y el enlace ya no sirve en otro equipo.</p>}
+      {employee && <p className="muted">Sin instalar nada: el empleado abre el enlace en su teléfono, permite la cámara, y lo agrega a su pantalla de inicio. {expiryText(issued.expiresAt)} En cuanto un teléfono lo abre queda guardado ahí y el enlace ya no sirve en otro equipo.</p>}
       <p className="muted">{employee
         ? 'Se escribe una sola vez en la app Checador. Después el teléfono recuerda todo y no pide iniciar sesión.'
         : 'Se escribe una sola vez en la app Checador de la tablet. Después queda ligada a esta sucursal.'}</p>

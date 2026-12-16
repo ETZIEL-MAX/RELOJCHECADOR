@@ -76,9 +76,9 @@ describe('CreatePunchRequestSchema', () => {
     expect(p.employeeNumber).toBe('0001');
   });
 
-  it('rechaza precisión negativa o tipo desconocido', () => {
-    expect(CreatePunchRequestSchema.safeParse({ type: 'IN', lat: 0, lng: 0, accuracy: -1 }).success).toBe(false);
-    expect(CreatePunchRequestSchema.safeParse({ type: 'LUNCH', lat: 0, lng: 0, accuracy: 10 }).success).toBe(false);
+  it('rechaza un tipo desconocido y acepta una checada sin ubicación', () => {
+    expect(CreatePunchRequestSchema.safeParse({ type: 'LUNCH' }).success).toBe(false);
+    expect(CreatePunchRequestSchema.safeParse({ type: 'IN' }).success).toBe(true);
   });
 });
 

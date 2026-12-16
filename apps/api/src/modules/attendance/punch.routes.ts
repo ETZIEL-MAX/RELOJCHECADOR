@@ -26,7 +26,7 @@ import { hashDeviceToken } from '../auth/device-token.js';
 import { faceModel, guideFace, identifyFace1toN, quickPresencePolicy, stationPresencePolicy, verifyFace, type FaceDecision, type FaceSample } from '../biometrics/face-policy.js';
 import type { Biometrics } from '../biometrics/face.routes.js';
 import { buildPunchesWorkbook } from '../reports/excel.js';
-import { evaluatePunchGeofence } from './geofence.js';
+import { evaluatePunch } from './geofence.js';
 import { CONSENT_CONFIRMED } from '../consent.js';
 import { employeeBranchIds } from '../org/employee-branches.js';
 
@@ -138,16 +138,6 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     return { employee, deviceId, deviceMode, fixedBranch, subject };
   }
 
-  /** ¿Tiene registrado hoy (hora de la empresa) un día de teletrabajo aprobado? */
-  async function hasTeleworkToday(tx: Prisma.TransactionClient, companyId: string, employeeId: string) {
-    const company = await tx.company?.findUnique?.({ where: { id: companyId }, select: { timezone: true } });
-    const today = localClock(company?.timezone ?? 'UTC')(new Date()).date;
-    const row = await tx.leaveRecord?.findFirst?.({
-      where: { companyId, employeeId, kind: 'TELEWORK', status: 'APPROVED', start: { lte: today }, end: { gte: today } }, select: { id: true },
-    });
-    return Boolean(row);
-  }
-
   async function resolveGpsContext(
     tx: Prisma.TransactionClient,
     employee: { id: string; companyId: string; workMode: WorkMode; allowedBranchIds: Prisma.JsonValue; branch: { id: string; name: string; lat: Prisma.Decimal; lng: Prisma.Decimal; radiusMeters: number; maxAccuracyMeters: number } },
@@ -156,7 +146,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     isVisit = false,
   ) {
     const allowedIds = employeeBranchIds(employee.allowedBranchIds);
-    const [settingsRow, clientSite, allowedBranchRows, teleworkToday] = await Promise.all([
+    const [settingsRow, clientSite, allowedBranchRows] = await Promise.all([
       tx.companySettings?.findUnique?.({ where: { companyId: employee.companyId } }) ?? null,
       clientSiteId
         ? tx.clientSite.findFirst({ where: { id: clientSiteId, companyId: employee.companyId, active: true } })
@@ -164,14 +154,12 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       employee.workMode === 'MULTI_BRANCH' && allowedIds.length > 0
         ? tx.branch.findMany({ where: { companyId: employee.companyId, active: true, id: { in: allowedIds } } })
         : [],
-      hasTeleworkToday(tx, employee.companyId, employee.id),
     ]);
     if (clientSiteId && !clientSite) throw app.httpErrors.notFound('Cliente o punto de visita no disponible');
     const parsed = OptionalModulesSchema.safeParse(settingsRow?.optionalModules ?? {});
     const modules = parsed.success ? parsed.data : OptionalModulesSchema.parse({});
     if (isVisit && !modules.fieldVisits) throw app.httpErrors.forbidden('Las visitas a clientes no están habilitadas');
-    // Un día de teletrabajo registrado permite checar fuera de la sucursal.
-    const effectiveWorkMode: WorkMode = deviceMode === 'MOBILE' || teleworkToday ? 'FIELD_SALES' : employee.workMode;
+    const effectiveWorkMode: WorkMode = deviceMode === 'MOBILE' ? 'FIELD_SALES' : employee.workMode;
     const allowedBranches = [
       branchForGps(employee.branch),
       ...allowedBranchRows.map((b) => branchForGps(b)),
@@ -578,7 +566,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     schema: { body: OfflineLocalPunchSchema, response: { 200: OfflineLocalReceiptSchema, 201: OfflineLocalReceiptSchema } },
   }, async (req, reply) => {
     const { device } = await locateDevice(db, req);
-    const { offlineId, employeeId, type, capturedAt, location } = req.body;
+    const { offlineId, employeeId, type, capturedAt } = req.body;
     const captured = new Date(capturedAt);
     if (captured.getTime() > Date.now() + 5 * 60_000) throw app.httpErrors.badRequest('La fecha de la checada está en el futuro.');
     for (let attempt = 1; ; attempt++) {
@@ -589,8 +577,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           const existing = await tx.punch.findUnique({ where: { companyId_offlineId: { companyId: device.companyId, offlineId } } });
           if (existing) {
             if (existing.deviceId !== device.id || existing.employeeId !== employeeId || existing.type !== type ||
-                existing.offlineCapturedAt?.getTime() !== captured.getTime() || existing.lat?.toNumber() !== (location?.lat ?? undefined) ||
-                existing.lng?.toNumber() !== (location?.lng ?? undefined) || existing.accuracy !== (location?.accuracy ?? null) ||
+                existing.offlineCapturedAt?.getTime() !== captured.getTime() ||
                 existing.note !== 'Identificación local sin conexión') {
               throw app.httpErrors.conflict('El identificador de checada ya se usó con otros datos o en otro dispositivo.');
             }
@@ -600,15 +587,9 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
           if (!employee || !employee.branch.active || !deviceAllowsEmployee(device, employee)) throw app.httpErrors.notFound('Empleado o sucursal no disponibles');
           const { fixedBranch } = located;
           const branch = branchForGps(fixedBranch ?? employee.branch);
-          const gpsCtx = await resolveGpsContext(tx, employee, device.locationMode);
-          const gps = location ? evaluatePunchGeofence({ ...location, type, branch, requireBranch: Boolean(fixedBranch),
-            workMode: gpsCtx.effectiveWorkMode, allowedBranches: gpsCtx.allowedBranches, fakeGpsHeuristics: gpsCtx.fakeGpsHeuristics,
-            now: captured, recentPunches: [] }) : null;
-          const rejected = gps?.status === 'REJECTED';
+          const rejected = false;
           const row = await tx.punch.create({ data: { companyId: device.companyId, employeeId, branchId: branch.id, deviceId: device.id,
-            offlineId, offlineCapturedAt: captured, type, at: new Date(), lat: location?.lat ?? null, lng: location?.lng ?? null,
-            accuracy: location?.accuracy ?? null, distanceM: gps?.distanceM ?? null, status: gps?.status ?? 'REVIEW',
-            reason: gps ? gps.reason : 'OFFLINE_LOCATION_UNAVAILABLE',
+            offlineId, offlineCapturedAt: captured, type, at: new Date(), status: 'OK', reason: null,
             note: 'Identificación local sin conexión' } });
           await tx.outboxEvent.create({ data: { companyId: device.companyId, type: rejected ? 'punch.rejected' : 'punch.recorded',
             payload: { punchId: row.id, employeeId, status: row.status } } });
@@ -638,8 +619,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
   app.post('/punches/automatic-face', {
     bodyLimit: 300_000,
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
-    schema: { body: z.object({ photo: z.base64().min(24).max(240_000), lat: z.number().min(-90).max(90),
-      lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100_000), attemptId: z.uuid().optional() }),
+    schema: { body: z.object({ photo: z.base64().min(24).max(240_000), attemptId: z.uuid().optional() }),
       response: { 200: PunchSchema, 201: PunchSchema, 428: z.object({ message: z.string(), challenge: FaceChallengeSchema }) } },
   }, async (req, reply) => {
     if (!biometrics) throw app.httpErrors.serviceUnavailable('La biometría no está habilitada');
@@ -651,8 +631,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       if (!req.body.attemptId) return null;
       const prior = await tx.punch.findUnique({ where: { companyId_offlineId: { companyId, offlineId: req.body.attemptId } } });
       if (!prior) return null;
-      if (prior.deviceId !== (located?.device.id ?? null) || prior.offlineCapturedAt !== null || prior.note !== null ||
-          prior.lat?.toNumber() !== req.body.lat || prior.lng?.toNumber() !== req.body.lng || prior.accuracy !== req.body.accuracy) {
+      if (prior.deviceId !== (located?.device.id ?? null) || prior.offlineCapturedAt !== null || prior.note !== null) {
         throw app.httpErrors.conflict('El identificador de checada ya se usó con otros datos.');
       }
       const [employee, branch] = await Promise.all([
@@ -713,7 +692,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       const gpsCtx = await resolveGpsContext(tx, employee, located?.device.locationMode ?? null);
       const history = await tx.punch.findMany({ where: { companyId, employeeId: employee.id, status: { not: 'REJECTED' },
         offlineCapturedAt: null, at: { gte: new Date(now.getTime() - 60 * 60_000), lte: now } },
-        select: { at: true, lat: true, lng: true, accuracy: true, type: true, status: true } });
+        select: { at: true, type: true, status: true } });
       if (history.some((item) => now.getTime() - item.at.getTime() < 120_000)) throw app.httpErrors.conflict('Ya hay una checada reciente. Espera antes de intentar otra.');
       const details = await tx.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
       if (!details) throw app.httpErrors.notFound('Empresa no disponible');
@@ -724,17 +703,13 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       const type = suggestNextPunchType(today.map((item) => ({ ...item, effectiveAt: item.offlineCapturedAt ?? item.at }))
         .filter((item) => item.effectiveAt <= now && local(item.effectiveAt).date === day)
         .sort((a, b) => a.effectiveAt.getTime() - b.effectiveAt.getTime()));
-      const gps = evaluatePunchGeofence({ ...req.body, type, now, branch, requireBranch: Boolean(located?.fixedBranch),
-        workMode: gpsCtx.effectiveWorkMode, allowedBranches: gpsCtx.allowedBranches, fakeGpsHeuristics: gpsCtx.fakeGpsHeuristics,
-        recentPunches: history.flatMap(({ lat, lng, accuracy, ...item }) => lat !== null && lng !== null
-          ? [{ ...item, lat: lat.toNumber(), lng: lng.toNumber(), ...(accuracy !== null && { accuracy }) }] : []) });
-      if (gps.status === 'REJECTED') throw app.httpErrors.forbidden(gps.reason === 'LOW_GPS_ACCURACY'
-        ? 'La ubicación es poco precisa. Activa el GPS y vuelve a intentar.' : 'No se pudo validar la ubicación en la sucursal.');
+      const gps = evaluatePunch({ type, now, recentPunches: history });
+      if (gps.status === 'REJECTED') throw app.httpErrors.conflict('Ya hay una checada reciente. Espera antes de intentar otra.');
       const needsReview = gps.status === 'REVIEW';
       const reviewPhoto = needsReview ? Uint8Array.from(biometrics.vault.sealReviewPhoto({ companyId, employeeId: employee.id }, photo)) : null;
       const created = await tx.punch.create({ data: { companyId, employeeId: employee.id, branchId: branch.id,
-        deviceId: located?.device.id ?? null, offlineId: req.body.attemptId ?? null, type, at: now, lat: req.body.lat, lng: req.body.lng, accuracy: req.body.accuracy,
-        distanceM: gps.distanceM, status: needsReview ? 'REVIEW' : 'OK',
+        deviceId: located?.device.id ?? null, offlineId: req.body.attemptId ?? null, type, at: now,
+        distanceM: null, status: needsReview ? 'REVIEW' : 'OK',
         reason: gps.reason,
         reviewPhoto: null, faceScore: match.score, livenessScore: Math.min(sample.live, sample.real) } });
       if (located) await tx.device.update({ where: { id: located.device.id }, data: { lastSeenAt: now } });
@@ -758,15 +733,14 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
     schema: { body: CreatePunchRequestSchema, response: { 200: PunchSchema, 201: PunchSchema } },
     preHandler: authenticatePunch,
   }, async (req, reply) => {
-    const { type: requestedType, automatic, lat, lng, accuracy, employeeNumber, clientSiteId, note,
+    const { type: requestedType, automatic, employeeNumber, clientSiteId, note,
       offlineCapturedAt, faceProof, offlineFaceProof, pin } = req.body;
     const offlineId = req.body.offlineId ?? (offlineCapturedAt
-      ? createHash('sha256').update(JSON.stringify([offlineCapturedAt, requestedType, lat, lng, accuracy, clientSiteId, note]))
+      ? createHash('sha256').update(JSON.stringify([offlineCapturedAt, requestedType, clientSiteId, note]))
         .digest('hex').slice(0, 32).replace(/^(\w{8})(\w{4})(\w{4})(\w{4})(\w{12})$/, '$1-$2-$3-$4-$5')
       : undefined);
     const isVisit = requestedType === 'VISIT_IN' || requestedType === 'VISIT_OUT';
     if (!isVisit && (clientSiteId || note)) throw app.httpErrors.badRequest('El cliente y la nota requieren una checada de visita');
-    const location = { type: requestedType, lat, lng, accuracy };
     const isDevice = req.headers['x-device-token'] !== undefined;
     const isPin = Boolean(pin);
     // Con PIN, el equipo identifica al empleado por el número; sin PIN reconoce la cara entre todos.
@@ -801,7 +775,6 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       const row = await tx.punch.findUnique({ where: { companyId_offlineId: { companyId, offlineId } } });
       if (!row) return null;
       if ((deviceId && row.deviceId !== deviceId) || (employeeId && (row.employeeId !== employeeId || row.deviceId !== null)) ||
-          row.lat?.toNumber() !== lat || row.lng?.toNumber() !== lng || row.accuracy !== accuracy ||
           row.clientSiteId !== (clientSiteId ?? null) || row.note !== (note ?? null) ||
           (!automatic && row.type !== requestedType) ||
           (row.offlineCapturedAt && offlineCapturedAt && row.offlineCapturedAt.getTime() !== Date.parse(offlineCapturedAt))) {
@@ -893,19 +866,8 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
       } else {
         const source = await locateEmployee(db, req, employeeNumber);
         const { employee, deviceMode, fixedBranch, subject } = source;
-        const gpsCtx = await resolveGpsContext(db, employee, deviceMode, clientSiteId, isVisit);
-        const initialGps = evaluatePunchGeofence({
-          ...location,
-          branch: branchForGps(fixedBranch ?? employee.branch),
-          requireBranch: Boolean(fixedBranch),
-          workMode: gpsCtx.effectiveWorkMode,
-          allowedBranches: gpsCtx.allowedBranches,
-          targetSite: gpsCtx.targetSite,
-          fakeGpsHeuristics: false,
-          now: new Date(),
-          recentPunches: [],
-        });
-        if (initialGps.status !== 'REJECTED') {
+        await resolveGpsContext(db, employee, deviceMode, clientSiteId, isVisit);
+        {
           if (!faceProof) throw app.httpErrors.badRequest('Completa la verificación facial antes de checar');
           const owner = { companyId: employee.companyId, employeeId: employee.id };
           const profile = await db.faceProfile.findUnique({ where: owner, select: { id: true, model: true, sealed: true } });
@@ -1002,18 +964,10 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               offlineCapturedAt: null,
               at: { gte: new Date(now.getTime() - 60 * 60_000), lte: now },
             },
-            select: { at: true, lat: true, lng: true, accuracy: true, type: true, status: true },
+            select: { at: true, type: true, status: true },
           });
-          const gps = evaluatePunchGeofence({
-            branch,
-            requireBranch: Boolean(fixedBranch),
-            workMode: gpsCtx.effectiveWorkMode,
-            allowedBranches: gpsCtx.allowedBranches,
-            targetSite: gpsCtx.targetSite,
-            fakeGpsHeuristics: gpsCtx.fakeGpsHeuristics,
-            lat, lng, accuracy, type, now,
-            recentPunches: history.flatMap(({ lat, lng, accuracy, ...p }) => lat !== null && lng !== null
-              ? [{ ...p, lat: lat.toNumber(), lng: lng.toNumber(), ...(accuracy !== null && { accuracy }) }] : []),
+          const gps = evaluatePunch({
+            type, now, recentPunches: history,
           });
           if (automatic && gps.status !== 'REJECTED' && history.some((row) => now.getTime() - row.at.getTime() < 120_000)) {
             gps.status = 'REJECTED';
@@ -1063,7 +1017,7 @@ export const punchRoutes: FastifyPluginAsyncZod<{ db: PrismaClient; biometrics?:
               offlineCapturedAt: offlineCapturedAt ? new Date(offlineCapturedAt) : null,
               reviewPhoto: null,
               method: isPin ? 'PIN' : biometrics ? 'FACE' : 'GPS',
-              type, lat, lng, accuracy, at: now, deviceId,
+              type, at: now, deviceId,
             },
           });
           if (deviceId) await tx.device.update({ where: { id: deviceId }, data: { lastSeenAt: now } });

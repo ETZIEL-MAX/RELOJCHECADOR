@@ -17,7 +17,6 @@ import { RulesReader } from './Reglamento.js';
 import { punchAnnouncement, signal, speak } from './feedback.js';
 import { useRows } from './PanelUi.js';
 import { listOfflinePunches, removeOfflinePunch, saveOfflinePunch, schedulePunchSync } from './offline-punches.js';
-import { currentLocation } from './location.js';
 import { lockedScreen } from './native-access.js';
 
 const deviceKey = 'relochecador.device';
@@ -50,8 +49,6 @@ export const punchReason = (reason: string | null) => reason ? reasons[reason] ?
 const usualPunches = ['IN', 'OUT'] as const;
 const mealPunches = ['BREAK_OUT', 'BREAK_IN'] as const;
 const visitPunches = ['VISIT_IN', 'VISIT_OUT'] as const;
-
-const locate = () => currentLocation('Permite el acceso a la ubicación para registrar tu checada.');
 
 export function Checador() {
   const { user, token, loading, logout, logoutError, signingOut } = useAuth();
@@ -235,12 +232,8 @@ export function Checador() {
       const attempt = { id: crypto.randomUUID(), at: new Date(performance.timeOrigin + performance.now()).toISOString() };
       const employeeNumber = capabilities.value?.faceRequired ? '' : number.trim();
       if (tablet && !employeeNumber && !capabilities.value?.faceRequired) throw new Error('Indica el número de empleado.');
-      const { latitude, longitude, accuracy } = await locate();
       const input: CreatePunchRequest = {
         type,
-        lat: latitude,
-        lng: longitude,
-        accuracy,
         ...(tablet && employeeNumber && { employeeNumber }),
         ...(isVisit && clientSiteId && { clientSiteId }),
         ...(isVisit && note.trim() && { note: note.trim() }),
@@ -279,9 +272,8 @@ export function Checador() {
     setResult(null);
     setError('');
     try {
-      const { latitude, longitude, accuracy } = await locate();
       await submitPunch({
-        type, lat: latitude, lng: longitude, accuracy, pin: value, offlineId: crypto.randomUUID(),
+        type, pin: value, offlineId: crypto.randomUUID(),
         ...(isVisit && clientSiteId && { clientSiteId }),
         ...(isVisit && note.trim() && { note: note.trim() }),
       }, credentials);
@@ -432,9 +424,9 @@ export function Checador() {
                   <p>Vas a registrar <strong>{punchLabels[type].toLowerCase()}</strong>.</p>
                   <button className="btn primary check-button" disabled={busy || ((!online || !capabilities.value) && !canQueue)}>
                     {busy ? 'Verificando checada…' : (!online || !capabilities.value) && canQueue ? 'Guardar checada sin conexión'
-                      : capabilities.value?.faceRequired ? 'Checar con cámara y GPS' : 'Checar con GPS'}
+                      : capabilities.value?.faceRequired ? 'Checar con cámara' : 'Checar'}
                   </button>
-                  {!busy && online && capabilities.value && <p className="muted">Si aparece un aviso, toca <strong>Permitir</strong> para usar {capabilities.value.faceRequired ? 'la cámara y la ubicación' : 'tu ubicación'}.</p>}
+                  {!busy && online && capabilities.value && <p className="muted">Si aparece un aviso, toca <strong>Permitir</strong> para usar la cámara.</p>}
                 </div>
                 {capabilities.value?.faceRequired && <details className="form-disclosure">
                   <summary>No uso mi cara: checar con PIN</summary>
@@ -446,7 +438,7 @@ export function Checador() {
                     <button type="button" className="btn" disabled={busy || !online || !pin.trim()} onClick={() => void registerWithPin()}>
                       {busy ? 'Registrando…' : `Checar ${punchLabels[type].toLowerCase()} con PIN`}
                     </button>
-                    <small className="muted">Solo funciona si RH habilitó tu PIN. Se usa la ubicación, no la cámara.</small>
+                    <small className="muted">Solo funciona si RH habilitó tu PIN. No se usa la cámara.</small>
                   </div>
                 </details>}
                 {!online && !canQueue && <p role="status">Hace falta conexión para registrar la checada.</p>}
@@ -475,7 +467,7 @@ export function Checador() {
                   <div className="stack">
                     <Link to="/privacidad" target="_blank" rel="noreferrer">Leer información de privacidad</Link>
                     <p className="muted">
-                      Tu ubicación GPS se consulta únicamente al pulsar Checar (sin rastreo continuo). Las capturas faciales se verifican en memoria RAM y se descartan al instante; solo se conserva 1 referencia cifrada (AES-256-GCM) y evidencia temporal cifrada si una checada pasa a revisión de RH.
+                      Esta versión no consulta ni guarda tu ubicación. Las capturas faciales se verifican en memoria RAM y se descartan al instante; solo se conserva 1 referencia cifrada (AES-256-GCM) y evidencia temporal cifrada si una checada pasa a revisión de RH.
                     </p>
                     {!tablet && token && (
                       consents.length >= 2 ? (
@@ -484,7 +476,7 @@ export function Checador() {
                         <button type="button" className="btn" disabled={consentBusy || busy} onClick={() => {
                           setConsentBusy(true);
                           void api.acceptPrivacyConsent(token, {
-                            purposes: ['GEOLOCATION', 'BIOMETRY'],
+                            purposes: ['BIOMETRY'],
                           }).then((saved) => setConsents(saved)).catch(() => undefined).finally(() => setConsentBusy(false));
                         }}>
                           {consentBusy ? 'Guardando…' : 'Ya leí el aviso de privacidad'}

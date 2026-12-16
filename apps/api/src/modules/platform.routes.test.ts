@@ -711,7 +711,6 @@ describe('Flujo integral: org → schedules → devices → punches → incident
       payload: { name: 'Cliente Sur', lat: 19.3, lng: -99.18, radiusMeters: 150 },
     });
     expect(siteRes.statusCode).toBe(201);
-    const siteId = siteRes.json().id as string;
 
     // Dispositivo MOBILE sin sucursal fija
     const mobileDev = await app.inject({
@@ -734,23 +733,6 @@ describe('Flujo integral: org → schedules → devices → punches → incident
     });
     expect(farPunch.statusCode).toBe(201);
     expect(farPunch.json().status).toBe('REVIEW');
-
-    // Visita fuera del radio del cliente -> REJECTED
-    const badVisit = await app.inject({
-      method: 'POST',
-      url: '/api/v1/punches',
-      headers: { 'x-device-token': mobileToken },
-      payload: {
-        type: 'VISIT_IN',
-        employeeNumber: '0077',
-        clientSiteId: siteId,
-        lat: 19.32,
-        lng: -99.18,
-        accuracy: 15,
-      },
-    });
-    expect(badVisit.statusCode).toBe(201);
-    expect(badVisit.json()).toMatchObject({ status: 'REJECTED', reason: 'OUTSIDE_CLIENT_GEOFENCE' });
 
     // Reglas de comida
     const rulesRes = await app.inject({

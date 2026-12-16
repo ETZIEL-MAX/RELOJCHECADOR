@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import {
   CreateBranchSchema, CreateClientSiteSchema, CreateEmployeeSchema, CreateScheduleSchema, PayFrequencySchema, UpdateCompanyProfileSchema, WorkModeSchema,
   type BranchDto, type ClientSiteDto, type EmployeeDto, type ScheduleDto, type ScheduleDayDto, type HolidayDto, type WorkMode,
@@ -7,10 +7,8 @@ import { api } from './api.js';
 import { Feedback, Table, useAction, useRows } from './PanelUi.js';
 import { AccessKeyForm } from './AccessKeyForm.js';
 import { MobileAccountForm } from './MobileAccountForm.js';
-import { currentLocation } from './location.js';
 import { FaceEnrollmentForm } from './FaceEnrollmentForm.js';
 
-const BranchMap = lazy(() => import('./BranchMap.js'));
 const week = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const weekdays = [1, 2, 3, 4, 5, 6, 0];
 const payLabels = { WEEKLY: 'Semanal', BIWEEKLY: 'Quincenal' } as const;
@@ -50,10 +48,9 @@ export function Branches({ token }: { token: string }) {
       save={(branch) => { data.setValue((rows) => upsert(rows, branch)); edit(undefined); }} />}
     {keyOf && <AccessKeyForm key={keyOf.id} token={token} target={{ kind: 'BRANCH', branchId: keyOf.id }} name={keyOf.name} close={() => selectKey(undefined)} />}
     {data.value?.length === 0 && <p className="muted">No hay sucursales registradas.</p>}
-    {Boolean(data.value?.length) && <Table columns={['Sucursal', 'Coordenadas', 'Radio', 'Precisión máxima', 'Estado', 'Acciones']}>
+    {Boolean(data.value?.length) && <Table columns={['Sucursal', 'Estado', 'Acciones']}>
       {data.value?.map((row) => <tr key={row.id}>
-        <td>{row.name}</td><td>{row.lat.toFixed(6)}, {row.lng.toFixed(6)}</td>
-        <td>{row.radiusMeters} m</td><td>{row.maxAccuracyMeters} m</td><td>{row.active ? 'Activa' : 'Inactiva'}</td>
+        <td>{row.name}</td><td>{row.active ? 'Activa' : 'Inactiva'}</td>
         <td><div className="employee-actions">
           <button className="btn" disabled={editing !== undefined || Boolean(keyOf)} onClick={() => edit(row)}>Editar sucursal</button>
           {row.active && <button className="btn" disabled={editing !== undefined || Boolean(keyOf)} onClick={() => selectKey(row)}>Clave de la tablet</button>}
@@ -76,14 +73,7 @@ function ClientSites({ token }: { token: string }) {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
       void action.run(async () => {
-        const latStr = String(form.get('lat') ?? '').trim();
-        const lngStr = String(form.get('lng') ?? '').trim();
-        const input = CreateClientSiteSchema.parse({
-          name: form.get('name'),
-          lat: latStr ? Number(latStr) : null,
-          lng: lngStr ? Number(lngStr) : null,
-          radiusMeters: Number(form.get('radius') || 150),
-        });
+        const input = CreateClientSiteSchema.parse({ name: form.get('name') });
         const created = await api.createClientSite(token, input);
         data.setValue((rows) => upsert(rows, created));
         setOpen(false);
@@ -92,59 +82,30 @@ function ClientSites({ token }: { token: string }) {
     }}>
       <div className="form-grid">
         <label>Nombre del cliente<input name="name" required maxLength={120} /></label>
-        <label>Latitud (opcional)<input name="lat" type="number" min={-90} max={90} step="any" /></label>
-        <label>Longitud (opcional)<input name="lng" type="number" min={-180} max={180} step="any" /></label>
-        <label>Radio (m)<input name="radius" type="number" min={10} max={5000} defaultValue={150} /></label>
       </div>
       <SaveBar busy={action.pending} cancel={() => setOpen(false)} />
     </form>}
     {data.value?.length === 0 && <p className="muted">No hay clientes registrados (opcional para visitas en campo).</p>}
-    {Boolean(data.value?.length) && <Table columns={['Cliente', 'Coordenadas', 'Radio', 'Estado']}>
+    {Boolean(data.value?.length) && <Table columns={['Cliente', 'Estado']}>
       {data.value?.map((row: ClientSiteDto) => <tr key={row.id}>
         <td>{row.name}</td>
-        <td>{row.lat !== null && row.lng !== null ? `${row.lat.toFixed(6)}, ${row.lng.toFixed(6)}` : 'Sin geocerca fija'}</td>
-        <td>{row.radiusMeters} m</td>
         <td>{row.active ? 'Activo' : 'Inactivo'}</td>
       </tr>)}
     </Table>}
   </section>;
 }
 
-function decimal(value: string, min: number, max: number) {
-  const number = Number(value);
-  return value.trim() && Number.isFinite(number) && number >= min && number <= max ? number : null;
-}
-
 function BranchForm({ token, current, cancel, save }: {
   token: string; current: BranchDto | null; cancel: () => void; save: (row: BranchDto) => void;
 }) {
   const action = useAction();
-  const location = useAction();
-  const [lat, setLat] = useState(current ? String(current.lat) : '');
-  const [lng, setLng] = useState(current ? String(current.lng) : '');
-  const [radius, setRadius] = useState(String(current?.radiusMeters ?? 100));
-  const [mapOpen, setMapOpen] = useState(false);
-  const latitude = decimal(lat, -90, 90);
-  const longitude = decimal(lng, -180, 180);
-  function useMyLocation() {
-    void location.run(async () => {
-      const point = await currentLocation('Permite el acceso a la ubicación para centrar la sucursal.');
-      setLat(String(point.latitude));
-      setLng(String(point.longitude));
-      location.setMessage('Ubicación lista. Revisa los datos y guarda la sucursal.');
-    });
-  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void action.run(async () => {
-      if (latitude === null || longitude === null) throw new Error('Usa tu ubicación o marca la sucursal en el mapa.');
-      const draft = CreateBranchSchema.parse({
-        name: form.get('name'), lat: latitude, lng: longitude, radiusMeters: Number(radius),
-        maxAccuracyMeters: Number(form.get('accuracy')),
-      });
+      const draft = CreateBranchSchema.parse({ name: form.get('name') });
       const row = current
-        ? await api.updateBranch(token, current.id, { ...draft, active: form.has('active') })
+        ? await api.updateBranch(token, current.id, { name: draft.name, active: form.has('active') })
         : await api.createBranch(token, draft);
       save(row);
     });
@@ -152,28 +113,7 @@ function BranchForm({ token, current, cancel, save }: {
   return <form className="stack inline-form" onSubmit={submit}>
     <h3>{current ? `Editar ${current.name}` : 'Nueva sucursal'}</h3>
     <label>Nombre<input name="name" defaultValue={current?.name} required maxLength={120} /></label>
-    <p>Elige dónde podrá checar tu personal.</p>
-    <div className="toolbar">
-      <button type="button" className="btn" disabled={location.pending || action.pending} onClick={useMyLocation}>
-        {location.pending ? 'Buscando ubicación…' : 'Usar mi ubicación'}</button>
-      <button type="button" className="btn" aria-expanded={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
-        {mapOpen ? 'Ocultar mapa' : 'Elegir ubicación en el mapa'}</button>
-    </div>
-    <Feedback error={location.error} message={location.message} />
-    {mapOpen && <Suspense fallback={<p role="status">Cargando mapa…</p>}>
-      <p className="muted">Toca el mapa para marcar la sucursal. El círculo muestra el área permitida.</p>
-      <BranchMap lat={latitude} lng={longitude} radius={decimal(radius, 10, 5000) ?? 0}
-        onPick={(nextLat, nextLng) => { setLat(String(nextLat)); setLng(String(nextLng)); }} />
-    </Suspense>}
-    <details className="form-disclosure">
-      <summary>Coordenadas y distancia permitida</summary>
-      <div className="form-grid">
-        <label>Latitud<input type="number" inputMode="decimal" min={-90} max={90} step="any" value={lat} onChange={(e) => setLat(e.target.value)} /></label>
-        <label>Longitud<input type="number" inputMode="decimal" min={-180} max={180} step="any" value={lng} onChange={(e) => setLng(e.target.value)} /></label>
-        <label>Radio en metros<input type="number" min={10} max={5000} value={radius} onChange={(e) => setRadius(e.target.value)} /></label>
-        <label>Precisión máxima en metros<input name="accuracy" type="number" min={10} max={1000} defaultValue={current?.maxAccuracyMeters ?? 100} /></label>
-      </div>
-    </details>
+    <p className="muted">Esta versión no usa ubicación: basta el nombre de la sucursal.</p>
     {current && <label className="check-label"><input type="checkbox" name="active" defaultChecked={current.active} />Sucursal activa</label>}
     <Feedback error={action.error} />
     <SaveBar busy={action.pending} cancel={cancel} />
@@ -329,7 +269,7 @@ export function CompanyFrequency({ token }: { token: string }) {
           data.setValue(await api.saveOptionalModules(token, {
             fieldVisits: form.has('fieldVisits'),
             offlineQueue: form.has('offlineQueue'),
-            fakeGpsHeuristics: true,
+            fakeGpsHeuristics: false,
             flexibleSchedules: form.has('flexibleSchedules'),
           }));
           action.setMessage('Opciones de campo guardadas.');
@@ -338,7 +278,6 @@ export function CompanyFrequency({ token }: { token: string }) {
         <div className="form-grid">
           <label className="check-label"><input type="checkbox" name="fieldVisits" defaultChecked={modules?.fieldVisits} />Visitas a clientes (vendedores)</label>
           <label className="check-label"><input type="checkbox" name="offlineQueue" defaultChecked={modules?.offlineQueue} />Cola sin conexión (Offline PWA)</label>
-          <p className="check-label"><strong>Detección anti-Fake GPS:</strong> siempre activa</p>
           <label className="check-label"><input type="checkbox" name="flexibleSchedules" defaultChecked={modules?.flexibleSchedules} />Horarios flexibles</label>
         </div>
         <div><button className="btn" disabled={action.pending}>Guardar opciones</button></div>
@@ -346,13 +285,9 @@ export function CompanyFrequency({ token }: { token: string }) {
           <summary>¿Para qué sirve cada opción? Ejemplos de uso</summary>
           <dl className="option-help">
             <dt>Visitas a clientes</dt>
-            <dd>Para quien trabaja fuera de la sucursal. Un técnico llega a una tienda, pulsa «Inicio de visita» y al terminar «Fin de visita». RH ve cuánto estuvo en cada cliente y que de verdad estuvo ahí, porque se compara su ubicación con la del cliente (los registras en Sucursales &gt; Clientes / puntos de visita).</dd>
-            <dt>Mapa de ruta</dt>
-            <dd>En Checadas, el mapa dibuja el recorrido del día: dónde checó entrada, comida, cada visita y salida, en orden. Sirve para revisar la jornada de un vendedor en campo o aclarar una checada dudosa. Ejemplo: Luis checó entrada en la bodega, visitó tres tiendas y salió en la última; el mapa muestra los cuatro puntos y la hora de cada uno.</dd>
+            <dd>Para quien trabaja fuera de la sucursal. Un técnico llega a una tienda, pulsa «Inicio de visita» y al terminar «Fin de visita». RH ve cuánto estuvo en cada cliente (los registras en Sucursales &gt; Clientes / puntos de visita).</dd>
             <dt>Cola sin conexión</dt>
             <dd>Si no hay señal o internet, la checada se guarda en el teléfono y se envía sola cuando vuelva la conexión, sin duplicarse. Ejemplo: en una bodega sin señal, el empleado checa y la checada llega a RH al salir.</dd>
-            <dt>Anti-Fake GPS (siempre activa)</dt>
-            <dd>Detecta ubicaciones falsas: saltos imposibles entre dos checadas, precisión sospechosa o la misma coordenada exacta una y otra vez. La checada sospechosa no se rechaza: pasa a revisión de RH.</dd>
             <dt>Horarios flexibles</dt>
             <dd>Para quien no tiene una hora fija. En vez de «entra a las 9:00», se cuenta que cumpla sus horas del día. Ejemplo: un repartidor que puede entrar entre 7:00 y 10:00.</dd>
           </dl>

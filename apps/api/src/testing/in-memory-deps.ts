@@ -105,7 +105,7 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
     offlineId?: string | null; offlineCapturedAt?: Date | null; deviceId?: string | null;
     distanceM?: number | null; faceScore?: number | null; livenessScore?: number | null; reviewPhoto?: Uint8Array | null;
   };
-  const punches: Array<Omit<TestPunch, 'lat' | 'lng'> & { id: string; lat: Prisma.Decimal; lng: Prisma.Decimal }> = [];
+  const punches: Array<Omit<TestPunch, 'lat' | 'lng'> & { id: string; lat: Prisma.Decimal | null; lng: Prisma.Decimal | null }> = [];
   type Lookup = { id?: string | { in: string[] }; companyId?: string; active?: boolean; number?: string; branchId?: string };
   type FaceOwner = { companyId: string; employeeId: string };
   type Profile = FaceOwner & { id: string; model: string; sealed: Uint8Array; referencePhoto: Uint8Array; noticeVersion: string; enrolledAt: Date };
@@ -598,7 +598,7 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
           ? item.offlineCapturedAt && within(item.offlineCapturedAt, range.offlineCapturedAt)
           : !item.offlineCapturedAt && range.at && within(item.at, range.at)))),
       create: async ({ data }: { data: TestPunch }) => {
-        const item = { ...data, id: randomUUID(), lat: new Prisma.Decimal(data.lat), lng: new Prisma.Decimal(data.lng) };
+        const item = { accuracy: null, distanceM: null, ...data, id: randomUUID(), lat: data.lat == null ? null : new Prisma.Decimal(data.lat), lng: data.lng == null ? null : new Prisma.Decimal(data.lng) };
         punches.push(item);
         return item;
       },

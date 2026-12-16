@@ -117,8 +117,9 @@ export type BranchDto = z.infer<typeof BranchSchema>;
 
 export const CreateBranchSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180),
+  /** Sin geolocalización: la sucursal solo lleva nombre; estos valores no se usan. */
+  lat: z.number().min(-90).max(90).default(0),
+  lng: z.number().min(-180).max(180).default(0),
   radiusMeters: z.number().int().min(10).max(5000).default(100),
   maxAccuracyMeters: z.number().int().min(10).max(1000).default(100),
 });

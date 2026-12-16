@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   hasRole, PayrollRuleSetInputSchema, type BranchDto, type IncidentDto, type PayrollPreviewResponse,
@@ -24,7 +24,6 @@ import { FiscalClosePanel, FiscalTables } from './FiscalPayroll.js';
 import { FiscalOutputs } from './BankPayroll.js';
 import { clearPunchSync, listStationPunches, stationDeviceKey } from './offline-punches.js';
 
-const PunchRouteMap = lazy(() => import('./PunchRouteMap.js'));
 const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 const displayTime = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short' });
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
@@ -46,13 +45,12 @@ const settingsHelp: Partial<Record<Section, string[]>> = {
     'RFC: clave fiscal de la empresa, si la tienes. Zona horaria: la hora usada para las checadas; por ejemplo, Ciudad de México.',
     'Estado (ISN): estado donde se aplica el impuesto sobre nómina. Inicio de semana: día con el que comienzan los periodos semanales.',
     'Periodicidad predeterminada: cada cuánto se paga, por ejemplo semanal o quincenal.',
-    'Visitas: permite registrar visitas a clientes. Cola sin conexión: guarda checadas para enviarlas después. Detección GPS (siempre activa): envía señales sospechosas a revisión. Mapa de ruta: en Checadas, dibuja por dónde checó la persona durante el día. Horarios flexibles: habilita las opciones de turno flexible.',
+    'Visitas: permite registrar visitas a clientes. Cola sin conexión: guarda checadas para enviarlas después.',
   ],
   Sucursales: [
     'Sucursal: lugar de trabajo, por ejemplo Sucursal Centro. El nombre identifica el lugar en el panel.',
-    'Usar mi ubicación toma la posición de este dispositivo; también puedes marcar la sucursal en el mapa.',
-    'Latitud y longitud son las coordenadas del lugar. Radio: distancia permitida desde ese punto; por ejemplo, 100 metros. Precisión máxima: error máximo de ubicación aceptado; un número menor exige una señal más precisa.',
-    'Clientes / puntos de visita son lugares externos, como una tienda visitada por un técnico. Son opcionales; nombre identifica el lugar y las coordenadas y radio permiten comprobar cercanía.',
+    'Esta versión no usa ubicación: la sucursal solo necesita un nombre.',
+    'Clientes / puntos de visita son lugares externos, como una tienda visitada por un técnico. Son opcionales; el nombre identifica el lugar.',
   ],
   Horarios: [
     'Nombre: una etiqueta para reconocer el turno, por ejemplo Oficina mañana.',
@@ -228,7 +226,6 @@ function Punches({ token, range }: RangeProps) {
   const [evidence, setEvidence] = useState<PunchEvidenceDto | null>(null);
   const [loadingEvidence, setLoadingEvidence] = useState(false);
   const [employeeFilter, setEmployeeFilter] = useState('');
-  const [mapOpen, setMapOpen] = useState(false);
   const [offlineSelected, setOfflineSelected] = useState<string[]>([]);
   const employeeOptions = Array.from(
     new Map(
@@ -243,9 +240,6 @@ function Punches({ token, range }: RangeProps) {
   const visibleRows = employeeFilter
     ? (data.value ?? []).filter((row) => row.employeeId === employeeFilter)
     : (data.value ?? []);
-  const locatedRows = visibleRows
-    .filter((row) => row.lat !== null && row.lng !== null)
-    .sort((a, b) => a.at.localeCompare(b.at));
   const receivedOffline = visibleRows.filter((row) => row.offlineCapturedAt && row.status === 'REVIEW');
   const toApprove = receivedOffline.filter((row) => row.reason === 'OFFLINE_SYNC' && offlineSelected.includes(row.id)).map((row) => row.id);
   return (
@@ -257,11 +251,6 @@ function Punches({ token, range }: RangeProps) {
               <option value="">Todos los empleados</option>
               {employeeOptions.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
             </select></label>
-          )}
-          {Boolean(visibleRows.length) && (
-            <button className="btn" type="button" aria-expanded={mapOpen} onClick={() => setMapOpen((open) => !open)}>
-              {mapOpen ? 'Ocultar mapa de ruta' : 'Ver mapa de ruta'}
-            </button>
           )}
           <button className="btn" disabled={action.pending} onClick={() => void action.run(() => api.download(token, 'checadas', range))}>Descargar Excel</button>
         </div>
@@ -286,7 +275,7 @@ function Punches({ token, range }: RangeProps) {
               setOfflineSelected((ids) => checked ? [...ids, row.id] : ids.filter((id) => id !== row.id));
             }} />
           <span>{row.employeeName} · {displayTime.format(new Date(row.offlineCapturedAt!))} · {punchLabels[row.type]}
-            {row.distanceM !== null ? ` · ${Math.round(row.distanceM)} m` : ''}
+            
             {row.reason !== 'OFFLINE_SYNC' ? ' · Revisión individual' : ''}</span>
         </label>)}
         {toApprove.length > 0 && <>
@@ -294,30 +283,6 @@ function Punches({ token, range }: RangeProps) {
           <button className="btn primary" disabled={action.pending || toApprove.length > 50}>Aprobar seleccionadas ({toApprove.length})</button>
         </>}
       </form>}
-      {mapOpen && (
-        <div className="stack inline-form">
-          <h3>Mapa de ruta ({locatedRows.length} checadas con ubicación)</h3>
-          <p className="muted">Muestra en orden por dónde checó la persona: entrada, comida, visitas y salida. Útil para vendedores en campo y para aclarar una checada dudosa.</p>
-          {locatedRows.length === 0 ? (
-            <p className="muted">Las checadas seleccionadas no conservan coordenadas GPS exactas.</p>
-          ) : (
-            <>
-              <Suspense fallback={<p role="status">Cargando mapa de ruta…</p>}>
-                <PunchRouteMap punches={locatedRows} labels={punchLabels} statusLabels={punchStatuses} />
-              </Suspense>
-              <ol className="route-steps">
-                {locatedRows.map((row, idx) => (
-                  <li key={row.id}>
-                    <strong>{idx + 1}.</strong> {punchLabels[row.type]}
-                    {row.clientSiteName ? ` (${row.clientSiteName})` : row.branchName ? ` (${row.branchName})` : ''}
-                    {' · '}{displayTime.format(new Date(row.at))}
-                  </li>
-                ))}
-              </ol>
-            </>
-          )}
-        </div>
-      )}
       {selected && (
         <form className="inline-form stack" onSubmit={(event) => {
           event.preventDefault();
@@ -449,7 +414,7 @@ function Incidents({ token, range, hr }: RangeProps & { hr: boolean }) {
 function AttendanceSummary({ token, range }: RangeProps) {
   const data = useRows((signal) => api.punches(token, range, signal));
   const rows = data.value ?? [];
-  const locationReasons = new Set(['OFFLINE_LOCATION_UNAVAILABLE', 'SUSPICIOUS_GPS', 'INVALID_LOCATION', 'LOW_GPS_ACCURACY', 'OUTSIDE_GEOFENCE', 'OUTSIDE_CLIENT_GEOFENCE', 'IMPOSSIBLE_JUMP']);
+  
   return <section className="inline-form stack" aria-label="Resumen de asistencia">
     <h3>Resumen de asistencia</h3>
     <p className="muted">Del {range.start} al {range.end}. Estos números son checadas, no faltas ni pagos calculados.</p>
@@ -458,7 +423,6 @@ function AttendanceSummary({ token, range }: RangeProps) {
     {data.value && <div className="toolbar">
       <p><strong>{rows.length}</strong> checadas</p>
       <p><strong>{new Set(rows.map((row) => row.employeeId)).size}</strong> personas con checadas</p>
-      <p><strong>{rows.filter((row) => row.reason && locationReasons.has(row.reason)).length}</strong> con problemas de ubicación</p>
     </div>}
   </section>;
 }

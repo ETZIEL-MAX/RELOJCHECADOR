@@ -11,9 +11,6 @@ export type PunchStatus = z.infer<typeof PunchStatusSchema>;
 
 export const CreatePunchRequestSchema = z.object({
   type: PunchTypeSchema,
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180),
-  accuracy: z.number().nonnegative(),
   /** Identificador admitido por el acceso anterior al checador facial. */
   employeeNumber: z.string().trim().min(1).max(30).optional(),
   automatic: z.literal(true).optional(),
@@ -34,7 +31,8 @@ export type CreatePunchRequest = z.infer<typeof CreatePunchRequestSchema>;
 /** Checada identificada en el dispositivo sin conexión; no incluye fotos ni evidencia biométrica. */
 export const OfflineLocalPunchSchema = z.object({
   offlineId: z.uuid(), employeeId: z.uuid(), type: z.enum(['IN', 'OUT']), capturedAt: z.iso.datetime(),
-  location: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().nonnegative() }).strict().nullable(),
+  /** Esta versión no usa ubicación; se acepta (y se ignora) un `null` de equipos anteriores. */
+  location: z.null().optional(),
 }).strict();
 export type OfflineLocalPunch = z.infer<typeof OfflineLocalPunchSchema>;
 

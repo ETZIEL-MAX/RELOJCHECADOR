@@ -211,6 +211,8 @@ coordenadas ni precisión, no existen geocercas, mapas de ruta ni «detección d
 si la identificación (rostro o PIN) lo es; las únicas verificaciones que quedan son rostro/PIN y el bloqueo de checadas duplicadas (misma checada en menos de 2 minutos).
 **Consecuencia:** nadie comprueba **dónde** estaba la persona; el control es solo quién es y a qué hora. Para teletrabajo no hace falta registrar nada especial.
 Los registros viejos conservan su ubicación; no se borran (por la norma de no borrar).
+En el código la columna `lat/lng/accuracy` sigue existiendo (queda vacía) y las dependencias `leaflet` del panel siguen instaladas sin usarse; se pueden quitar con `pnpm remove leaflet @types/leaflet` en `apps/web`.
+Pendiente conocido: los guiones de Playwright (`apps/web/e2e`) todavía simulan GPS en algunos casos y no se corrieron en esta rama.
 
 ---
 
