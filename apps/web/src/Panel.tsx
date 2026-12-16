@@ -14,6 +14,7 @@ import { PayrollExport, payrollOutputLabels } from './PayrollExport.js';
 import { Calendar } from './Calendar.js';
 import { RulesEditor } from './Reglamento.js';
 import { HoursPublisher } from './Horas.js';
+import { RequestsAdmin } from './Solicitudes.js';
 import { CheckLinks } from './CheckLinks.js';
 import { Dashboard } from './Dashboard.js';
 import { HoursReport } from './HoursReport.js';
@@ -29,7 +30,7 @@ const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
 const mainGroups = [
   { title: 'Inicio', sections: ['Resumen', 'Checadas', 'Horas por empleado'] },
   { title: 'Calendario', sections: ['Calendario'] },
-  { title: 'Nómina', sections: ['Incidencias', 'Prenómina', 'Confirmación de horas'] },
+  { title: 'Nómina', sections: ['Incidencias', 'Solicitudes', 'Prenómina', 'Confirmación de horas'] },
   { title: 'Agregar dispositivo', sections: ['Tablets', 'Enlaces para checar'] },
 ] as const;
 const sectionNames: Partial<Record<string, string>> = { Tablets: 'Tablet de sucursal', 'Enlaces para checar': 'Teléfono de un empleado' };
@@ -132,7 +133,7 @@ export function Panel() {
     <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => open(item)}>{sectionNames[item] ?? item}</button>
   );
   const group = mainGroups.find((item) => (item.sections as readonly Section[]).includes(section));
-  const groupSections = (group?.sections ?? []).filter((item) => hr || (item !== 'Prenómina' && item !== 'Confirmación de horas' && item !== 'Horas por empleado'));
+  const groupSections = (group?.sections ?? []).filter((item) => hr || (item !== 'Prenómina' && item !== 'Solicitudes' && item !== 'Confirmación de horas' && item !== 'Horas por empleado'));
   const mainButton = ({ title, sections }: (typeof mainGroups)[number]) => (
     <button key={title} type="button" aria-current={group?.title === title ? 'page' : undefined} onClick={() => open(sections[0])}>{title}</button>
   );
@@ -199,6 +200,7 @@ export function Panel() {
       {section === 'Horas por empleado' && hr && <HoursReport key={key} token={token} range={range} />}
       {section === 'Checadas' && <Punches key={key} token={token} range={range} />}
       {section === 'Incidencias' && <Incidents key={key} token={token} range={range} hr={Boolean(hr)} />}
+      {section === 'Solicitudes' && hr && <RequestsAdmin key={key} token={token} />}
       {section === 'Prenómina' && hr && <Payroll key={key} token={token} range={range} openIncidents={() => setSection('Incidencias')} />}
       {section === 'Reglas' && hr && <Rules key={user.id} token={token} />}
       {section === 'Exportación' && hr && <PayrollExport key={user.id} token={token} />}
@@ -386,6 +388,7 @@ function Punches({ token, range }: RangeProps) {
           <td>{punchLabels[row.type]}{row.clientSiteName ? ` · ${row.clientSiteName}` : ''}{row.note && <small>{row.note}</small>}</td><td>{row.branchName ?? '—'}</td>
           <td><span className={`badge status-${row.status.toLowerCase()}`}>{punchStatuses[row.status]}</span>
             {row.method === 'PIN' && <small>Checó con PIN (sin cara)</small>}
+            {row.method === 'CORRECTION' && <small>Corrección aprobada por RH</small>}
             {row.reason && <small>{punchReason(row.reason)}</small>}</td>
           <td>{row.status === 'REVIEW' && <button className="btn" disabled={action.pending} onClick={() => { setEvidence(null); select(row); }}>Revisar</button>}</td>
         </tr>)}

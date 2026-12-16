@@ -289,6 +289,7 @@ export function createInMemoryPlatformDeps(passwordHash: string): {
         return Object.assign(item, data);
       },
     },
+    leaveRecord: { findMany: async () => [] },
     payPeriod: {
       findMany: async ({ where }: { where: PeriodWhere }) => periods.filter((row) => matchesPeriod(row, where)),
       findFirst: async ({ where }: { where: PeriodWhere }) => periods.find((row) => matchesPeriod(row, where)),

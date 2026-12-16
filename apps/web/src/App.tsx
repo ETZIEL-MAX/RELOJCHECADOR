@@ -5,6 +5,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParam
 import { hasRole, type LoginResponse, type MfaChallenge, type PublicUser, type Role } from '@relochecador/shared';
 import { useAuth } from './auth.js';
 import { HoursPage } from './Horas.js';
+import { RequestsPage } from './Solicitudes.js';
 import { EntrarPage } from './Entrar.js';
 import { Checador } from './Checador.js';
 import { FaceStation } from './FaceStation.js';
@@ -39,6 +40,7 @@ export function App() {
       <Route path="/checar" element={<FaceStation />} />
       <Route path="/entrar" element={<EntrarPage />} />
       <Route path="/horas" element={<Open><HoursPage /></Open>} />
+      <Route path="/solicitudes" element={<Open><RequestsPage /></Open>} />
       <Route path="/privacidad" element={<PrivacyPage />} />
       <Route
         path="/panel"
@@ -65,6 +67,8 @@ function Home() {
             <p className="muted">Para empleados: registra tu entrada, tu comida o tu salida con tu cara.</p></div>
           <div className="stack"><Link className="btn" to="/panel">Abrir el panel de RH</Link>
             <p className="muted">Solo para RH y supervisores: asistencia, empleados, enlaces para checar y nómina. Pide tu correo y contraseña.</p></div>
+          <div className="stack"><Link className="btn" to="/solicitudes">Mis solicitudes</Link>
+            <p className="muted">Para empleados: corregir una checada que olvidaste (hasta 15 días) o registrar vacaciones, incapacidad o una falta justificada.</p></div>
           <Link to="/privacidad">Información de privacidad</Link>
         </nav>
       </section>
@@ -106,6 +110,7 @@ function Login() {
 
   function continueTo(user: PublicUser) {
     const destination = user.role === 'EMPLOYEE' && params.get('destino') === 'horas' ? '/horas'
+      : user.role === 'EMPLOYEE' && params.get('destino') === 'solicitudes' ? '/solicitudes'
       : user.role === 'EMPLOYEE' || params.get('destino') === 'checador' ? '/checador' : '/panel';
     navigate(user.passwordChangeRequired ? '/contrasena' : destination, { replace: true });
   }

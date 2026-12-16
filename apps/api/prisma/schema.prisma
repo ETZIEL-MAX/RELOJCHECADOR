@@ -429,6 +429,72 @@ model Incident {
   @@map("inc_incidents")
 }
 
+// ───────────── solicitudes del trabajador ─────────────
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CorrectionKind {
+  FORGOT_PUNCH
+  TECH_FAILURE
+  OTHER
+}
+
+/// El trabajador (o RH por él) pide agregar una checada que no pudo hacer. Al aprobarse se crea una checada
+/// nueva marcada CORRECTION: la original nunca se toca, así queda el historial completo.
+model PunchCorrection {
+  id           String         @id @default(uuid())
+  companyId    String
+  employeeId   String
+  at           DateTime
+  type         PunchType
+  kind         CorrectionKind
+  note         String
+  status       RequestStatus  @default(PENDING)
+  requestedBy  String
+  createdAt    DateTime       @default(now())
+  decidedAt    DateTime?
+  decidedBy    String?
+  decisionNote String?
+  punchId      String?
+
+  @@index([companyId, status, createdAt])
+  @@index([employeeId, createdAt])
+  @@map("att_corrections")
+}
+
+enum LeaveKind {
+  JUSTIFIED_ABSENCE
+  VACATION
+  SICK_LEAVE
+  COMMISSION
+  TECH_FAILURE
+}
+
+/// Incidencias de uno o varios días: faltas justificadas, vacaciones, incapacidades, comisiones, fallas técnicas.
+model LeaveRecord {
+  id           String        @id @default(uuid())
+  companyId    String
+  employeeId   String
+  kind         LeaveKind
+  start        String
+  end          String
+  note         String?
+  status       RequestStatus @default(PENDING)
+  requestedBy  String
+  createdAt    DateTime      @default(now())
+  decidedAt    DateTime?
+  decidedBy    String?
+  decisionNote String?
+
+  @@index([companyId, start])
+  @@index([employeeId, start])
+  @@map("att_leaves")
+}
+
 // ───────────── payroll ─────────────
 
 enum EarlyLeaveMode {

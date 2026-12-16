@@ -6,6 +6,7 @@ import type { PrismaClient } from '../../db.js';
 import { dayMs, isoDay, localClock, punchTimes, rangeSchema, toDate, type PeriodRange } from '../../period-range.js';
 import { buildAttendanceWorkbook } from '../reports/excel.js';
 import { employeeDays } from './daily-status.js';
+import { leaveKeys } from './leave-days.js';
 
 export const attendanceRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = async (app, { db }) => {
   const preHandler = [app.authenticate, app.requireRole('HR', 'SUPERVISOR')];
@@ -13,7 +14,7 @@ export const attendanceRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = asy
   async function report(companyId: string, range: PeriodRange): Promise<AttendanceReportDto & { companyName: string }> {
     const dates = Array.from({ length: (toDate(range.end).getTime() - toDate(range.start).getTime()) / dayMs + 1 },
       (_, index) => isoDay(new Date(toDate(range.start).getTime() + index * dayMs)));
-    const [company, rule, employees, branches, schedules, holidays, punches, justified] = await Promise.all([
+    const [company, rule, employees, branches, schedules, holidays, punches, justified, leaves] = await Promise.all([
       db.company.findUnique({ where: { id: companyId }, include: { settings: true } }),
       db.payrollRuleSet.findFirst({ where: { companyId, departmentId: null }, orderBy: { version: 'desc' } }),
       db.employee.findMany({ where: { companyId, active: true }, orderBy: { number: 'asc' } }),
@@ -25,6 +26,7 @@ export const attendanceRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = asy
         select: { employeeId: true, type: true, status: true, at: true, offlineCapturedAt: true },
       }),
       db.incident.findMany({ where: { companyId, justified: true, date: { gte: toDate(range.start), lte: toDate(range.end) } } }),
+      db.leaveRecord.findMany({ where: { companyId, status: 'APPROVED', start: { lte: range.end }, end: { gte: range.start } } }),
     ]);
     if (!company) throw app.httpErrors.notFound('Empresa no encontrada');
     const local = localClock(company.timezone);
@@ -51,7 +53,10 @@ export const attendanceRoutes: FastifyPluginAsyncZod<{ db: PrismaClient }> = asy
           hiredAt: employee.hiredAt ? isoDay(employee.hiredAt) : null,
           schedule: employee.scheduleId ? workDays.get(employee.scheduleId) : undefined,
           punches: byEmployee.get(employee.id) ?? [],
-          justified: new Set(justified.filter((row) => row.employeeId === employee.id).map((row) => `${isoDay(row.date)}:${row.kind}`)),
+          justified: new Set([
+            ...justified.filter((row) => row.employeeId === employee.id).map((row) => `${isoDay(row.date)}:${row.kind}`),
+            ...leaveKeys(leaves, employee.id, range.start, range.end),
+          ]),
         }),
       })),
     };

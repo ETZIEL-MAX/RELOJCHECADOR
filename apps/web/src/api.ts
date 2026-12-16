@@ -1,3 +1,4 @@
+import type { CorrectionDto, CreateCorrectionInput, CreateLeaveInput, DecisionInput, LeaveDto, RequestStatus } from '@relochecador/shared';
 import type {
   BranchDto, CreatePunchRequest, IncidentDto, LoginOutcome, LoginResponse, PayrollPreviewResponse,
   PayrollRuleSetDto, PayrollRuleSetInput, AttendanceReportDto, PeriodRangeQuery, PublicUser, PunchDto,
@@ -231,6 +232,18 @@ export const api = {
   createBranch: (token: string, input: CreateBranchInput) => request<BranchDto>('/branches', json('POST', input, token)),
   updateBranch: (token: string, id: string, input: UpdateBranchInput) =>
     request<BranchDto>(`/branches/${encodeURIComponent(id)}`, json('PATCH', input, token)),
+  createCorrection: (token: string, input: CreateCorrectionInput) => request<CorrectionDto>('/corrections', json('POST', input, token)),
+  myCorrections: (token: string, signal?: AbortSignal) => request<CorrectionDto[]>('/corrections/mine', { token, signal, cache: 'no-store' }),
+  corrections: (token: string, status?: RequestStatus, signal?: AbortSignal) =>
+    request<CorrectionDto[]>(`/corrections${status ? `?status=${status}` : ''}`, { token, signal, cache: 'no-store' }),
+  decideCorrection: (token: string, id: string, input: DecisionInput) =>
+    request<CorrectionDto>(`/corrections/${encodeURIComponent(id)}/decision`, json('PATCH', input, token)),
+  createLeave: (token: string, input: CreateLeaveInput) => request<LeaveDto>('/leaves', json('POST', input, token)),
+  myLeaves: (token: string, signal?: AbortSignal) => request<LeaveDto[]>('/leaves/mine', { token, signal, cache: 'no-store' }),
+  leaves: (token: string, status?: RequestStatus, signal?: AbortSignal) =>
+    request<LeaveDto[]>(`/leaves${status ? `?status=${status}` : ''}`, { token, signal, cache: 'no-store' }),
+  decideLeave: (token: string, id: string, input: DecisionInput) =>
+    request<LeaveDto>(`/leaves/${encodeURIComponent(id)}/decision`, json('PATCH', input, token)),
   employees: (token: string, signal?: AbortSignal) => request<EmployeeDto[]>('/employees', { token, signal }),
   accessInfo: (token: string, signal?: AbortSignal) => request<{ empresa: string; publicUrl: string | null }>('/access-info', { token, signal }),
   accessKeys: (token: string, signal?: AbortSignal) => request<AccessKey[]>('/access-keys', { token, signal }),
