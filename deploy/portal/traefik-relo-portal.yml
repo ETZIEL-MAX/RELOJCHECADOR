@@ -1,4 +1,4 @@
-# RELOchecador: reenvía por nombre (SNI) reloj.etziel.com y *.reloj.etziel.com al portal, sin descifrar el TLS.
+# RELOchecador: reenvía por nombre (SNI) reloj.bitcomes.com y *.reloj.bitcomes.com al portal, sin descifrar el TLS.
 # El portal tiene su propio certificado (Let's Encrypt) y recibe la IP real con el protocolo PROXY.
 # Para quitarlo: borrar este archivo (Traefik recarga solo).
 tcp:
@@ -6,7 +6,7 @@ tcp:
     relo-portal:
       entryPoints:
         - websecure
-      rule: "HostSNI(`reloj.etziel.com`) || HostSNIRegexp(`^[a-z0-9-]+\\.reloj\\.etziel\\.com$`)"
+      rule: "HostSNI(`reloj.bitcomes.com`) || HostSNIRegexp(`^[a-z0-9-]+\\.reloj\\.bitcomes\\.com$`)"
       service: relo-portal
       tls:
         passthrough: true

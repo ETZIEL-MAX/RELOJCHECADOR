@@ -4,7 +4,7 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Ejecuta con sudo"; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
-DOMAIN="${RELO_PORTAL_DOMAIN:-reloj.etziel.com}"
+DOMAIN="${RELO_PORTAL_DOMAIN:-reloj.bitcomes.com}"
 export DEBIAN_FRONTEND=noninteractive
 command -v node >/dev/null || { apt-get update -qq; apt-get install -y -qq nodejs >/dev/null; }
 command -v openssl >/dev/null || { apt-get update -qq; apt-get install -y -qq openssl >/dev/null; }
@@ -31,9 +31,9 @@ if [ ! -f /etc/relo-portal/smtp.env ]; then
 # Descomenta y llena, luego: sudo systemctl restart relo-portal
 #SMTP_HOST=smtp.zoho.com
 #SMTP_PORT=465
-#SMTP_USER=no-responder@etziel.com
+#SMTP_USER=no-responder@bitcomes.com
 #SMTP_PASS=
-#SMTP_FROM=RELO checador <no-responder@etziel.com>
+#SMTP_FROM=RELO checador <no-responder@bitcomes.com>
 ENV
   chmod 600 /etc/relo-portal/smtp.env
 fi

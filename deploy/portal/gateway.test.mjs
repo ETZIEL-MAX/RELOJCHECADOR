@@ -12,13 +12,13 @@ const cert = readFileSync(new URL('cert.pem', fixtures));
 const fingerprint = new X509Certificate(cert).fingerprint256.replaceAll(':', '').toLowerCase();
 
 test('saca la empresa del nombre del sitio y rechaza lo que no es una empresa', () => {
-  assert.equal(slugFromHost('taller-perez.reloj.etziel.com:8445', 'reloj.etziel.com'), 'taller-perez');
-  assert.equal(slugFromHost('TALLER.reloj.etziel.com', 'reloj.etziel.com'), 'taller');
-  assert.equal(slugFromHost('reloj.etziel.com:8445', 'reloj.etziel.com'), null);
-  assert.equal(slugFromHost('a.b.reloj.etziel.com', 'reloj.etziel.com'), null);
-  assert.equal(slugFromHost('x.otro.com', 'reloj.etziel.com'), null);
-  assert.equal(slugFromHost('-malo.reloj.etziel.com', 'reloj.etziel.com'), null);
-  assert.equal(slugFromHost(undefined, 'reloj.etziel.com'), null);
+  assert.equal(slugFromHost('taller-perez.reloj.bitcomes.com:8445', 'reloj.bitcomes.com'), 'taller-perez');
+  assert.equal(slugFromHost('TALLER.reloj.bitcomes.com', 'reloj.bitcomes.com'), 'taller');
+  assert.equal(slugFromHost('reloj.bitcomes.com:8445', 'reloj.bitcomes.com'), null);
+  assert.equal(slugFromHost('a.b.reloj.bitcomes.com', 'reloj.bitcomes.com'), null);
+  assert.equal(slugFromHost('x.otro.com', 'reloj.bitcomes.com'), null);
+  assert.equal(slugFromHost('-malo.reloj.bitcomes.com', 'reloj.bitcomes.com'), null);
+  assert.equal(slugFromHost(undefined, 'reloj.bitcomes.com'), null);
 });
 
 async function tablet(seen) {
@@ -52,11 +52,11 @@ test('reenvía la petición a la tablet con su cuerpo, conserva el sitio y el or
   const gateway = createGateway({ lookup: async () => ({ address: '127.0.0.1', port: t.port, fingerprint }) });
   const f = await front(gateway);
   try {
-    const res = await call(f.port, { method: 'POST', headers: { host: 'taller.reloj.etziel.com:8445', origin: 'https://taller.reloj.etziel.com:8445', 'content-type': 'application/json', 'x-forwarded-for': '6.6.6.6' } }, '{"a":1}');
+    const res = await call(f.port, { method: 'POST', headers: { host: 'taller.reloj.bitcomes.com:8445', origin: 'https://taller.reloj.bitcomes.com:8445', 'content-type': 'application/json', 'x-forwarded-for': '6.6.6.6' } }, '{"a":1}');
     assert.equal(res.status, 200);
     assert.deepEqual(JSON.parse(res.body), { ok: true });
     assert.match(String(res.headers['set-cookie']), /relo=1/);
-    assert.deepEqual(seen[0], { method: 'POST', url: '/api/v1/auth/login', host: 'taller.reloj.etziel.com:8445', origin: 'https://taller.reloj.etziel.com:8445', forwarded: '203.0.113.7', body: '{"a":1}' });
+    assert.deepEqual(seen[0], { method: 'POST', url: '/api/v1/auth/login', host: 'taller.reloj.bitcomes.com:8445', origin: 'https://taller.reloj.bitcomes.com:8445', forwarded: '203.0.113.7', body: '{"a":1}' });
   } finally { f.server.close(); t.server.close(); }
 });
 

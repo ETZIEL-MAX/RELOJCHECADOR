@@ -3,7 +3,7 @@
 Dos aplicaciones: **Checador** (se conecta al servidor de la empresa) y **Nóminas RELO** (es ese servidor) (la misma instalación web de siempre, con su dirección `https`). Son un envoltorio de la web: la primera vez piden la dirección del servidor y después abren directo.
 
 - `checador` («Checador RELO»): abre `/checar`, la pantalla de un solo botón para checar con cámara.
-- El panel de RH ya no tiene app aparte: vive en **Nóminas RELO** (`node-probe`, el servidor de la empresa) y se abre desde la tablet, o desde cualquier computadora con el enlace de la empresa (`https://<empresa>.reloj.etziel.com`).
+- El panel de RH ya no tiene app aparte: vive en **Nóminas RELO** (`node-probe`, el servidor de la empresa) y se abre desde la tablet, o desde cualquier computadora con el enlace de la empresa (`https://<empresa>.reloj.bitcomes.com`).
 - `webshell`: la parte común (dirección del servidor, permisos de cámara y ubicación **solo para ese servidor**, descargas, pantalla de error con reintento). Si se abre un enlace de otro sitio, se manda al navegador.
 
 Solo se permite `https`; `http` únicamente para `localhost`, `127.0.0.1` y `10.0.2.2` (pruebas). Las aplicaciones **no** incluyen el servidor, no checan sin internet por sí solas (esa cola la sigue manejando la web) y no usan VPN.

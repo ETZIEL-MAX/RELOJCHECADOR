@@ -8,7 +8,7 @@ function memory() {
 
 describe('enlace de acceso para iPhone', () => {
   it('arma el enlace con la clave después del # para que no viaje al servidor', () => {
-    expect(accessLink('https://taller.reloj.etziel.com:8445', 'ABCD-EFGH')).toBe('https://taller.reloj.etziel.com:8445/entrar#clave=ABCD-EFGH');
+    expect(accessLink('https://taller.reloj.bitcomes.com:8445', 'ABCD-EFGH')).toBe('https://taller.reloj.bitcomes.com:8445/entrar#clave=ABCD-EFGH');
   });
   it('lee la clave del enlace y descarta lo que no parece clave', () => {
     expect(keyFromHash('#clave=ABCD-EFGH')).toBe('ABCD-EFGH');

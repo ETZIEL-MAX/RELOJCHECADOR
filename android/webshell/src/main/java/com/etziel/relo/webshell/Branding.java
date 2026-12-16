@@ -283,7 +283,7 @@ public final class Branding {
         activity.getActionBar().setHomeButtonEnabled(visible);
     }
 
-    /** Dirección web de una empresa (https://empresa.reloj.etziel.com), a partir de la web de RELO. */
+    /** Dirección web de una empresa (https://empresa.reloj.bitcomes.com), a partir de la web de RELO. */
     public static String companyLink(Context context, String slug) {
         String host = Uri.parse(context.getString(R.string.relo_portal_url)).getHost();
         return host == null || slug == null || slug.isEmpty() ? null : "https://" + slug + "." + host;

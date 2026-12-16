@@ -3,7 +3,7 @@
 # Requiere /etc/relo-portal/cloudflare.ini con:  dns_cloudflare_api_token = <token con permiso DNS:Edit solo de la zona>
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Ejecuta con sudo"; exit 1; }
-DOMAIN="${RELO_PORTAL_DOMAIN:-reloj.etziel.com}"
+DOMAIN="${RELO_PORTAL_DOMAIN:-reloj.bitcomes.com}"
 EMAIL="${1:-}"   # opcional: sin correo no llegan avisos de vencimiento (la renovación sigue siendo automática)
 [ -f /etc/relo-portal/cloudflare.ini ] || { echo "Falta /etc/relo-portal/cloudflare.ini"; exit 1; }
 chmod 600 /etc/relo-portal/cloudflare.ini

@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import { buildMessage, createSmtpMailer } from './smtp.mjs';
 
 test('el mensaje lleva asunto y cuerpo en UTF-8 y rechaza inyección de encabezados', () => {
-  const raw = buildMessage({ from: 'RELO <no-responder@etziel.com>', to: 'a@x.mx', subject: 'Confirma tu correo ñ', text: 'Hola\r\n.\r\nacentos: áéí' }, () => new Date('2026-12-15T12:00:00Z'));
-  assert.match(raw, /^From: RELO <no-responder@etziel\.com>\r\n/);
+  const raw = buildMessage({ from: 'RELO <no-responder@bitcomes.com>', to: 'a@x.mx', subject: 'Confirma tu correo ñ', text: 'Hola\r\n.\r\nacentos: áéí' }, () => new Date('2026-12-15T12:00:00Z'));
+  assert.match(raw, /^From: RELO <no-responder@bitcomes\.com>\r\n/);
   assert.match(raw, /Subject: =\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=\r\n/);
   assert.match(raw, /Content-Transfer-Encoding: base64/);
   const body = raw.split('\r\n\r\n')[1];
@@ -42,11 +42,11 @@ function fakeServer(script) {
 test('manda un correo siguiendo el diálogo SMTP con autenticación', async () => {
   const { server, received, port } = await fakeServer({});
   try {
-    const mailer = createSmtpMailer({ host: '127.0.0.1', port, secure: false, user: 'usuario', pass: 'secreto', from: 'RELO <no-responder@etziel.com>' });
+    const mailer = createSmtpMailer({ host: '127.0.0.1', port, secure: false, user: 'usuario', pass: 'secreto', from: 'RELO <no-responder@bitcomes.com>' });
     await mailer.send({ to: 'dueño@x.mx', subject: 'Hola', text: 'Cuerpo' });
     const commands = received.filter((r) => r[0] === 'cmd').map((r) => r[1]);
     assert.deepEqual(commands.slice(1, 3), ['AUTH LOGIN', Buffer.from('usuario').toString('base64')]);
-    assert.ok(commands.includes('MAIL FROM:<no-responder@etziel.com>'));
+    assert.ok(commands.includes('MAIL FROM:<no-responder@bitcomes.com>'));
     assert.ok(commands.includes('RCPT TO:<dueño@x.mx>'));
     assert.equal(commands.at(-1), 'QUIT');
   } finally { server.close(); }
@@ -55,7 +55,7 @@ test('manda un correo siguiendo el diálogo SMTP con autenticación', async () =
 test('si el servidor rechaza al destinatario, el envío falla con el motivo', async () => {
   const { server, port } = await fakeServer({ reject: true });
   try {
-    const mailer = createSmtpMailer({ host: '127.0.0.1', port, secure: false, user: 'usuario', pass: 'secreto', from: 'no-responder@etziel.com' });
+    const mailer = createSmtpMailer({ host: '127.0.0.1', port, secure: false, user: 'usuario', pass: 'secreto', from: 'no-responder@bitcomes.com' });
     await assert.rejects(mailer.send({ to: 'x@x.mx', subject: 's', text: 't' }), /550/);
   } finally { server.close(); }
 });

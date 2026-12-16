@@ -5,8 +5,8 @@ const request = (origin: string | undefined, host = 'tablet.local:8443') => ({ h
 
 describe('política de origen de la sesión', () => {
   it('acepta solo los orígenes de la lista', () => {
-    const allowed = originPolicy(['https://checador.etziel.com'], false);
-    expect(allowed(request('https://checador.etziel.com'))).toBe(true);
+    const allowed = originPolicy(['https://checador.bitcomes.com'], false);
+    expect(allowed(request('https://checador.bitcomes.com'))).toBe(true);
     expect(allowed(request('https://otro.com'))).toBe(false);
     expect(allowed(request(undefined))).toBe(false);
   });

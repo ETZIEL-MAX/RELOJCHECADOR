@@ -15,8 +15,8 @@ const env = process.env;
 const PORT = Number(env.RELO_PORTAL_PORT ?? 8445);
 const DATA = env.RELO_PORTAL_DATA ?? '/var/lib/relo-portal';
 const CONF = env.RELO_PORTAL_CONF ?? '/etc/relo-portal';
-const BASE_URL = (env.RELO_PORTAL_BASE_URL ?? 'https://reloj.etziel.com').replace(/\/$/, '');
-const DOMAIN = (env.RELO_PORTAL_DOMAIN ?? 'reloj.etziel.com').toLowerCase();
+const BASE_URL = (env.RELO_PORTAL_BASE_URL ?? 'https://reloj.bitcomes.com').replace(/\/$/, '');
+const DOMAIN = (env.RELO_PORTAL_DOMAIN ?? 'reloj.bitcomes.com').toLowerCase();
 const DIR_PORT = Number(env.RELO_DIR_ADMIN_PORT ?? 8446);
 const PUBLIC = env.RELO_PORTAL_PUBLIC ?? join(HERE, 'public');
 
@@ -121,7 +121,7 @@ async function route(req, res) {
   throw new PortalError(404, 'No existe.');
 }
 
-// <empresa>.reloj.etziel.com reenvía al servidor de esa empresa (tablet o PC) por la VPN, fijando su certificado.
+// <empresa>.reloj.bitcomes.com reenvía al servidor de esa empresa (tablet o PC) por la VPN, fijando su certificado.
 const servers = new Map();
 const gateway = createGateway({
   lookup: async (slug) => {
