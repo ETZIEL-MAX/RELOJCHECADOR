@@ -15,6 +15,7 @@ import { Calendar } from './Calendar.js';
 import { RulesEditor } from './Reglamento.js';
 import { HoursPublisher } from './Horas.js';
 import { RequestsAdmin } from './Solicitudes.js';
+import { AttendanceLogPanel } from './Bitacora.js';
 import { CheckLinks } from './CheckLinks.js';
 import { Dashboard } from './Dashboard.js';
 import { HoursReport } from './HoursReport.js';
@@ -30,7 +31,7 @@ const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
 const mainGroups = [
   { title: 'Inicio', sections: ['Resumen', 'Checadas', 'Horas por empleado'] },
   { title: 'Calendario', sections: ['Calendario'] },
-  { title: 'Nómina', sections: ['Incidencias', 'Solicitudes', 'Prenómina', 'Confirmación de horas'] },
+  { title: 'Nómina', sections: ['Incidencias', 'Solicitudes', 'Bitácora', 'Prenómina', 'Confirmación de horas'] },
   { title: 'Agregar dispositivo', sections: ['Tablets', 'Enlaces para checar'] },
 ] as const;
 const sectionNames: Partial<Record<string, string>> = { Tablets: 'Tablet de sucursal', 'Enlaces para checar': 'Teléfono de un empleado' };
@@ -133,7 +134,7 @@ export function Panel() {
     <button key={item} type="button" aria-current={item === section ? 'page' : undefined} onClick={() => open(item)}>{sectionNames[item] ?? item}</button>
   );
   const group = mainGroups.find((item) => (item.sections as readonly Section[]).includes(section));
-  const groupSections = (group?.sections ?? []).filter((item) => hr || (item !== 'Prenómina' && item !== 'Solicitudes' && item !== 'Confirmación de horas' && item !== 'Horas por empleado'));
+  const groupSections = (group?.sections ?? []).filter((item) => hr || (item !== 'Prenómina' && item !== 'Solicitudes' && item !== 'Bitácora' && item !== 'Confirmación de horas' && item !== 'Horas por empleado'));
   const mainButton = ({ title, sections }: (typeof mainGroups)[number]) => (
     <button key={title} type="button" aria-current={group?.title === title ? 'page' : undefined} onClick={() => open(sections[0])}>{title}</button>
   );
@@ -200,6 +201,7 @@ export function Panel() {
       {section === 'Horas por empleado' && hr && <HoursReport key={key} token={token} range={range} />}
       {section === 'Checadas' && <Punches key={key} token={token} range={range} />}
       {section === 'Incidencias' && <Incidents key={key} token={token} range={range} hr={Boolean(hr)} />}
+      {section === 'Bitácora' && hr && <AttendanceLogPanel key={user.id} token={token} />}
       {section === 'Solicitudes' && hr && <RequestsAdmin key={key} token={token} />}
       {section === 'Prenómina' && hr && <Payroll key={key} token={token} range={range} openIncidents={() => setSection('Incidencias')} />}
       {section === 'Reglas' && hr && <Rules key={user.id} token={token} />}

@@ -114,6 +114,8 @@ export async function buildApp({ config, users, db, readiness, biometrics, https
     await app.register(integrityRoutes, { prefix: '/api/v1', db });
     const { requestRoutes } = await import('./modules/attendance/requests.routes.js');
     await app.register(requestRoutes, { prefix: '/api/v1', db });
+    const { attendanceLogRoutes } = await import('./modules/reports/attendance-log.routes.js');
+    await app.register(attendanceLogRoutes, { prefix: '/api/v1', db });
     const { hoursRoutes } = await import('./modules/hours/hours.routes.js');
     await app.register(hoursRoutes, { prefix: '/api/v1', db, biometrics });
     await app.register(payrollRoutes, { prefix: '/api/v1', db });

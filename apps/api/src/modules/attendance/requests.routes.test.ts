@@ -82,3 +82,33 @@ it('las incidencias de varios días justifican las faltas del periodo en la asis
   expect(after.employees[0]?.days.map((d) => d.status)).toEqual(['JUSTIFIED', 'JUSTIFIED']);
   expect(await db.auditLog.count({ where: { entity: 'LeaveRecord' } })).toBe(3);
 });
+
+it('la bitácora se entrega en JSON, CSV y PDF con empresa, trabajador, horas e integridad', async () => {
+  const { app, db, ana, as } = await setup();
+  const rh = await as('rh@demo.test');
+  const worker = await as('ana@demo.test');
+  await db.company.updateMany({ data: { legalName: 'Empresa SA de CV', rfc: 'EMP210101AB1', employerRegistration: 'Y1234567101' } });
+  await db.employee.update({ where: { id: ana.id }, data: { curp: 'GAPA900101MDFRRN09', jobTitle: 'Cajera' } });
+  const at = (time: string) => new Date(`2026-12-14T${time}:00.000Z`);
+  for (const [type, time] of [['IN', '09:00'], ['BREAK_OUT', '14:00'], ['BREAK_IN', '15:00'], ['OUT', '19:00']] as const) {
+    await db.punch.create({ data: { companyId: ana.companyId, employeeId: ana.id, branchId: ana.branchId, type, status: 'OK', at: at(time) } });
+  }
+  await app.inject({ method: 'POST', url: '/api/v1/leaves', headers: rh, payload: { employeeId: ana.id, kind: 'VACATION', start: '2026-12-15', end: '2026-12-15' } });
+  const url = (format: string) => `/api/v1/reports/bitacora.${format}?start=2026-12-14&end=2026-12-15`;
+  const json = await app.inject({ url: url('json'), headers: rh });
+  expect(json.statusCode, json.body).toBe(200);
+  const log = json.json<{ company: { legalName: string; employerRegistration: string }; integrity: { ok: boolean }; employees: Array<{ curp: string; days: Array<{ entry: string; exit: string; breakMinutes: number; ordinaryMinutes: number; overtimeMinutes: number; incidents: string[] }> }> }>();
+  expect(log.company).toMatchObject({ legalName: 'Empresa SA de CV', employerRegistration: 'Y1234567101' });
+  expect(log.integrity.ok).toBe(true);
+  expect(log.employees[0]).toMatchObject({ curp: 'GAPA900101MDFRRN09' });
+  expect(log.employees[0]?.days[0]).toMatchObject({ entry: '09:00', exit: '19:00', breakMinutes: 60, ordinaryMinutes: 480, overtimeMinutes: 60 });
+  expect(log.employees[0]?.days[1]?.incidents).toEqual(['Vacaciones']);
+  const csv = await app.inject({ url: url('csv'), headers: rh });
+  expect(csv.headers['content-type']).toContain('text/csv');
+  expect(csv.body).toContain('"Empresa SA de CV","EMP210101AB1","Y1234567101","1","Ana","GAPA900101MDFRRN09","Cajera","2026-12-14","09:00","19:00","60","8.00","1.00"');
+  const pdf = await app.inject({ url: url('pdf'), headers: rh });
+  expect(pdf.headers['content-type']).toBe('application/pdf');
+  expect(pdf.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+  expect((await app.inject({ url: url('csv'), headers: worker })).statusCode).toBe(403);
+  expect(await db.auditLog.count({ where: { action: 'attendance_log.downloaded' } })).toBe(3);
+});

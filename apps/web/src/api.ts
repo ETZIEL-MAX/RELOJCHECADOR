@@ -232,6 +232,10 @@ export const api = {
   createBranch: (token: string, input: CreateBranchInput) => request<BranchDto>('/branches', json('POST', input, token)),
   updateBranch: (token: string, id: string, input: UpdateBranchInput) =>
     request<BranchDto>(`/branches/${encodeURIComponent(id)}`, json('PATCH', input, token)),
+  downloadLog: (token: string, range: PeriodRangeQuery, format: 'json' | 'csv' | 'pdf') =>
+    downloadFile(token, `/reports/bitacora.${format}?${query(range)}`, `bitacora_asistencia_${range.start}_${range.end}.${format}`),
+  verifyIntegrity: (token: string) =>
+    request<{ total: number; sealed: number; ok: boolean; brokenAtSeq: number | null; reason: string | null }>('/integrity/punches', { token, cache: 'no-store' }),
   createCorrection: (token: string, input: CreateCorrectionInput) => request<CorrectionDto>('/corrections', json('POST', input, token)),
   myCorrections: (token: string, signal?: AbortSignal) => request<CorrectionDto[]>('/corrections/mine', { token, signal, cache: 'no-store' }),
   corrections: (token: string, status?: RequestStatus, signal?: AbortSignal) =>
